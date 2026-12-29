@@ -51,6 +51,13 @@ package protocol HostTerminals: Sendable {
     /// - Throws: `HostError.notFound` for a session that does not run, `internal` when the file cannot be written.
     func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
         -> String
+
+    /// `nil` where the machine makes no copies: only clients that attach to its sessions see its agents' terminals.
+    func source(of session: TerminalSessionID) -> (any TerminalSource)?
+}
+
+extension HostTerminals {
+    package func source(of session: TerminalSessionID) -> (any TerminalSource)? { nil }
 }
 
 /// A session's output for one attached client.
@@ -59,6 +66,12 @@ package protocol TerminalFeed: Sendable {
     /// the session ends, or once the feed is detached.
     var chunks: AsyncStream<DataChunk> { get }
 
+    /// The most of a snapshot to send before the client's connection has taken it, for a feed that keeps the rest
+    /// meanwhile; `nil` for one whose chunks go out as they come.
+    var partBytes: Int? { get }
+
+    func goes(on stream: UInt32)
+
     /// Asks for a snapshot of a new epoch: the client's queue dropped output it was behind on.
     func resync() async
 
@@ -66,10 +79,22 @@ package protocol TerminalFeed: Sendable {
     func detach() async
 }
 
+extension TerminalFeed {
+    package var partBytes: Int? { nil }
+
+    package func goes(on stream: UInt32) {}
+}
+
 /// The terminals of a host whose surfaces run their programs themselves, as this Mac's do: `terminal.open`
 /// hands back the command, and there is no session to attach to.
 package struct DirectTerminals: HostTerminals {
-    package init() {}
+    private let sources: @Sendable (TerminalSessionID) -> (any TerminalSource)?
+
+    package init(source: @escaping @Sendable (TerminalSessionID) -> (any TerminalSource)? = { _ in nil }) {
+        sources = source
+    }
+
+    package func source(of session: TerminalSessionID) -> (any TerminalSource)? { sources(session) }
 
     package func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
         .direct(
@@ -101,7 +126,7 @@ package struct DirectTerminals: HostTerminals {
     }
 
     package func signal(_ params: TerminalSignalParams) async throws(HostError) {
-        throw .notFound
+        throw refusal(of: params.sessionId)
     }
 
     package func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {
@@ -111,6 +136,10 @@ package struct DirectTerminals: HostTerminals {
     package func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
         -> String
     {
-        throw .notFound
+        throw refusal(of: session)
+    }
+
+    private func refusal(of session: TerminalSessionID) -> HostError {
+        sources(session) == nil ? .notFound : .refused(.notOnThisMachine)
     }
 }

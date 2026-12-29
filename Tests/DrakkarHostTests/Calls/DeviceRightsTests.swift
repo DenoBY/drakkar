@@ -127,6 +127,18 @@ struct DeviceCallsTests {
             // `StoreChanges` sends them so: the calls themselves do not say.
             "backlog.load": false, "backlog.change": true, "review.notes.load": false, "review.notes.change": true,
         ]
+        changes.merge(
+            [
+                RPCMethod.terminalList.name: RPCMethod.terminalList.changesState,
+                RPCMethod.terminalAttach.name: RPCMethod.terminalAttach.changesState,
+                RPCMethod.terminalDetach.name: RPCMethod.terminalDetach.changesState,
+                RPCMethod.terminalControlTake.name: RPCMethod.terminalControlTake.changesState,
+                RPCMethod.terminalResize.name: RPCMethod.terminalResize.changesState,
+                RPCMethod.terminalSnapshot.name: RPCMethod.terminalSnapshot.changesState,
+                RPCMethod.terminalSignal.name: RPCMethod.terminalSignal.changesState,
+                RPCMethod.terminalPasteUpload.name: RPCMethod.terminalPasteUpload.changesState,
+            ]
+        ) { $1 }
         for call in [AgentSetupCall.authStatus] { changes[call.method] = call.changesState }
         for call in [WorkspaceCall.list(project: URL(filePath: "/"))] { changes[call.method] = call.changesState }
         for call in [PlaceCall.list] { changes[call.method] = call.changesState }
@@ -233,6 +245,47 @@ struct DeviceWorkTests {
         let window = try await RawDevice(host, as: .window)
         for number in 0...DeviceRights.mostWork { try await window.send(Self.upload(100 + number)) }
         #expect(try await window.next(after: Self.running).contains("result"))
+    }
+
+    @Test func deviceSendsOnlySoManyFilesAtOnceAndNoneToAShell() async throws {
+        let pane = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
+        let (session, shell) = (TerminalSessionID(rawValue: pane), TerminalSessionID(rawValue: "shell"))
+        let terminals = PlayedAgentTerminals()
+        terminals.running.withLock { running in
+            running = [session, shell].map {
+                TerminalSessionInfo(sessionId: $0, startedAt: Timestamp(Date(timeIntervalSince1970: 0)))
+            }
+        }
+        let host = InProcessHost(
+            platform: RecordingPlatform(terminals: terminals),
+            liveSessions: { AsyncStream { _ in } }
+        )
+        try await host.client(as: .window).startAgent(in: pane)
+        #expect(await eventually { await host.engine.isolated { !$0.agentTerminals.states.isEmpty } })
+        let device = try await RawDevice(host)
+        func paste(_ number: Int, into session: TerminalSessionID = session) -> RPCRequest<TerminalPasteParams> {
+            RPCRequest(
+                id: RequestID(rawValue: Int64(number)),
+                method: RPCMethod.terminalPasteUpload.name,
+                params: TerminalPasteParams(sessionId: session, name: "../a b.png", upload: UInt32(number))
+            )
+        }
+        #expect(try await device.answer(to: paste(100, into: shell)).error.data == .notFound)
+        var waiting = Set(101...101 + DeviceRights.mostFilesOnTheirWay)
+        for number in waiting { try await device.send(paste(number)) }
+        let refused = try RPCCoding.decode(RPCFailure.self, from: try await device.message())
+        #expect(refused.error.data == .refused(.tooMuchAtOnce))
+        waiting = waiting.filter { RequestID(rawValue: Int64($0)) != refused.id }
+        for number in waiting.sorted() {
+            try await device.upload([1, 2, 3], on: UInt32(number))
+            let answer = try RPCCoding.decode(RPCSuccess<TerminalPaste>.self, from: try await device.message())
+            #expect(answer.id == RequestID(rawValue: Int64(number)))
+            #expect(answer.result.path == "/sessions/\(pane)/a_b.png")
+        }
+        try await device.send(paste(200))
+        try await device.upload([4], on: 200)
+        #expect(try await device.text().contains("a_b.png"))
+        #expect(terminals.pasted.withLock { $0 } == [session: [[1, 2, 3], [1, 2, 3], [4]]])
     }
 
     @Test func answersTheDeviceDoesNotTakeCount() async throws {

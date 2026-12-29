@@ -8,12 +8,13 @@ import DrakkarState
 import Foundation
 
 enum ThisMacEngine {
-    static func launch(
+    static func launch(  // swiftlint:disable:this function_parameter_count - parts made once in launch
         environment: LaunchEnvironment,
         settingsStore: FileSettingsStore,
         keepAwake: Bool,
         connections: ConnectionServices,
-        agents: [AgentKind: any AgentParts]
+        agents: [AgentKind: any AgentParts],
+        terminals: any HostTerminals
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let folder = environment.folder
         return make(
@@ -76,7 +77,8 @@ enum ThisMacEngine {
             // From the start: this Mac's agents keep it awake before the windows send the setting.
             keepAwake: keepAwake,
             turnTimings: environment.turnTimings,
-            relay: environment.relay
+            relay: environment.relay,
+            terminals: terminals
         )
     }
 
@@ -94,6 +96,7 @@ enum ThisMacEngine {
     ///   - keepAwake: The user's setting: keep this Mac awake while its agents and automation runs work.
     ///   - turnTimings: How long the host waits, and how often it checks, for the turns of its agents.
     ///   - relay: Where its paired devices reach it; `nil` for the real one.
+    ///   - terminals: The terminals of the app's windows.
     /// - Returns: The host, for ``AppStore``, and the receiver of its agents' hooks, for the hook server.
     static func make(
         hostId: HostID = HostID(rawValue: UUID().uuidString),
@@ -105,7 +108,8 @@ enum ThisMacEngine {
         parts: MacEngineParts,
         keepAwake: Bool = false,
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
-        relay: (any RelayNetwork)? = nil
+        relay: (any RelayNetwork)? = nil,
+        terminals: any HostTerminals = DirectTerminals()
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let identity = HostEngine.Identity(hostId: hostId, build: build, version: AppBuild.version)
         let engine = HostEngine.userMac(
@@ -115,7 +119,8 @@ enum ThisMacEngine {
                 trash: trash,
                 lid: MacLidState(),
                 networkChanges: networkChanges,
-                relay: relay
+                relay: relay,
+                terminals: terminals
             ),
             storage: storage,
             adapters: adapters,

@@ -66,6 +66,8 @@ package enum HostEventBody: Hashable, Sendable {
     case connectionDeleteEnded(ConnectionDeleteEnd)
     case devices(DevicesState)
     case servers([ServerOfMac])
+    case terminalChanged(AgentTerminalState)
+    case terminalClosed
     /// A kind this build does not know, or a payload it cannot read, as it came.
     case unknown(EventTopic, kind: String, payload: JSONValue)
 
@@ -96,6 +98,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .connectionsChanged, .connectionDeleted, .connectionDeleteEnded: .connectionBook
         case .devices: .devices
         case .servers: .servers
+        case .terminalChanged, .terminalClosed: .terminals
         }
     }
 
@@ -117,7 +120,8 @@ package enum HostEventBody: Hashable, Sendable {
         case .setupEnded: Kinds.setupEnded
         case .settingsSave: Kinds.settingsSave
         case .askAppeared: Kinds.appeared
-        case .askClosed: Kinds.closed
+        case .askClosed, .terminalClosed: Kinds.closed
+        case .terminalChanged: Kinds.terminalChanged
         case .workspaceListed(let kind, _): kind.rawValue
         case .delete(.retiring): Kinds.deleteRetiring
         case .delete(.ended): Kinds.deleteEnded
@@ -170,7 +174,8 @@ package enum HostEventBody: Hashable, Sendable {
         case .connectionDeleteEnded(let end): end
         case .devices(let state): state
         case .servers(let servers): servers
-        case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .changed, .unknown: nil
+        case .terminalChanged(let state): state
+        case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .terminalClosed, .changed, .unknown: nil
         }
     }
 
@@ -208,6 +213,9 @@ package enum HostEventBody: Hashable, Sendable {
         switch (topic, kind) {
         case (.devices, Kinds.state): (try? payload.decode(DevicesState.self)).map(Self.devices)
         case (.servers, Kinds.state): (try? payload.decode([ServerOfMac].self)).map(Self.servers)
+        case (.terminals, Kinds.terminalChanged):
+            (try? payload.decode(AgentTerminalState.self)).map(Self.terminalChanged)
+        case (.terminals, Kinds.closed): .terminalClosed
         default: nil
         }
     }
@@ -295,6 +303,7 @@ package enum HostEventBody: Hashable, Sendable {
         static let settingsSave = "settingsSave"
         static let appeared = "appeared"
         static let closed = "closed"
+        static let terminalChanged = "changed"
         static let state = "state"
         static let deleteRetiring = "workspace.delete.retiring"
         static let deleteEnded = "workspace.delete.ended"

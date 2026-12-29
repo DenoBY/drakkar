@@ -304,7 +304,13 @@ let appTargets: [Target] = [
     ),
     .testTarget(
         name: "DrakkarTerminalTests",
-        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarTerminal"],
+        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarTerminal", "DrakkarTerminalRig", "DrakkarTestSupport"],
+        swiftSettings: mainActor
+    ),
+    .target(
+        name: "DrakkarTerminalRig",
+        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarTerminal", "DrakkarTestSupport"],
+        path: "Tests/DrakkarTerminalRig",
         swiftSettings: mainActor
     ),
     .testTarget(
@@ -319,7 +325,8 @@ let appTargets: [Target] = [
     .testTarget(
         name: "DrakkarTests",
         dependencies: [
-            "Drakkar", "DrakkarHost", "DrakkarModel", "DrakkarServices", "DrakkarState",
+            "Drakkar", "DrakkarHost", "DrakkarModel", "DrakkarProtocol", "DrakkarServices", "DrakkarState",
+            "DrakkarTerminal", "DrakkarTerminalRig", "DrakkarTestSupport", "DrakkarUI",
             .product(name: "Sparkle", package: "Sparkle"),
         ],
         swiftSettings: mainActor

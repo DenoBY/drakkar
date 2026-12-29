@@ -7,10 +7,11 @@ import DrakkarModel
 #endif
 
 package enum DeviceRights {
-    package static let calls = Set(connection + agents + data + automations)
+    package static let calls = Set(connection + agents + terminals + data + automations)
 
     package static let changes: Set<String> = [
         RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name, RPCMethod.agentHand.name,
+        RPCMethod.terminalSignal.name, RPCMethod.terminalPasteUpload.name,
         BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
         ReviewNotesCall.change(project: "", changes: ReviewNotesChanges(from: [:], to: [:])).method,
         InboxCall.delete(id: anyID).method, InboxCall.restore(id: anyID, trashed: "").method,
@@ -20,7 +21,7 @@ package enum DeviceRights {
 
     package static let topics: Set<EventTopic> = [
         .workspaces, .agents, .pendingAsks, .inbox, .notices, .automations, .runs, .backlog, .reviewNotes, .git,
-        .machine, .servers,
+        .machine, .servers, .terminals,
     ]
 
     /// The most bytes of a request that did not fit a frame: all a device writes is text the user typed or pasted.
@@ -28,6 +29,9 @@ package enum DeviceRights {
 
     /// The app of a device lists every project of a machine at once as it connects, a call each.
     package static let mostWork = 128
+
+    package static let mostTerminals = 4
+    package static let mostFilesOnTheirWay = 2
 
     package static let mostKeptChanges = 2 * mostWork
     /// More than the relay lets through in one burst: only a device that floods the host gets here.
@@ -42,6 +46,12 @@ package enum DeviceRights {
     private static let agents = [
         RPCMethod.agentPendingAsk.name, RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name,
         RPCMethod.agentHand.name, RPCMethod.agentModels.name, AgentSetupCall.authStatus.method,
+    ]
+
+    private static let terminals = [
+        RPCMethod.terminalList.name, RPCMethod.terminalAttach.name, RPCMethod.terminalDetach.name,
+        RPCMethod.terminalControlTake.name, RPCMethod.terminalResize.name, RPCMethod.terminalSnapshot.name,
+        RPCMethod.terminalSignal.name, RPCMethod.terminalPasteUpload.name,
     ]
 
     private static let data = [
@@ -80,7 +90,9 @@ package enum DeviceRights {
 
     package static func mayHear(_ body: HostEventBody) -> Bool {
         switch body {
-        case .agentNotice, .notice, .awake, .askAppeared, .askClosed, .workspaceListed, .changed, .servers: true
+        case .agentNotice, .notice, .awake, .askAppeared, .askClosed, .workspaceListed, .changed, .servers,
+            .terminalChanged, .terminalClosed:
+            true
         // They carry the teardown's command, environment and output.
         case .delete, .trashPurged: false
         case .flowsSynced, .flowProposed, .flowProposalsTaken, .agentStarted, .agentForgotten, .setupWaiting,

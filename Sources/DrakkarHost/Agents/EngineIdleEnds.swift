@@ -101,6 +101,11 @@ final class EngineIdleEnds {
         viewChanged(of: view.agentID, wasInSight: wasInSight, on: engine)
     }
 
+    func textTyped(_ agentID: String, on engine: isolated some IdleEndsEngine) {
+        views.textTyped(agentID)
+        viewChanged(of: agentID, wasInSight: views.isInSight(agentID), on: engine)
+    }
+
     func clientGone(_ origin: String, on engine: isolated some IdleEndsEngine) {
         for agentID in views.clientGone(origin) { viewChanged(of: agentID, wasInSight: true, on: engine) }
     }
@@ -288,9 +293,23 @@ extension HostEngine: IdleEndsEngine {
         }
     }
 
+    func queueText(ofAgent agentID: String) {
+        guard !idleEnds.views.hasTypedText(agentID) else { return }
+        _ = hooks.order.enqueue {
+            await self.isolated {
+                $0.idleEnds.textTyped(agentID, on: $0)
+                $0.pendingAsks.take(AgentViewParams(agentID: agentID, hasUnsentText: true))
+            }
+        }
+    }
+
     nonisolated func queueTerminal(_ launch: TerminalLaunch, ofAgent agentID: String) {
-        guard case .session(let terminal) = launch else { return }
-        _ = hooks.order.enqueue { await self.isolated { $0.idleEnds.runs(in: terminal, agentID: agentID) } }
+        _ = hooks.order.enqueue {
+            await self.isolated {
+                if case .session(let terminal) = launch { $0.idleEnds.runs(in: terminal, agentID: agentID) }
+                $0.agentTerminals.runs(in: launch, agentID: agentID, on: $0)
+            }
+        }
     }
 
     func hasEndedIdle(_ agentID: String) -> Bool { idleEnds.hasEnded(agentID) }

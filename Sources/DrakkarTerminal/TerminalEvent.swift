@@ -79,7 +79,7 @@ package enum TerminalEvent: Sendable, Equatable {
 }
 
 /// The size of a terminal in character cells.
-package struct TerminalGridSize: Sendable, Hashable {
+package nonisolated struct TerminalGridSize: Sendable, Hashable {
     package var columns: Int
     package var rows: Int
 

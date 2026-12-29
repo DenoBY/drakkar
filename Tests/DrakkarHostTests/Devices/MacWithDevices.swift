@@ -33,11 +33,12 @@ struct MacWithDevices {
         network: FakeRelayNetwork = FakeRelayNetwork(),
         keys: FakeDeviceKeys = FakeDeviceKeys(),
         agent: AgentUnderTest = .claude,
+        terminals: any HostTerminals = DirectTerminals(),
         name: String = "MacBook Pro"
     ) async throws {
         self.network = network
         self.keys = keys
-        platform = RecordingPlatform(relay: network)
+        platform = RecordingPlatform(terminals: terminals, relay: network)
         var seams = DeviceLinkSeams()
         seams.address = RelayAddress(host: FakeRelay.address)
         seams.random = { 1 }

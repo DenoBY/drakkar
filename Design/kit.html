@@ -1649,7 +1649,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="empty">
     <div class="kb-label"><h2>Empty state</h2><span class="id">KIT: empty</span></div>
-    <ul class="kb-note"><li>Centred in the panel: an icon only where one exists (Inbox, Backlog, Sessions, No tab open <code>terminal</code>, Ask <code>ask</code>, Find in files no matches <code>search</code>, Connections, Machines: 40, <code>border-control</code>, 8 above the title, class <code>e-ic</code>), title 15/600, 8 below text <code>text-muted</code> in a column up to 460 (Connections, Machines, Automations: 400), 8 below the buttons, 18 apart, the main one on the right — <code>EmptyStateView</code>, in Settings and the machine screens <code>KitEmptyState</code>.</li><li>A list still being read: icon 22 and the title in body text, both <code>text-muted</code>, no buttons (<code>EmptyStateView(loading:)</code>).</li><li>A main button with another choice is a split one (<code>FooterSplitButton</code>); with one agent it has no <code>⌄</code>.</li></ul>
+    <ul class="kb-note"><li>Centred in the panel: an icon only where one exists (Inbox, Backlog, Sessions, No tab open <code>terminal</code>, Ask <code>ask</code>, Find in files no matches <code>search</code>, Connections, Machines: 40, <code>border-control</code>, 8 above the title, class <code>e-ic</code>), title 15/600, 8 below text <code>text-muted</code> in a column up to 460 (Connections, Machines, Automations: 400), 8 below the buttons, 18 apart, the main one on the right — <code>EmptyStateView</code>, in Settings and the machine screens <code>KitEmptyState</code>.</li><li>A list still being read: icon 22 and the title in body text, both <code>text-muted</code>, no buttons (<code>EmptyStateView(loading:)</code>).</li><li>A main button with another choice is a split one (<code>FooterSplitButton</code>); with one agent it has no <code>⌄</code>.</li><li>Over a terminal a device controls: the whole pane but its header on <code>surface-terminal</code>, icon <code>phone</code>, no buttons and no frame; all of it takes the click, under the pointing hand.</li></ul>
     <div class="spec">
 <!-- KIT: empty -->
 <div class="k empty" style="height: 260px; background: var(--surface-terminal)">
@@ -1659,6 +1659,15 @@
   <div class="e-acts"><button class="btn secondary">New shell tab</button><span class="split primary"><button class="btn primary">New Claude tab</button><button class="more" title="Another agent"><svg class="ic" style="width: 11px; height: 11px"><use href="#i-chevron-down"/></svg></button></span></div>
 </div>
 <!-- /KIT: empty -->
+      <div style="height: 20px"></div>
+<div class="vh">terminal-cover — over a terminal a device controls: <code>TerminalCoverView</code></div>
+<!-- KIT: terminal-cover -->
+<div class="k empty" style="height: 260px; background: var(--surface-terminal); cursor: pointer">
+  <svg class="ic e-ic"><use href="#i-phone"/></svg>
+  <div class="e-title">Controlled from iPhone</div>
+  <div class="e-text">Click or press any key to take it back.</div>
+</div>
+<!-- /KIT: terminal-cover -->
     </div>
   </section>
 

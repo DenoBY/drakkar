@@ -97,6 +97,14 @@ final class EnginePendingAsks {
         if overInOrder.count > Self.overLimit { over[overInOrder.removeFirst()] = nil }
     }
 
+    func answer(by key: TerminalKey, ofAgent agentID: String, on engine: isolated some PendingAsksEngine) -> Bool {
+        let answered = kept.values.map(\.ask).filter {
+            $0.seat.pane == agentID && $0.closingKeys?.contains(key) == true
+        }
+        for ask in answered { close(ask.id, as: .alreadyAnswered, on: engine) }
+        return !answered.isEmpty
+    }
+
     func respondersChanged(on engine: isolated some PendingAsksEngine) {
         guard engine.hasResponder != isAnswerable else { return }
         isAnswerable.toggle()
