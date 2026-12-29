@@ -406,7 +406,7 @@ package final class FakeRelaySocket: RelaySocket, Hashable {
     private let continuation: AsyncStream<RelaySocketEvent>.Continuation
     private let stuck = Mutex<[CheckedContinuation<Void, Never>]>([])
     private let relay: FakeRelay
-    private let checks = Atomic(0)
+    private let checks = Mutex<[Duration]>([])
 
     fileprivate init(relay: FakeRelay) {
         self.relay = relay
@@ -421,11 +421,12 @@ package final class FakeRelaySocket: RelaySocket, Hashable {
         relay.received(message, from: self)
     }
 
-    package func checkNow() async {
-        checks.add(1, ordering: .relaxed)
+    package func checkNow(within patience: Duration) async {
+        checks.withLock { $0.append(patience) }
     }
 
-    package var checkCount: Int { checks.load(ordering: .relaxed) }
+    package var checkCount: Int { patienceOfChecks.count }
+    package var patienceOfChecks: [Duration] { checks.withLock(\.self) }
 
     package func close() async {
         relay.drop(self, code: nil)

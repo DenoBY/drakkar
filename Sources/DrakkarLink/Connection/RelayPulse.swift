@@ -31,11 +31,12 @@ package final class RelayPulse: Sendable {
     deinit { stop() }
 
     package func start() {
-        let pause = timing.interval - timing.patience
+        let patience = timing.patience
+        let pause = timing.interval - patience
         let task = Task { [weak self] in
             repeat {
                 guard (try? await Task.sleep(for: pause)) != nil else { return }
-            } while await self?.beat() == true
+            } while await self?.beat(within: patience) == true
         }
         beating.withLock { $0 = task }
     }
@@ -50,15 +51,15 @@ package final class RelayPulse: Sendable {
     }
 
     @discardableResult
-    package func beatNow() -> Task<Void, Never> {
-        Task { [weak self] in _ = await self?.beat() }
+    package func beatNow(within patience: Duration) -> Task<Void, Never> {
+        Task { [weak self] in _ = await self?.beat(within: patience) }
     }
 
-    private func beat() async -> Bool {
+    private func beat(within patience: Duration) async -> Bool {
         let before = heardCount.load(ordering: .relaxed)
         ping()
         // Time the machine sleeps does not count: the answer may be waiting to be read.
-        guard (try? await Task.sleep(for: timing.patience, clock: .suspending)) != nil else { return false }
+        guard (try? await Task.sleep(for: patience, clock: .suspending)) != nil else { return false }
         guard heardCount.load(ordering: .relaxed) != before else {
             silent()
             return false

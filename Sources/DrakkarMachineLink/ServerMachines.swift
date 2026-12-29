@@ -1097,6 +1097,10 @@ struct UnattendedLink: RemoteLink {
         await session.isHealthy()
     }
 
+    func giveUpSilentControl(unless answers: @Sendable () async -> Bool) async -> Bool {
+        await session.giveUpSilentControl(unless: answers)
+    }
+
     func close() async {
         await session.close()
     }

@@ -97,10 +97,10 @@ struct DeviceLinksTests {
     }
 
     private static let endings: [(ending: Ending, pause: Duration?)] = [
-        (.closed(nil), .seconds(1)), (.closed(4508), .seconds(1)), (.closed(4401), .seconds(900)),
-        (.closed(4429), .seconds(60)), (.closed(4409), nil), (.closed(4410), nil),
-        (.failed(.unreachable), .seconds(1)), (.failed(.noRootCertificates), .seconds(1)),
-        (.failed(.notUpgraded(status: 429, retryAfter: .seconds(7))), .seconds(7)),
+        (.closed(nil), .seconds(2)), (.closed(4508), .seconds(2)), (.closed(4401), .seconds(900)),
+        (.closed(4429), .seconds(90)), (.closed(4409), nil), (.closed(4410), nil),
+        (.failed(.unreachable), .seconds(2)), (.failed(.noRootCertificates), .seconds(2)),
+        (.failed(.notUpgraded(status: 429, retryAfter: .seconds(8))), .seconds(12)),
     ]
 
     @Test(arguments: endings)
@@ -145,7 +145,7 @@ struct DeviceLinksTests {
         #expect(await stand.isEntered())
         stand.clock.advance(by: .seconds(60))
         try #require(network.relay(of: device)).drop(try #require(network.sockets(of: device).first), code: nil)
-        #expect(await eventually { stand.pauses.durations == [.seconds(1), .seconds(2), .seconds(1)] })
+        #expect(await eventually { stand.pauses.durations == [.seconds(2), .seconds(2), .seconds(2)] })
     }
 
     @Test func networkThatChangedEndsThePause() async throws {
@@ -168,6 +168,45 @@ struct DeviceLinksTests {
         #expect(await eventually { socket.checkCount == 1 })
         _ = try await HostPower(client: client).status()
         #expect(socket.isOpen && stand.network.dials.count == 1)
+    }
+
+    @Test func connectionThatDiesOfACheckIsOpenedAgainWithoutAPause() async throws {
+        let device = try DeviceStand()
+        let stand = Stand([device.pair], on: FakeRelayNetwork(device))
+        #expect(await stand.isEntered())
+        let socket = try #require(stand.network.sockets(of: device).first)
+        stand.network.change()
+        #expect(await eventually { socket.patienceOfChecks == [.seconds(3)] })
+        stand.clock.advance(by: .seconds(3))
+        try #require(stand.network.relay(of: device)).drop(socket, code: nil)
+        #expect(await stand.isEntered(2))
+        #expect(stand.pauses.durations.isEmpty)
+    }
+
+    enum LaterEnd: CaseIterable, Sendable {
+        case longAfterTheCheck, refusal, secondAfterOneCheck
+    }
+
+    @Test(arguments: LaterEnd.allCases)
+    func otherEndsWaitTheirTurnAfterACheck(end: LaterEnd) async throws {
+        let device = try DeviceStand()
+        let stand = Stand([device.pair], on: FakeRelayNetwork(device))
+        #expect(await stand.isEntered())
+        let relay = try #require(stand.network.relay(of: device))
+        let socket = try #require(stand.network.sockets(of: device).first)
+        stand.network.change()
+        #expect(await eventually { socket.checkCount == 1 })
+        switch end {
+        case .longAfterTheCheck:
+            stand.clock.advance(by: .seconds(6))
+            relay.drop(socket, code: nil)
+        case .refusal: relay.drop(socket, code: 4503)
+        case .secondAfterOneCheck:
+            relay.drop(socket, code: nil)
+            #expect(await stand.isEntered(2))
+            relay.drop(try #require(stand.network.sockets(of: device).last), code: nil)
+        }
+        #expect(await eventually { stand.pauses.durations.count == 1 })
     }
 
     enum Moment: CaseIterable, Sendable {
@@ -291,7 +330,7 @@ struct DeviceLinksTests {
             stand.pauses.endLast()
             #expect(await stand.isEntered(count + 1))
         }
-        #expect(stand.pauses.durations == [.seconds(1), .seconds(2)])
+        #expect(stand.pauses.durations == [.seconds(2), .seconds(2)])
         _ = try await HostPower(client: try await stand.connect(device).client).status()
     }
 

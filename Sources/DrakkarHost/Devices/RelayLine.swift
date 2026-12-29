@@ -10,6 +10,7 @@ actor RelayLine {
     private var socket: (any RelaySocket)?
     private var pause: Task<Void, Never>?
     private var networkChanged = false
+    private var hurriedReturn = HurriedReturn()
     private var isIn = false
     private var isNamedAgain = false
     private var waitsToBeLetIn = false
@@ -43,7 +44,7 @@ actor RelayLine {
                 let (end, lived) = await connect(use)
                 guard !Task.isCancelled, await goesOn(end) else { break }
                 waitsToBeLetIn = [.refused(.denied), .refused(.unknownRoom)].contains(end)
-                await wait(rule.answer(to: end, lived: lived, random: seams.random()))
+                await wait(rule.answer(to: end, lived: lived, random: seams.random()), after: end)
                 waitsToBeLetIn = false
             }
             group.cancelAll()
@@ -63,14 +64,20 @@ actor RelayLine {
     }
 
     private func changed() async {
-        if let socket { return await socket.checkNow() }
+        if let socket { return await check(socket) }
         networkChanged = true
         pause?.cancel()
     }
 
-    private func wait(_ answer: RetryRule.Answer) async {
+    private func check(_ socket: any RelaySocket) async {
+        hurriedReturn.checked(at: seams.now())
+        await socket.checkNow()
+    }
+
+    private func wait(_ answer: RetryRule.Answer, after end: RelayEnd) async {
         defer { networkChanged = false }
-        guard !networkChanged, !(waitsToBeLetIn && isNamedAgain) else { return }
+        let isHurried = hurriedReturn.skipsPause(after: end, at: seams.now())
+        guard !networkChanged, !isHurried, !(waitsToBeLetIn && isNamedAgain) else { return }
         let seams = seams
         let pause = Task {
             switch answer {
@@ -103,7 +110,7 @@ actor RelayLine {
         }
         self.socket = socket
         defer { self.socket = nil }
-        if networkChanged { await socket.checkNow() }
+        if networkChanged { await check(socket) }
         networkChanged = false
         let opened = seams.now()
         let end = await use(socket)

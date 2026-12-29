@@ -29,6 +29,13 @@ package protocol RemoteLink: Sendable {
     /// - Returns: Whether it is still up; `false` makes the client reconnect at once.
     func isHealthy() async -> Bool
 
+    /// Closes a master over a dead network, which looks healthy until its keepalives give up a quarter of a minute
+    /// later; the user's own, and one whose sign-in asked the user, stay.
+    ///
+    /// - Parameter answers: The last look at the host, taken only before a close.
+    /// - Returns: Whether the host answered it.
+    func giveUpSilentControl(unless answers: @Sendable () async -> Bool) async -> Bool
+
     /// Closes the link: Drakkar's own master exits.
     func close() async
 }
@@ -42,7 +49,8 @@ package protocol RemoteLink: Sendable {
 ///   it with the link. A watcher closes it when the app goes without stopping it, as in a crash; one left
 ///   behind all the same is closed at launch (`LeftBehindControls`) or by the next sign-in to its machine.
 /// - A channel the protocol gave up on does not stop a master that still answers: signing in again
-///   would ask for the password again. A master whose network died exits by its keepalive.
+///   would ask for the password again. A master whose network died exits by its keepalive, or sooner by
+///   `giveUpSilentControl(unless:)`.
 /// - Prompts of the sign-in (host key, password, code) go to `prompts` through askpass; channels
 ///   never prompt.
 package actor SSHConnection: RemoteLink, RemoteShell {
@@ -54,6 +62,7 @@ package actor SSHConnection: RemoteLink, RemoteShell {
     private let prompts: AskpassHandler
     /// The master Drakkar started, while it runs.
     private var ownControl: SSHProcess?
+    private var ownControlAskedTheUser = false
     /// Closes the master when the app goes without stopping it: `sh` waiting for the end of a pipe only the app
     /// holds open.
     private var ownWatcher: SSHProcess?
@@ -150,6 +159,18 @@ package actor SSHConnection: RemoteLink, RemoteShell {
     package func isHealthy() async -> Bool {
         guard let controlPath else { return false }
         if case .running = await control(at: controlPath) { return true }
+        return false
+    }
+
+    package func giveUpSilentControl(unless answers: @Sendable () async -> Bool) async -> Bool {
+        guard let silent = ownControl, !ownControlAskedTheUser else { return false }
+        if await answers() { return true }
+        // Out of turn it would remove the socket of a master a sign-in starts meanwhile.
+        guard await takeSignInTurn() else { return false }
+        defer { passSignInTurn() }
+        guard ownControl === silent else { return false }
+        Self.log.notice("ssh control connection \(silent.processIdentifier) carries nothing any more; closing it")
+        await stopOwnControl()
         return false
     }
 
@@ -361,13 +382,14 @@ package actor SSHConnection: RemoteLink, RemoteShell {
             try stillWanted(started)
         }
         unlink(ownPath)
-        let control = try await startControl(
+        let (control, askedTheUser) = try await startControl(
             at: ownPath,
             resolved: resolved,
             interactive: interactive,
             started: started
         )
         ownControl = control
+        ownControlAskedTheUser = askedTheUser
         ownWatcher = Self.watcher(of: ownPath, ssh: options.executable)
         controlPath = ownPath
         Self.log.info("ssh control connection \(control.processIdentifier) is up")
@@ -399,13 +421,13 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         resolved: ResolvedSSHConfig,
         interactive: Bool,
         started: Int
-    ) async throws(SSHFailure) -> SSHProcess {
-        let refusedQuietly = Shared(false)
-        let quiet: AskpassHandler = { @Sendable _ in
-            refusedQuietly.withLock { $0 = true }
-            return .cancel
+    ) async throws(SSHFailure) -> (control: SSHProcess, askedTheUser: Bool) {
+        let hasAsked = Shared(false)
+        let prompts = prompts
+        let session = askpass.register { @Sendable prompt in
+            hasAsked.withLock { $0 = true }
+            return interactive ? await prompts(prompt) : .cancel
         }
-        let session = askpass.register(interactive ? prompts : quiet)
         defer { session.end() }
         let control: SSHProcess
         do {
@@ -427,7 +449,7 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         while true {
             if control.hasExited {
                 let status = await control.status()
-                if refusedQuietly.withLock({ $0 }) { throw .signInNeeded }
+                if !interactive, hasAsked.withLock({ $0 }) { throw .signInNeeded }
                 throw SSHFailure.classify(
                     status: status,
                     stderr: await control.stderrText(waitingUpTo: .seconds(1)),
@@ -447,7 +469,7 @@ package actor SSHConnection: RemoteLink, RemoteShell {
             control.terminate()
             throw .cancelled
         }
-        return control
+        return (control, hasAsked.withLock { $0 })
     }
 
     /// A channel through the master in use timed out: the user's master is passed over from now on;

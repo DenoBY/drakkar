@@ -35,6 +35,45 @@ struct OutboundQueueTests {
         )
     }
 
+    /// As a server's panes attach again: a pane's history of 1 MiB, and what was typed in another.
+    @Test func snapshotOfAPaneLetsTheEchoOfAnotherBy() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        let piece = 32 * 1024
+        for _ in 0..<32 {
+            queue.enqueue(.data(chunk(1, piece, epoch: 1, flags: .snapshot)), at: .zero)
+        }
+        queue.enqueue(.data(chunk(1, 10, epoch: 1)), at: .zero)
+        queue.enqueue(.data(chunk(2, 1)), at: .zero)
+        var order: [UInt32] = []
+        var bytes = 0
+        while let frame = queue.next(window: &window, at: .zero) {
+            guard case .data(let sent) = frame else { continue }
+            order.append(sent.stream)
+            bytes += sent.bytes.count
+            _ = window.credited(UInt64(bytes), at: .zero)
+        }
+        #expect(order.prefix(2) == [1, 2])
+        #expect(order.count == 34)
+        #expect(bytes == 32 * piece + 10 + 1)
+    }
+
+    @Test func dataOfAStreamWaitsForItsOwnSnapshotWhileOthersTakeTurns() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        for size in [100, 101] {
+            queue.enqueue(.data(chunk(1, size, epoch: 1, flags: .snapshot)), at: .zero)
+        }
+        queue.enqueue(.data(chunk(1, 7, epoch: 1)), at: .zero)
+        for stream: UInt32 in [2, 2, 3] { queue.enqueue(.data(chunk(stream, 1)), at: .zero) }
+        let expected: [Frame] = [
+            .data(chunk(1, 100, epoch: 1, flags: .snapshot)), .data(chunk(2, 1)),
+            .data(chunk(1, 101, epoch: 1, flags: .snapshot)), .data(chunk(3, 1)),
+            .data(chunk(1, 7, epoch: 1)), .data(chunk(2, 1)),
+        ]
+        #expect(drain(&queue, &window) == expected)
+    }
+
     @Test func rpcOvertakesDataTheWindowHoldsBack() {
         var queue = OutboundQueue()
         var window = AdaptiveWindow()

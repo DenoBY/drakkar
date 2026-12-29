@@ -92,6 +92,8 @@ actor FakeLink: RemoteLink {
     /// Whether each open could ask the user, in order.
     private(set) var interactive: [Bool] = []
     private(set) var closed = false
+    private(set) var controlsGivenUp = 0
+    private(set) var lastLooks = 0
     /// Signing in needs a prompt: an open that may not ask fails with `signInNeeded`.
     var asks = false
     var healthy = true
@@ -130,6 +132,10 @@ actor FakeLink: RemoteLink {
         for transport in opened { transport.cut() }
     }
 
+    func loseNextSend() {
+        for transport in opened { transport.loseNextSend() }
+    }
+
     init(host: MemoryHost) {
         self.host = host
     }
@@ -164,6 +170,14 @@ actor FakeLink: RemoteLink {
         healthy
     }
 
+    func giveUpSilentControl(unless answers: @Sendable () async -> Bool) async -> Bool {
+        lastLooks += 1
+        if await answers() { return true }
+        controlsGivenUp += 1
+        for transport in opened { await transport.close() }
+        return false
+    }
+
     func close() async {
         closed = true
     }
@@ -172,7 +186,7 @@ actor FakeLink: RemoteLink {
 /// A transport in memory whose sends vanish once cut.
 final class CuttableTransport: HostTransport {
     private let inner: InMemoryTransport
-    private let isCut = Mutex(false)
+    private let sendsToLose = Mutex(0)
 
     init(_ inner: InMemoryTransport) {
         self.inner = inner
@@ -181,11 +195,19 @@ final class CuttableTransport: HostTransport {
     var incoming: AsyncStream<[UInt8]> { inner.incoming }
 
     func cut() {
-        isCut.withLock { $0 = true }
+        sendsToLose.withLock { $0 = .max }
+    }
+
+    func loseNextSend() {
+        sendsToLose.withLock { $0 = 1 }
     }
 
     func send(_ bytes: [UInt8]) async throws(TransportClosed) {
-        guard !isCut.withLock({ $0 }) else { return }
+        let isLost = sendsToLose.withLock { left in
+            defer { left = max(0, left - 1) }
+            return left > 0
+        }
+        guard !isLost else { return }
         try inner.send(bytes)
     }
 
@@ -226,6 +248,7 @@ struct RemoteHostClientTests {
         backoff: Backoff = Backoff(first: .milliseconds(10)),
         offlineAfter: Duration = .seconds(600),
         probeLimit: Duration = .seconds(3),
+        secondProbeLimit: Duration = .seconds(2),
         heartbeat: Bool = true,
         expectedHost: HostID? = nil
     ) -> RemoteHostClient {
@@ -233,6 +256,7 @@ struct RemoteHostClientTests {
         configuration.backoff = backoff
         configuration.offlineAfter = offlineAfter
         configuration.probeLimit = probeLimit
+        configuration.secondProbeLimit = secondProbeLimit
         var clientConfiguration = HostClient.Configuration()
         if !heartbeat { clientConfiguration.connection = .inMemory }
         let client = HostClient(
@@ -473,7 +497,23 @@ struct RemoteHostClientTests {
         await link.cut()
         events.send(.didWake)
         #expect(await eventually { await link.opens == 2 })
+        #expect(await link.controlsGivenUp == 1)
         #expect(await eventually { await isOnline(remote) })
+        #expect(await remote.tries == RemoteHostClient.Tries())
+        await remote.stop()
+    }
+
+    @Test func slowHostThatAnswersTheSecondLookKeepsItsConnection() async throws {
+        let remote = remote(probeLimit: .seconds(1), secondProbeLimit: .seconds(600), heartbeat: false)
+        await remote.start()
+        #expect(await eventually { await isOnline(remote) })
+        await link.loseNextSend()
+        events.send(.networkChanged)
+        #expect(await eventually { await link.lastLooks == 1 })
+        #expect(await eventually { await !remote.probing })
+        #expect(await link.opens == 1)
+        #expect(await link.controlsGivenUp == 0)
+        #expect(await isOnline(remote))
         await remote.stop()
     }
 

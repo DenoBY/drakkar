@@ -120,8 +120,8 @@ package final class URLSessionRelaySocket: NSObject, RelaySocket {
         }
     }
 
-    package func checkNow() async {
-        pulse?.beatNow()
+    package func checkNow(within patience: Duration) async {
+        pulse?.beatNow(within: patience)
     }
 
     package func close() async {
