@@ -89,7 +89,8 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
             folders: { await projects.folders() },
             mover: ClaudeSessionMoving(home: folders, byWorkspaceID: machine.byWorkspaceID) {
                 await store.liveSessions()
-            }
+            },
+            transcript: { await store.transcript(ofSession: $0) }
         )
     }
 

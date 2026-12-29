@@ -130,6 +130,7 @@ extension HostEngine {
         let workTold: AsyncStream<ToldWork>.Continuation
         let workSource: WorkspaceWorkSource
         let engineLink: EngineLink
+        let agentBeats = AgentBeats()
         let ownDevicePairs: OwnDevicePairs
         let runLog: WorkspaceRunFile
         let mergeStops = MergeStops()
@@ -462,6 +463,19 @@ extension HostEngine {
     ) -> [any CallService] {
         [
             ProjectsService(projects: serving.projects, addresses: serving.addresses),
+            ConversationsService(
+                lists: ConversationLists(
+                    addresses: serving.addresses,
+                    sessions: machine.sessions,
+                    agents: given.adapters.registry,
+                    scratch: given.adapters.scratch,
+                    engine: machine.engineLink.narrowed { $0 },
+                    log: given.platform.log
+                ),
+                sessions: machine.sessions,
+                beats: machine.agentBeats,
+                watcher: given.platform.watcher
+            ),
         ]
     }
 

@@ -39,6 +39,7 @@ enum HostLiveLines {
     ///   - type: What a line holds.
     ///   - client: The machine's client.
     ///   - buffering: What the lines keep while the consumer is behind.
+    ///   - gaveUp: Told of a refusal another try would only get again; the lines end. `nil` tries after any.
     ///   - opened: Told each time the stream opens, the first time too: what the host sends next starts anew.
     /// - Returns: The lines; the stream ends when the host ends it. A line that cannot be read, or is longer than
     ///   ``lineByteLimit``, ends the host's stream, which opens again: its first line is the whole state.
@@ -48,6 +49,7 @@ enum HostLiveLines {
         as type: Line.Type,
         on client: HostClient,
         buffering: Buffering,
+        gaveUp: (@Sendable (HostError) -> Void)? = nil,
         opened: @escaping @Sendable () -> Void = {}
     ) -> AsyncStream<Line> {
         let (lines, continuation) = AsyncStream.makeStream(
@@ -84,6 +86,7 @@ enum HostLiveLines {
                     }
                 } catch {
                     // Not connected yet, or the host refused: try again after the pause.
+                    giveUp(continuation, of: watch, after: error, telling: gaveUp)
                 }
                 guard watch.paused() else { return }
                 try? await Task.sleep(for: delay)
@@ -103,6 +106,18 @@ enum HostLiveLines {
             }
         }
         return lines
+    }
+
+    private static func giveUp<Line>(
+        _ lines: AsyncStream<Line>.Continuation,
+        of watch: WatchState,
+        after error: HostError,
+        telling gaveUp: (@Sendable (HostError) -> Void)?
+    ) {
+        guard let gaveUp, error.staysOnAnotherTry else { return }
+        gaveUp(error)
+        _ = watch.stop()
+        lines.finish()
     }
 
     /// How the reading of a stream ended.
@@ -231,6 +246,15 @@ final class WatchState: Sendable {
         phase.withLock { phase in
             defer { phase = .stopped }
             return phase
+        }
+    }
+}
+
+extension HostError {
+    fileprivate var staysOnAnotherTry: Bool {
+        switch self {
+        case .notFound, .unauthorized, .versionMismatch, .refused(.notOnThisMachine): true
+        default: false
         }
     }
 }
