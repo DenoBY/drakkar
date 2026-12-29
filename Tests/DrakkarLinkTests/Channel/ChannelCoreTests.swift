@@ -123,23 +123,80 @@ struct ChannelCoreTests {
         #expect(sender.hasRoom(after: second))
     }
 
+    /// The spare of small messages, all sent four milliseconds apart.
+    private func spendSpare(of sender: inout ChannelCore, from start: Duration = .zero) throws -> [[UInt8]] {
+        try (0..<ChannelCore.spareMessages).map { index in
+            _ = sender.offer([1])
+            return try required(sender.next(at: start + .milliseconds(4 * index)))
+        }
+    }
+
     @Test
-    func smallWritesGatherWithinFiftyMilliseconds() throws {
+    func fewSmallWritesDoNotWaitForEachOther() throws {
+        var (sender, receiver) = try pairOfCores()
+        for index in 0..<3 {
+            let now: Duration = .milliseconds(5 * index)
+            _ = sender.offer([UInt8(index)])
+            #expect(sender.readiness(at: now) == .now)
+            #expect(try receiver.receive(required(sender.next(at: now)), at: now) == [UInt8(index)])
+        }
+    }
+
+    @Test
+    func piecesThatComeTogetherGoTogether() throws {
         var (sender, receiver) = try pairOfCores()
         _ = sender.offer([1])
-        #expect(sender.readiness(at: .zero) == .now)
         #expect(try receiver.receive(required(sender.next(at: .zero)), at: .zero) == [1])
-
         _ = sender.offer([2])
-        #expect(sender.readiness(at: .milliseconds(10)) == .at(.milliseconds(50)))
+        #expect(sender.readiness(at: .milliseconds(1)) == .at(.milliseconds(4)))
+        #expect(try sender.next(at: .milliseconds(3)) == nil)
+        _ = sender.offer([3])
+        #expect(try receiver.receive(required(sender.next(at: .milliseconds(4))), at: .zero) == [2, 3])
+        #expect(sender.readiness(at: .milliseconds(4)) == .nothing)
+    }
+
+    @Test
+    func smallWritesGatherOnceTheSpareIsSpent() throws {
+        var (sender, receiver) = try pairOfCores()
+        for sealed in try spendSpare(of: &sender) { _ = try receiver.receive(sealed, at: .zero) }
+        _ = sender.offer([2])
+        #expect(sender.readiness(at: .milliseconds(32)) == .at(.milliseconds(50)))
         #expect(try sender.next(at: .milliseconds(49)) == nil)
         _ = sender.offer([3])
         let gathered = try required(sender.next(at: .milliseconds(50)))
         #expect(try receiver.receive(gathered, at: .zero) == [2, 3])
-        #expect(sender.readiness(at: .milliseconds(50)) == .nothing)
-
         _ = sender.offer([4])
-        #expect(sender.readiness(at: .milliseconds(100)) == .now)
+        #expect(sender.readiness(at: .milliseconds(54)) == .at(.milliseconds(100)))
+    }
+
+    @Test
+    func streamOfSmallWritesKeepsToTwentyMessagesASecond() throws {
+        var (sender, _) = try pairOfCores()
+        var count = 0
+        for millisecond in 0...10_000 {
+            let now: Duration = .milliseconds(millisecond)
+            _ = sender.offer([1])
+            if try sender.next(at: now) != nil { count += 1 }
+        }
+        #expect((200...208).contains(count))
+    }
+
+    @Test
+    func quietMakesTheSpareWholeAgain() throws {
+        var (sender, _) = try pairOfCores()
+        _ = try spendSpare(of: &sender)
+        _ = try spendSpare(of: &sender, from: .milliseconds(400))
+    }
+
+    @Test
+    func smallWriteAfterALongFloodWaitsNoLongerThanBefore() throws {
+        var (sender, _) = try pairOfCores()
+        for _ in 0..<8 {
+            _ = sender.offer(pattern(ChannelMessage.mostBytes))
+            _ = try required(sender.next(at: .zero))
+        }
+        _ = sender.offer([1])
+        #expect(sender.readiness(at: .zero) == .at(.milliseconds(50)))
     }
 
     @Test

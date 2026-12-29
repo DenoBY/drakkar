@@ -20,7 +20,8 @@ package struct RetryRule: Sendable, Hashable {
         case .lost, .notEntered, .overloaded: return grown(random)
         case .violation: return longest(random)
         case .refused(let refusal): return answer(to: refusal, random)
-        case .notUpgraded(429, let retryAfter): return .after(max(retryAfter ?? Self.longest, nextPause(random)))
+        case .notUpgraded(429, let retryAfter):
+            return .after(max(Self.spread(retryAfter ?? Self.longest, random), nextPause(random)))
         case .notUpgraded: return grown(random)
         }
     }
@@ -38,8 +39,8 @@ package struct RetryRule: Sendable, Hashable {
         case .replaced, .closed, .alreadyUsed, .updateRequired: return .never
         case .malformed, .tooBig: return longest(random)
         case .denied: return .after(.seconds(15 * 60))
-        case .rateLimited: return .after(.seconds(60))
-        case .busy: return .after(.seconds(10))
+        case .rateLimited: return .after(Self.spread(.seconds(60), random))
+        case .busy: return .after(Self.spread(.seconds(10), random))
         case .unknownRoom, .slow: return grown(random)
         }
     }
@@ -48,10 +49,16 @@ package struct RetryRule: Sendable, Hashable {
         .after(nextPause(random))
     }
 
+    /// An update of the relay cuts everybody at once: without the spread they would all come back at once too.
     private mutating func nextPause(_ random: Double) -> Duration {
-        let full = min(Self.longest, Self.first * (1 << min(failures, 10)))
+        let shortest = min(Self.longest / 2, Self.first * (1 << max(0, min(failures, 10) - 1)))
         failures += 1
-        return max(Self.first, full * (0.5 + 0.5 * random))
+        return shortest * (1 + random)
+    }
+
+    /// Never sooner than the relay asked for.
+    private static func spread(_ asked: Duration, _ random: Double) -> Duration {
+        asked * (1 + random / 2)
     }
 
     private mutating func longest(_ random: Double) -> Answer {

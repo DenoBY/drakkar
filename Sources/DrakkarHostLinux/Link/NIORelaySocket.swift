@@ -43,8 +43,8 @@ final class NIORelaySocket: RelaySocket {
         }
     }
 
-    func checkNow() async {
-        pulse.beatNow()
+    func checkNow(within patience: Duration) async {
+        pulse.beatNow(within: patience)
     }
 
     func close() async {

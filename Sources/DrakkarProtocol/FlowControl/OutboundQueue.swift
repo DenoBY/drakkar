@@ -1,7 +1,8 @@
 /// The send queue of one side of a connection: what goes out next.
 ///
 /// Order: terminal input, then control frames (RPC, events, CREDIT, PING, PONG), then snapshots,
-/// then DATA of the streams in turn. Input and control frames never wait for credits; snapshots
+/// then DATA of the streams in turn; after each piece of a snapshot one chunk of DATA goes, of a stream with no
+/// snapshot of its own queued, so a pane's history does not hold the echo in another. Input and control frames never wait for credits; snapshots
 /// and DATA go only while the window allows. So an RPC answer overtakes every queued DATA byte
 /// and waits only for the bytes already in flight.
 ///
@@ -33,6 +34,7 @@ package struct OutboundQueue: Sendable {
     private var snapshots = Fifo<DataChunk>()
     private var streams: [UInt32: StreamQueue] = [:]
     private var rotation = Fifo<UInt32>()
+    private var snapshotWentLast = false
     private var lastLagDropAt: Duration?
     private var queuedPongs = 0
     private var queuedCredit = false
@@ -192,22 +194,19 @@ package struct OutboundQueue: Sendable {
         if !input.isEmpty { return input.removeFirst() }
         if !control.isEmpty { return takeControl() }
         let backlog = hasLagged(at: now) ? Int.max : queuedDataBytes
-        if let snapshot = snapshots.first {
+        let stream = nextStreamWithoutSnapshot()
+        if let snapshot = snapshots.first, stream == nil || !snapshotWentLast {
             guard window.allows(snapshot.bytes.count, backlog: backlog, at: now) else { return nil }
             window.sent(snapshot.bytes.count, at: now)
+            snapshotWentLast = true
             return .data(snapshots.removeFirst())
         }
-        while let stream = rotation.first {
-            guard let size = streams[stream]?.firstSize else {
-                // The stream was forgotten or its DATA dropped since it took its turn.
-                _ = rotation.removeFirst()
-                streams[stream]?.inRotation = false
-                continue
-            }
+        if let stream, let size = streams[stream]?.firstSize {
             guard window.allows(size, backlog: backlog, at: now), let chunk = streams[stream]?.removeFirst() else {
                 return nil
             }
             _ = rotation.removeFirst()
+            snapshotWentLast = false
             if chunk.flags.contains(.end), streams[stream]?.isEmpty == true {
                 // A stream id is not used again on a connection: its queue goes with its last chunk.
                 streams[stream] = nil
@@ -220,6 +219,24 @@ package struct OutboundQueue: Sendable {
             return .data(chunk)
         }
         if !hasLagged(at: now) { window.markAppLimited() }
+        return nil
+    }
+
+    /// Brings the stream whose turn it is to the front of the rotation; one with a snapshot queued lets the others by.
+    private mutating func nextStreamWithoutSnapshot() -> UInt32? {
+        let withSnapshot = Set(snapshots.elements.lazy.map(\.stream))
+        for _ in 0..<rotation.count {
+            guard let stream = rotation.first else { return nil }
+            let hasData = streams[stream]?.firstSize != nil
+            if hasData, !withSnapshot.contains(stream) { return stream }
+            _ = rotation.removeFirst()
+            if hasData {
+                rotation.append(stream)
+            } else {
+                // The stream was forgotten or its DATA dropped since it took its turn.
+                streams[stream]?.inRotation = false
+            }
+        }
         return nil
     }
 

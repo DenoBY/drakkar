@@ -9,11 +9,15 @@ package protocol RelaySocket: Sendable {
     /// Returns once the socket took the message; a socket with much unsent makes its caller wait.
     func send(_ message: RelaySocketMessage) async throws(TransportClosed)
 
-    /// Pings now, not at the next turn: without an answer `incoming` finishes.
-    func checkNow() async
+    /// Pings now, not at the next turn: without an answer within `patience` `incoming` finishes.
+    func checkNow(within patience: Duration) async
 
     /// Closes at once; a `send` that waits ends.
     func close() async
+}
+
+extension RelaySocket {
+    package func checkNow() async { await checkNow(within: HurriedReturn.patience) }
 }
 
 package enum RelaySocketMessage: Sendable, Hashable {
