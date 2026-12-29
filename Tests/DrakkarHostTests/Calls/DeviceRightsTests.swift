@@ -130,6 +130,7 @@ struct DeviceCallsTests {
         for call in [AgentSetupCall.authStatus] { changes[call.method] = call.changesState }
         for call in [WorkspaceCall.list(project: URL(filePath: "/"))] { changes[call.method] = call.changesState }
         for call in [PlaceCall.list] { changes[call.method] = call.changesState }
+        for call in [ProjectsCall.list, .workspaces(project: ProjectID())] { changes[call.method] = call.changesState }
         for call in [
             InboxCall.list, .get(id: id), .delete(id: id), .restore(id: id, trashed: ""),
             .archive(id: id, isArchived: true), .markSeen(id: id),

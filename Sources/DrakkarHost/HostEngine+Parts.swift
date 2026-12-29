@@ -217,6 +217,8 @@ extension HostEngine {
         let deleter: WorkspaceDeleter
         let placeKeeper: PlaceKeeper
         let projectPlaces: ProjectPlaces
+        let projects: EngineProjects
+        let addresses: WorkspaceAddresses
         let deviceParams: DeviceParams
 
         init(_ given: Given, _ folders: WorkspaceParts, _ machine: SessionParts) {
@@ -286,9 +288,17 @@ extension HostEngine {
                 }
             )
             self.projectPlaces = projectPlaces
+            let adapters = given.adapters
+            let projects = EngineProjects(places: placeKeeper, git: git) { await adapters.startable(for: .servers) }
+            self.projects = projects
+            addresses = WorkspaceAddresses(
+                projects: projects,
+                places: folders.places,
+                engine: engineLink.narrowed { $0 }
+            )
             deviceParams = DeviceParams(
                 projects: { [lists, scopes] in
-                    await lists.laidOutProjects + scopes.laidOutFolders + placeKeeper.list().map(\.path)
+                    await lists.laidOutProjects + scopes.laidOutFolders + projects.roots()
                 },
                 workspaces: { await projectPlaces.workspaces(of: $0) }
             )
@@ -397,6 +407,7 @@ extension HostEngine {
             HostCheckService(platform: platform, started: Date()),
             PlaceService(keeper: serving.placeKeeper),
         ]
+        services += addressedServices(given, folders, machine, serving)
         let setups = Dictionary(
             uniqueKeysWithValues: given.adapters.all.compactMap { adapter in
                 adapter.setup.map { (adapter.kind, $0.service()) }
@@ -441,6 +452,17 @@ extension HostEngine {
             )
         }
         return Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
+    }
+
+    private static func addressedServices(
+        _ given: Given,
+        _ folders: WorkspaceParts,
+        _ machine: SessionParts,
+        _ serving: ServiceParts
+    ) -> [any CallService] {
+        [
+            ProjectsService(projects: serving.projects, addresses: serving.addresses),
+        ]
     }
 
     /// The service of `ask.*` with `parts`, none without them.

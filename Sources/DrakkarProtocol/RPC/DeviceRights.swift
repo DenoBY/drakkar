@@ -47,6 +47,8 @@ package enum DeviceRights {
     private static let data = [
         WorkspaceCall.list(project: URL(filePath: "/")).method,
         PlaceCall.list.method,
+        ProjectsCall.list.method,
+        ProjectsCall.workspaces(project: ProjectID()).method,
         BacklogCall.load(project: "").method,
         BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
         ReviewNotesCall.load(project: "").method,

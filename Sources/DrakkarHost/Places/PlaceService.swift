@@ -20,7 +20,12 @@ struct PlaceService: CallService {
         }
         do {
             if let reply = await streams(request, call: call) { return reply }
-            return try await value(request)
+            let reply = try await value(request)
+            switch request {
+            case .open, .remove, .restore: call.changed(.workspaces, key: "")
+            default: break
+            }
+            return reply
         } catch let error as RPCErrorObject {
             throw error
         } catch {
