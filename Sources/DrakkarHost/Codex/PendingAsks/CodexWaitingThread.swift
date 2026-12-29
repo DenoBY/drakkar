@@ -18,14 +18,14 @@ final class CodexWaitingThread: Sendable {
     private let link: CodexTabLink
     private let news: AsyncStream<PendingAskNews>.Continuation
     private let state: Mutex<State>
-    private let answered: @Sendable () -> Void
+    private let answered: @Sendable (PendingAskAnswer) -> Void
 
     init(
         _ thread: String,
         of seat: AgentSeat,
         over link: CodexTabLink,
         telling news: AsyncStream<PendingAskNews>.Continuation,
-        answered: @escaping @Sendable () -> Void
+        answered: @escaping @Sendable (PendingAskAnswer) -> Void
     ) {
         self.link = link
         self.news = news
@@ -79,7 +79,7 @@ final class CodexWaitingThread: Sendable {
         guard let message else { return false }
         await link.send(message)
         let isTaken = await TimeLimit.run(within: Self.answerLimit) { await taken.first { true } != nil } ?? false
-        if isTaken { answered() }
+        if isTaken { answered(answer) }
         return isTaken
     }
 

@@ -28,8 +28,8 @@
 #
 # `[-c k=v]... app-server --listen unix://<path>` speaks the same over WebSocket to any number of clients:
 # thread/loaded/list, thread/read, thread/settings/update, skills/extraRoots/set, hooks/list, config/read (no server of
-# the user's), account/rateLimits/read, thread/turns/list (the last turn), turn/steer, turn/start. An unknown method
-# gets error -32601. Every client that sent `initialize` sees thread/started, thread/status/changed and the requests of
+# the user's), account/rateLimits/read, thread/turns/list (the last turn), turn/steer, turn/start, thread/queue/start.
+# An unknown method gets error -32601. Every client that sent `initialize` sees thread/started, thread/status/changed and the requests of
 # a subagent; those of a conversation reach who sent thread/resume, the open ones once more. The first answer counts,
 # and serverRequest/resolved tells of it. Hooks come as `-c hooks.<Event>=[...]` and run only with their hash in
 # `-c hooks.state={...}`;
@@ -41,7 +41,8 @@
 # `/exit`, a signal or the end of its terminal, as the real one does. Closing it runs no hook.
 #
 # `queue --remote unix://<path> --thread <id> --message <text>` prints `Queued message <uuid> for thread <id>.`; the
-# text is taken as a typed line once the running turn ends.
+# text is taken as a typed line once the running turn ends, after an interrupted one once a line is typed or a client sends
+# turn/start or thread/queue/start.
 #
 # `exec [resume <id>] [options] -` answers the question on stdin as `codex exec --json` does, a remark and a command
 # first: FAKE_CODEX_TEXT, by default `Fake codex: ` and the question's last line. FAKE_CODEX_RECORD=<folder> keeps its

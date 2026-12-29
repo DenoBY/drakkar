@@ -27,6 +27,7 @@ final class CodexTabAsks: Sendable {
         var isAnswerable = false
         var session: String?
         var isIdle = false
+        var isTurnBeingInterrupted = false
         var waits: [String: Int] = [:]
         var following: [String: Following] = [:]
         var left: [Left] = []
@@ -70,6 +71,8 @@ final class CodexTabAsks: Sendable {
         }
     }
 
+    var isTurnBeingInterrupted: Bool { state.withLock(\.isTurnBeingInterrupted) }
+
     func end() {
         setAnswerable(false)
         state.withLock { $0 = State() }
@@ -85,6 +88,7 @@ final class CodexTabAsks: Sendable {
                 guard let presence = live.first, presence.sessionID == state.session else { return }
                 state.waits[presence.sessionID] = nil
                 state.isIdle = presence.status == .idle
+                state.isTurnBeingInterrupted = false
                 window.note(presence.status)
                 closePlan(&state)
                 if state.isIdle { lookForPlan(&state) }
@@ -138,6 +142,7 @@ final class CodexTabAsks: Sendable {
                 let answered = event.prompt.flatMap { CodexQuestionReply($0) }.map { Set($0.answers.map(\.call)) }
                 closeLeft(&state) { answered?.contains($0.call) ?? true }
             case .interrupt, .sessionEnd:
+                state.isTurnBeingInterrupted = event.name == .interrupt
                 closeLeft(&state) { $0.session == event.sessionID }
             default:
                 break
@@ -168,12 +173,21 @@ final class CodexTabAsks: Sendable {
             orSay: "What a Codex tab asks is not heard",
             while: { state.withLock { $0.waits[thread] != nil } },
             talk: { link throws(CodexQuestionError) in
-                try await CodexWaitingThread(thread, of: seat, over: link, telling: telling) { [window] in
-                    // Codex closes the question of the session itself.
-                    if let session = seat.session, session != thread { window.answeredElsewhere(in: session) }
+                try await CodexWaitingThread(thread, of: seat, over: link, telling: telling) { [weak self] answer in
+                    self?.answered(answer, to: thread, of: seat)
                 }.follow()
             }
         )
+    }
+
+    private func answered(_ answer: PendingAskAnswer, to thread: String, of seat: AgentSeat) {
+        guard let session = seat.session else { return }
+        if session != thread {
+            // Codex closes the question of the session itself.
+            window.answeredElsewhere(in: session)
+        } else if answer == .deny {
+            state.withLock { $0.isTurnBeingInterrupted = true }
+        }
     }
 
     private func leaveThreads(_ state: inout State) {
@@ -215,12 +229,16 @@ final class CodexTabAsks: Sendable {
                 return true
             } catch .refused {
                 // The turn that asked is over: the answer starts the next.
-                return await reach.courier(to: AgentSeat(pane: pane, session: questions.session))?.hand(text) ?? false
+                return await courier(to: questions.session).hand(text)
             } catch {
                 reach.log?.error("Codex took no answer to its question", error: error)
                 return false
             }
         }
+    }
+
+    private func courier(to session: String) -> CodexCourier {
+        reach.courier(toPane: pane, session: session) { [weak self] in self?.isTurnBeingInterrupted ?? false }
     }
 
     private func handing(_ text: String, by hand: () async -> Bool) async -> Bool {
@@ -296,7 +314,7 @@ final class CodexTabAsks: Sendable {
         switch answer {
         case .changePlan(let text):
             isTaken = await handing(text) {
-                await reach.courier(to: AgentSeat(pane: pane, session: session))?.hand(text) ?? false
+                await courier(to: session).hand(text)
             }
         case .startPlan:
             isTaken = await handing(CodexPlan.start) {

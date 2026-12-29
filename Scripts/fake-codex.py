@@ -430,7 +430,12 @@ class Server:
         if method == "turn/start":
             session = self.sessions[params["threadId"]]
             session.mode = (params.get("collaborationMode") or {}).get("mode") or session.mode
-            session.enqueue(params["input"][0]["text"])
+            session.start(params["input"][0]["text"])
+            return {"turn": {"id": str(uuid.uuid4()), "status": "inProgress", "items": []}}
+        if method == "thread/queue/start":
+            refusal = self.sessions[params["threadId"]].start_queue()
+            if refusal:
+                raise Refused(-32600, refusal)
             return {"turn": {"id": str(uuid.uuid4()), "status": "inProgress", "items": []}}
         if method in ("thread/resume", "thread/delete", "thread/archive", "thread/unarchive"):
             return self.moved(method, params)
@@ -760,6 +765,8 @@ class Session:
         self.cwd = params["cwd"]
         self.typed = collections.deque()
         self.queued = collections.deque()
+        self.is_queue_held = False
+        self.is_busy = False
         self.changed = threading.Condition()
         self.turn = None
         self.child = None
@@ -820,7 +827,7 @@ class Session:
             self.print("Closed an old question: %s\n" % asked.text)
         elif text in ("", "1"):
             self.mode = "default"
-            self.enqueue("Implement the plan.")
+            self.start("Implement the plan.")
         else:
             self.print("Stays in Plan mode.\n")
         return True
@@ -837,13 +844,31 @@ class Session:
             self.queued.append(text)
             self.changed.notify()
 
+    def start(self, text):
+        with self.changed:
+            self.queued.appendleft(text)
+            self.is_queue_held = False
+            self.changed.notify()
+
+    def start_queue(self):
+        """Why the queue does not start, `None` once it does."""
+        with self.changed:
+            if self.is_busy:
+                return "thread already has an active or pending turn"
+            if not self.queued:
+                return "queue is empty"
+            self.is_queue_held = False
+            self.changed.notify()
+
     def next_line(self):
         while True:
             with self.changed:
-                while not self.queued and not self.typed:
+                self.is_busy = False
+                while not self.typed and (self.is_queue_held or not self.queued):
                     self.changed.wait()
                 typed = self.typed.popleft() if self.typed else None
                 text = self.queued.popleft() if typed is None else None
+                self.is_busy = typed is None
             if typed is None:
                 self.print(text + "\n")
                 return text
@@ -1062,6 +1087,8 @@ class Session:
     def start_turn(self, text, word, rest):
         self.turn = str(uuid.uuid4())
         with self.changed:
+            self.is_busy = True
+            self.is_queue_held = False
             for asked in self.questions:
                 asked.is_open = asked.is_open and asked.request is not None
         if self.source:
@@ -1188,6 +1215,8 @@ class Session:
         self.hook("Interrupt")
         if self.thread["turns"]:
             self.end_turn("interrupted")
+        with self.changed:
+            self.is_queue_held = True
         self.server.set_status(self.thread, "idle")
         self.print("Interrupted.\n")
 

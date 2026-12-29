@@ -359,6 +359,27 @@ struct CodexPendingAskTests {
         #expect(await eventually { tab.server.openConnections == 0 })
     }
 
+    @Test(arguments: [true, false])
+    func theQueueOfADeniedTurnIsStartedOnceTheTurnIsOver(isDenied: Bool) async throws {
+        let tab = try CodexAskingTab()
+        tab.server.goDeaf()
+        tab.server.ask(command, 5, in: session, commandFields("ls"))
+        tab.waits(session)
+        let ask = try await tab.ask()
+        async let answered = tab.give(isDenied ? .deny : .allow, to: ask)
+        #expect(await eventually { !tab.server.results.isEmpty })
+        tab.server.resolve(5)
+        #expect(await answered)
+        tab.server.refuse("thread/queue/start", because: "thread already has an active or pending turn")
+        let courier = try #require(tab.asks.courier(to: ask.seat))
+        async let handed = courier.hand("Then this")
+        #expect(await eventually { tab.server.calls(of: "thread/queue/start").count == 1 })
+        if isDenied { tab.server.set(FakeCodexServer.idle, of: session) }
+        #expect(await handed)
+        #expect(tab.server.calls(of: "thread/queue/start").count == (isDenied ? 2 : 1))
+        #expect(tab.queue.requests.map(\.arguments.last) == ["--message=Then this"])
+    }
+
     @Test(arguments: [session, subagent])
     func aDenialClosesWhatItsThreadAskedBesides(_ thread: String) async throws {
         let tab = try CodexAskingTab()

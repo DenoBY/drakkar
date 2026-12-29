@@ -135,6 +135,34 @@ struct CodexTabAsksTests {
         #expect(await run.leavesNothing())
     }
 
+    @Test func aTextReachesTheAgentAfterAnInterruptedTurn() async throws {
+        let tab = try await CodexTabStand()
+        let source = try #require(tab.asks)
+        source.setAnswerable(true)
+        let asks = ToldAsks(of: source)
+        let run = try await tab.start()
+        let session = try #require(await run.session)
+        let courier = try #require(tab.courier(to: session, isFromUser: true))
+
+        run.type("run ls")
+        #expect(await (try await asks.ask()).delivery.answer(.deny))
+        #expect(await courier("After a denial"))
+        #expect(await run.prints("Fake codex: After a denial"))
+
+        run.type("work")
+        #expect(await run.prints("Working."))
+        #expect(await courier("Before Esc"))
+        run.type("\u{1B}")
+        #expect(await eventually { run.output.components(separatedBy: "Interrupted.").count == 3 })
+        #expect(!run.output.contains("Fake codex: Before Esc"))
+        #expect(await courier("After Esc"))
+        #expect(await run.prints("Fake codex: After Esc"))
+        let answers = run.output.components(separatedBy: "Fake codex: ").dropFirst().map { $0.prefix(6) }
+        #expect(answers == ["After ", "Before", "After "])
+        run.type("/exit")
+        _ = await run.ends()
+    }
+
     @Test func aTextInTheWindowKeepsItsOldQuestion() async throws {
         let tab = try await CodexTabStand()
         let source = try #require(tab.asks)
