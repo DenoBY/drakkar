@@ -91,6 +91,7 @@ enum AnswerElsewhereCodexScenario {
     private static func subagentAnswered(_ stage: AnswerElsewhereStage) async throws {
         let s = stage.s
         let (name, tabs) = (stage.project.tabState.title(of: stage.tab), stage.project.openTabs.count)
+        try await waitForPromptThatFollowsDone(stage)
         let ask = try await stage.askInSight("child ls", about: "ls")
         try await stage.answer(.allow, to: ask) {
             try stage.requireScreen("Child ran ls.")
@@ -114,6 +115,7 @@ enum AnswerElsewhereCodexScenario {
     private static func textLeftInTheWindow(_ stage: AnswerElsewhereStage) async throws {
         let s = stage.s
         let line = "child once ../asks pwd"
+        try await waitForPromptThatFollowsDone(stage)
         try await s.step("Write “\(line)”") {
             s.user.type(line + "\n", in: stage.window)
         } expect: {
@@ -141,6 +143,7 @@ enum AnswerElsewhereCodexScenario {
         } expect: {
             try stage.requireScreen("Closed an old question: Allow pwd?")
         }
+        try await waitForPromptThatFollowsDone(stage)
         try await s.step("Write “hello again”: nothing is left in the window") {
             s.user.type("hello again\n", in: stage.window)
         } expect: {
@@ -218,8 +221,18 @@ enum AnswerElsewhereCodexScenario {
 
     // MARK: - Parts
 
+    private static func waitForPromptThatFollowsDone(_ stage: AnswerElsewhereStage) async throws {
+        try await stage.s.step("Wait for the prompt") {
+        } expect: {
+            let screen = try stage.s.ui.screen(of: stage.agent)
+            let last = screen.split(separator: "\n").last?.trimmingCharacters(in: .whitespaces)
+            try stage.s.check(last == "›", "the prompt", got: stage.s.tail(screen))
+        }
+    }
+
     private static func plan(_ text: String, _ stage: AnswerElsewhereStage) async throws -> PendingAsk {
         var ask: PendingAsk?
+        try await waitForPromptThatFollowsDone(stage)
         try await stage.s.step("Write “plan \(text)”") {
             stage.s.user.type("plan \(text)\n", in: stage.window)
         } expect: {
@@ -233,9 +246,11 @@ enum AnswerElsewhereCodexScenario {
 
     /// A new window goes on where the last one left its prompt.
     private static func bannersOnScreen(after line: String, _ stage: AnswerElsewhereStage) throws -> Int {
-        try stage.screen(after: line).split(separator: "\n").count {
-            $0.trimmingCharacters(in: .whitespaces).hasSuffix("Fake codex")
-        }
+        let screen = try stage.s.ui.screen(of: stage.agent)
+        let rows = screen.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        let typed = rows.lastIndex { $0.contains(line) && !$0.contains("Fake codex: ") }
+        let place = try stage.s.found(typed, "“\(line)” typed in the pane", got: stage.s.tail(screen))
+        return rows[place...].count { $0.hasSuffix("Fake codex") }
     }
 
     private static func requireNewWindow(after line: String, _ stage: AnswerElsewhereStage) throws {
