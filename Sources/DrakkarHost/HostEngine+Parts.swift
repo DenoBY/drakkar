@@ -463,6 +463,9 @@ extension HostEngine {
     ) -> [any CallService] {
         [
             ProjectsService(projects: serving.projects, addresses: serving.addresses),
+            ChangesService(
+                reader: ChangesReader(addresses: serving.addresses, git: folders.git, deleter: serving.deleter)
+            ),
             ConversationsService(
                 lists: ConversationLists(
                     addresses: serving.addresses,

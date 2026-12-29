@@ -7,7 +7,7 @@ import DrakkarModel
 #endif
 
 package enum DeviceRights {
-    package static let calls = Set(connection + agents + data + conversations + automations)
+    package static let calls = Set(connection + agents + data + conversations + changed + automations)
 
     package static let changes: Set<String> = [
         RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name, RPCMethod.agentHand.name,
@@ -70,6 +70,11 @@ package enum DeviceRights {
     private static let conversations = [
         ConversationsCall.list(.running), .follow(.agent(""), id: anyID), .earlier(id: anyID),
         .item(id: anyID, revision: 0, number: 0), .stop(id: anyID),
+    ].map(\.method)
+
+    private static let changed = [
+        ChangesCall.summary(address: .agent("")), .list(address: .agent("")), .diff(address: .agent(""), path: ""),
+        .content(address: .agent(""), path: ""),
     ].map(\.method)
 
     private static let automations = [
