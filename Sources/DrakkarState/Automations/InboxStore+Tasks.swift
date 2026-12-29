@@ -403,7 +403,7 @@ extension InboxStore {
         root: String
     ) async {
         let id = item.id
-        let result = await project.startTaskWorkspace(title: request.title, prompt: request.prompt)
+        let result = await project.startTaskWorkspace(TaskWorkspace(title: request.title, prompt: request.prompt))
         // Re-check after await: the card may have been deleted, or removed with its automation's records.
         if endingTasks[id] != nil {
             endDeleted(id, startedIn: try? result.get().workspace, root: root)

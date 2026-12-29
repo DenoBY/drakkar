@@ -106,13 +106,19 @@ extension AgentWorkspaceBroker {
         // A shell's pane may call the tools too: its children start the main one.
         let agent = info.agent.isAgent ? info.agent : info.project.mainAgent
         // Kept in the markers: the caller waits for its children once its turn is over.
-        call.start(
-            project: info.project,
-            parent: info.workspace,
-            requests: create.children.map { Self.request(from: $0, agent: $0.agent ?? agent) },
-            asker: info.tab,
-            requester: AgentRequester(pane: agentID, session: info.pane.sessionID)
-        )
+        let (parent, asker) = (info.workspace, info.tab)
+        let requests = create.children.map { Self.request(from: $0, agent: $0.agent ?? agent) }
+        let requester = AgentRequester(pane: agentID, session: info.pane.sessionID)
+        call.start(in: info.project) { project, observer in
+            await project.creations.newChildWorkspaces(
+                parent: parent,
+                requests: requests,
+                checksAgentSetting: false,
+                asker: asker,
+                requester: requester,
+                observer: observer
+            )
+        }
         return await call.report().map { reported($0, caller: info.project) }
     }
 
@@ -182,7 +188,8 @@ extension AgentWorkspaceBroker {
             base: base(task.base),
             projects: task.projects.map { ChildWorkspaceProject(name: $0.name, base: base($0.base)) },
             backlogTask: task.backlogTask,
-            agent: agent
+            agent: agent,
+            model: task.model
         )
     }
 

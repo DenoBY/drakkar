@@ -1,7 +1,7 @@
 import DrakkarModel
 import Foundation
 
-/// The children of one `create_workspaces` call the window makes: how far each has got.
+/// The workspaces one call has the window make, as `create_workspaces` its children: how far each has got.
 ///
 /// The call is answered once every child's worktree is added or its creation ended; the creations go on
 /// in the project after that, and a child reported added whose creation fails after is told to `failedLate`.
@@ -34,11 +34,8 @@ final class CreationCall {
 
     /// Starts the creations, which the host checked; they go on after the call is answered, until each ends.
     func start(
-        project: ProjectStore,
-        parent: WorkspaceModel,
-        requests: [ChildWorkspaceRequest],
-        asker: TabModel?,
-        requester: AgentRequester
+        in project: ProjectStore,
+        create: @escaping @MainActor (ProjectStore, ChildCreationObserver) async -> [ChildWorkspaceResult]
     ) {
         let observer = ChildCreationObserver(
             added: { [weak self] index, child in
@@ -49,15 +46,7 @@ final class CreationCall {
         // Unstructured: the creations must outlive the MCP request, which is answered once they are added. It holds
         // the call until they end, for a failure after the report.
         Task {
-            let results = await project.creations.newChildWorkspaces(
-                parent: parent,
-                requests: requests,
-                checksAgentSetting: false,
-                asker: asker,
-                requester: requester,
-                observer: observer
-            )
-            self.end(results)
+            self.end(await create(project, observer))
         }
     }
 

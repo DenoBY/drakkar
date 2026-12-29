@@ -34,7 +34,8 @@ extension ScratchTab {
         if startsOnceShown { retry() } else if case .agentUnready = screen { retry() }
     }
 
-    func begin(_ request: Request) {
+    @discardableResult
+    func begin(_ request: Request) -> Task<Void, Never>? {
         startsOnceShown = false
         stopProgram()
         lastRequest = request
@@ -42,11 +43,11 @@ extension ScratchTab {
         if kind == .agent, let machine, store?.signIns?.isSignInExpired(of: agent, on: machine) == true {
             preparingID = nil
             startFailure = .signInExpired
-            return
+            return nil
         }
         let id = UUID()
         preparingID = id
-        Task { [weak self] in
+        return Task { [weak self] in
             guard let self else { return }
             let target = await target(of: request)
             // Re-check after await: a newer request may have replaced this one, or the tab closed.
@@ -77,6 +78,7 @@ extension ScratchTab {
         if endedWithMachine != nil { endedWithMachine = nil }
         guard let pane else { return }
         store?.app?.scratchAgentRuns.agentsStopped([pane])
+        if let unused = pane.launch.model { model = unused }
         if kind == .agent {
             sessionTitle = pane.names.shown ?? sessionTitle
             if !pane.hasTranscript, let session = pane.sessionID { forget(session) }
@@ -123,6 +125,8 @@ extension ScratchTab {
             return await continueTarget(of: session)
         case .newSession:
             return await newTarget(on: machine)
+        case .task(let prompt):
+            return await newTarget(on: machine, start: .request(prompt: prompt))
         case .resume(let session):
             guard let machine = session.machine else { return resumeTarget(session, server: nil) }
             guard case .answers(let server) = await store.servers.reach(machine) else { return nil }
@@ -167,9 +171,9 @@ extension ScratchTab {
     /// Scratch folder; a shell opened before goes back to its folder.
     ///
     /// - Returns: `nil` while that server does not answer; a start on this Mac for a server gone from the list.
-    private func newTarget(on host: HostID?) async -> Target? {
+    private func newTarget(on host: HostID?, start: AgentStart = .new()) async -> Target? {
         guard let store else { return nil }
-        let program: Target.Program = kind == .shell ? .shell : .agent(ownAgent ?? store.mainAgent(on: host), .new())
+        let program: Target.Program = kind == .shell ? .shell : .agent(ownAgent ?? store.mainAgent(on: host), start)
         let ownFolder = kind == .shell ? folder : nil
         guard let host else {
             if let ownFolder, await store.folderIsReady(ownFolder) != false {
@@ -210,6 +214,7 @@ extension ScratchTab {
     private func startAgent(_ agent: AgentKind, _ start: AgentStart, in folder: URL) {
         pickedAgent = agent
         let pane = PaneModel(kind: agent, directory: folder)
+        (pane.launch.model, model) = (model, nil)
         let start = start.givingID(pane.kind.newSessionID())
         if case .resume = start {
             pane.names.saved = sessionTitle
@@ -233,6 +238,29 @@ extension ScratchTab {
         } else {
             store?.app?.scratchAgentRuns.launchAgent(in: pane, start: start)
         }
+    }
+
+    func goOn(in pane: PaneModel, session: String?, on server: (host: HostID, client: HostClient)) {
+        startsOnceShown = false
+        preparingID = nil
+        startFailure = nil
+        lastRequest = .continueSession
+        pickedAgent = pane.kind
+        machine = server.host
+        self.server = server
+        folder = pane.directory
+        pane.names.saved = sessionTitle
+        self.pane = pane
+        guard let session else { return }
+        self.session = session
+        store?.keep(ScratchSessionRecord(id: session, agent: pane.kind, folder: pane.directory, machine: server.host))
+    }
+
+    func startOnceShown() {
+        pane = nil
+        server = nil
+        startsOnceShown = true
+        lastRequest = .continueSession
     }
 
     /// Starts the login shell, without the secrets of the connections: only the agents' tabs get them.

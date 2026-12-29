@@ -126,8 +126,21 @@ extension ProjectTabs {
     }
 
     @discardableResult
-    func addTab(in path: URL, kind: AgentKind, start: AgentStart?, activating: Bool = true) -> TabModel {
-        insertTab(in: path, kind: kind, start: start, at: model.tabs.endIndex, activating: activating)
+    func addTab(
+        in path: URL,
+        kind: AgentKind,
+        start: AgentStart?,
+        activating: Bool = true,
+        model agentModel: String? = nil
+    ) -> TabModel {
+        insertTab(
+            in: path,
+            kind: kind,
+            start: start,
+            at: model.tabs.endIndex,
+            activating: activating,
+            model: agentModel
+        )
     }
 
     private func insertTab(
@@ -135,10 +148,12 @@ extension ProjectTabs {
         kind: AgentKind,
         start: AgentStart?,
         at index: Int,
-        activating: Bool = true
+        activating: Bool = true,
+        model agentModel: String? = nil
     ) -> TabModel {
         let tab = TabModel(workspacePath: path)
         let pane = PaneModel(kind: kind, directory: path)
+        pane.launch.model = agentModel
         tab.add(pane, beside: nil, axis: .sideBySide)
         model.tabs.insert(tab, at: index)
         if kind.isAgent { pane.isStarting = true }

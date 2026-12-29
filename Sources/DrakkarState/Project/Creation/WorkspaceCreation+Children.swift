@@ -29,6 +29,7 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
     package var backlogTask: Int?
     /// The agent the child starts: its creator's.
     package var agent: AgentKind
+    package var model: String?
 
     package init(
         task: String,
@@ -37,7 +38,8 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         base: ChildWorkspaceBase = .parent,
         projects: [ChildWorkspaceProject] = [],
         backlogTask: Int? = nil,
-        agent: AgentKind
+        agent: AgentKind,
+        model: String? = nil
     ) {
         self.task = task
         self.name = name
@@ -46,6 +48,7 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         self.projects = projects
         self.backlogTask = backlogTask
         self.agent = agent
+        self.model = model
     }
 }
 
@@ -147,6 +150,7 @@ package struct ChildCreationObserver: Sendable {
 /// The first prompt a new workspace's agent gets, and the title of its tab.
 struct AgentTask {
     var prompt: String
+    var model: String?
     var title: String
     /// The workspace made for the task: a later one at the same path must not start with it.
     let workspace: WorkspaceModel
@@ -236,6 +240,7 @@ extension WorkspaceCreation {
                 branchName: ChildWorkspaceNaming.name(request.name, task: request.task),
                 base: base,
                 agent: request.agent,
+                model: request.model,
                 task: request.task,
                 parent: parent.isMain ? nil : parent.path,
                 parentBranch: parentBranch,

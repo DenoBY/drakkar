@@ -67,10 +67,15 @@ extension ServerAgents {
         let roots = placeStores.filter { $0.services.server?.id == host }.flatMap { place in
             [place.project.root] + place.repository.projects.filter { !$0.isRoot }.map(\.path)
         }
+        let settings = appSettings.settings
         return MacAgentSettings(
-            canCreateWorkspaces: appSettings.settings.agentsCanCreateWorkspaces,
-            branchTypes: appSettings.settings.branchTypes,
-            projects: roots.map { preferences.preferences(for: $0) }
+            canCreateWorkspaces: settings.agentsCanCreateWorkspaces,
+            branchTypes: settings.branchTypes,
+            projects: roots.map { preferences.preferences(for: $0) },
+            scratchRights: Dictionary(
+                uniqueKeysWithValues: AgentKind.agents.map { ($0, settings.scratch[permissionModeOf: $0]) }
+            ),
+            mainAgent: settings.mainAgent
         )
     }
 
@@ -109,6 +114,7 @@ extension ServerAgents {
         withObservationTracking {
             _ = appSettings.settings.agentsCanCreateWorkspaces
             _ = appSettings.settings.branchTypes
+            _ = (appSettings.settings.scratch, appSettings.settings.mainAgent)
             _ = preferences.revision
             // A place found to hold several repositories tells its projects' preferences too.
             for place in placeStores { _ = place.repository }

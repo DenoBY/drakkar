@@ -156,6 +156,7 @@ extension WorkspaceCreation {
                 branchType: ChildWorkspaceNaming.branchType(request.type, offered: app?.settings.branchTypes ?? []),
                 branchName: ChildWorkspaceNaming.name(request.name, task: request.task),
                 agent: request.agent,
+                model: request.model,
                 projects: projects,
                 task: request.task,
                 parent: parent.isMain ? nil : parent.path,
