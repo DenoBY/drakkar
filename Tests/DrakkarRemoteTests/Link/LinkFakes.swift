@@ -257,6 +257,8 @@ actor FakeSession: ServerSession {
 
     func isHealthy() async -> Bool { true }
 
+    func giveUpSilentControl(unless answers: @Sendable () async -> Bool) async -> Bool { false }
+
     func close() async {
         closed += 1
     }

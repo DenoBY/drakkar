@@ -198,6 +198,9 @@ struct DockerSSHServer: Sendable {
         }
     }
 
+    func goSilent() async throws { try await Self.run(try #require(Self.docker), ["pause", container]) }
+    func answerAgain() async throws { try await Self.run(try #require(Self.docker), ["unpause", container]) }
+
     /// Removes the container and the folder.
     func stop() async {
         if let docker = Self.docker {

@@ -43,6 +43,7 @@ struct SSHConnectionTests {
               rm -f "$S/master"; exit 0 ;;
             *" ControlMaster=yes "*)
               for a; do case $a in ControlPath=*) p=${a#ControlPath=}; p=${p#\\"}; p=${p%\\"} ;; esac; done
+              if [ -e "$S/asks" ]; then "$SSH_ASKPASS" "ci@box's password: " >/dev/null || exit 255; fi
               echo $$ >"$S/master"; echo $$ >>"$S/masters"; : >"$p"; exec sleep 600 ;;
             *) exec /bin/sh -c "$last" ;;
             esac
@@ -51,7 +52,7 @@ struct SSHConnectionTests {
         chmod(options.executable, 0o700)
     }
 
-    func connection(idleLimit: Duration = .seconds(60)) -> SSHConnection {
+    func connection(idleLimit: Duration = .seconds(60), answer: AskpassAnswer = .cancel) -> SSHConnection {
         var options = options
         options.idleLimit = idleLimit
         return SSHConnection(
@@ -60,7 +61,7 @@ struct SSHConnectionTests {
             options: options,
             directory: folder.directory,
             askpass: askpass,
-            prompts: { _ in .cancel }
+            prompts: { _ in answer }
         )
     }
 
@@ -94,6 +95,46 @@ struct SSHConnectionTests {
         #expect(try await link.signIn(interactive: false) == socket)
         #expect(lines(of: "masters").count == 1)
         await link.close()
+    }
+
+    @Test func silentControlThatSignedInUnaskedIsStartedAnew() async throws {
+        let link = connection()
+        let socket = try await link.signIn(interactive: true)
+        #expect(await link.giveUpSilentControl { true })
+        #expect(await link.isHealthy())
+        #expect(await !link.giveUpSilentControl { false })
+        #expect(await !link.isHealthy())
+        #expect(try await link.signIn(interactive: false) == socket)
+        #expect(lines(of: "masters").count == 2)
+        #expect(FileManager.default.fileExists(atPath: socket))
+        await link.close()
+    }
+
+    @Test func silentControlThatAskedTheUserStays() async throws {
+        touch("asks")
+        let link = connection(answer: .text("secret"))
+        let socket = try await link.signIn(interactive: true)
+        let hasLooked = Shared(false)
+        let hasAnswered = await link.giveUpSilentControl {
+            hasLooked.withLock { $0 = true }
+            return true
+        }
+        #expect(!hasAnswered)
+        #expect(!hasLooked.withLock { $0 })
+        #expect(await link.isHealthy())
+        #expect(try await link.signIn(interactive: false) == socket)
+        #expect(lines(of: "masters").count == 1 && lines(of: "exits").isEmpty)
+        await link.close()
+    }
+
+    @Test func silentControlOfAnotherConnectionStays() async throws {
+        let (owner, guest) = (connection(), connection())
+        let socket = try await owner.signIn(interactive: false)
+        #expect(try await guest.signIn(interactive: false) == socket)
+        #expect(await !guest.giveUpSilentControl { false })
+        #expect(await owner.isHealthy())
+        #expect(lines(of: "exits").isEmpty)
+        await owner.close()
     }
 
     @Test func controlLeftBehindThatIgnoresSIGTERMIsKilled() async throws {

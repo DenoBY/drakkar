@@ -99,6 +99,8 @@ package actor RemoteHostClient {
         package var offlineAfter: Duration = .seconds(30)
         /// How long a connection that looks online has to answer a PING after the Mac woke or the network changed.
         package var probeLimit: Duration = .seconds(3)
+        /// How long it has to answer another before its ssh master is closed: a slow network may be carrying an upload.
+        package var secondProbeLimit: Duration = .seconds(2)
 
         package init() {}
     }
@@ -161,7 +163,8 @@ package actor RemoteHostClient {
     /// Whether a kick waits for the next pause.
     var hasMissedKick: Bool { missedKick != nil }
     /// Whether a connection that looks online is being checked after a wake or a change of network.
-    private var probing = false
+    private(set) var probing = false
+    private var foundSilenceBehindHealthyLink = false
     private var stopped = false
 
     /// Creates the client of a machine; nothing connects until `start()`.
@@ -330,7 +333,7 @@ package actor RemoteHostClient {
                 publish(Tries())
                 publish(.online(result))
                 guard await disconnected(&changes) else { return }
-                let reason = await link.ended(transport)
+                let reason = await reasonOfDrop(transport)
                 guard !Task.isCancelled else { return }
                 logDrop(reason)
                 failed(reason ?? .timedOut)
@@ -342,6 +345,12 @@ package actor RemoteHostClient {
                 }
             }
         }
+    }
+
+    private func reasonOfDrop(_ transport: any HostTransport) async -> SSHFailure? {
+        let reason = await link.ended(transport)
+        defer { foundSilenceBehindHealthyLink = false }
+        return foundSilenceBehindHealthyLink ? .timedOut : reason
     }
 
     /// Tells the callers of ``attemptNow()`` waiting for attempt `number` or an earlier one how it ended; an attempt
@@ -627,12 +636,27 @@ package actor RemoteHostClient {
     /// - Parameter attempt: The attempt that connected it.
     private func probe(_ attempt: Int) async {
         defer { probing = false }
-        var answers = await link.isHealthy()
-        if answers { answers = await client.answers(within: configuration.probeLimit) }
+        let looksUp = await link.isHealthy()
+        if looksUp, await client.answers(within: configuration.probeLimit) { return }
         // Re-check after await: the connection may have dropped, and another come up, meanwhile.
-        guard !answers, attemptsStarted == attempt, case .online = status else { return }
+        guard isStillOnline(since: attempt) else { return }
+        if looksUp, await link.giveUpSilentControl(unless: { await self.answersAfterAll(since: attempt) }) { return }
+        guard isStillOnline(since: attempt) else { return }
         missedKick = .system
         await client.disconnect()
+    }
+
+    private func isStillOnline(since attempt: Int) -> Bool {
+        guard case .online = status else { return false }
+        return !stopped && attemptsStarted == attempt
+    }
+
+    private func answersAfterAll(since attempt: Int) async -> Bool {
+        if await client.answers(within: configuration.secondProbeLimit) { return true }
+        guard isStillOnline(since: attempt) else { return true }
+        // Before the master closes: the channel ends with it, and the loop goes on.
+        (missedKick, foundSilenceBehindHealthyLink) = (.system, true)
+        return false
     }
 
     private func changeTries(_ change: (inout Tries) -> Void) {
