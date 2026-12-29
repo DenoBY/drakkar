@@ -131,7 +131,8 @@ extension CLIGitClient {
 
     package func commitCount(_ revisions: String, in repository: URL) async throws -> Int {
         // `--` keeps a revision that is also a file name from being read as a path.
-        Int(Self.trimmed(try await git(["rev-list", "--count", Self.notAnOption(revisions), "--"], in: repository))) ?? 0
+        Int(Self.trimmed(try await git(["rev-list", "--count", Self.notAnOption(revisions), "--"], in: repository)))
+            ?? 0
     }
 
     /// git lets a ref be named `--output=<file>`, and would empty that file.

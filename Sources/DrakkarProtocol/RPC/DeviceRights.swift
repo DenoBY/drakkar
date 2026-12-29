@@ -32,6 +32,8 @@ package enum DeviceRights {
     /// A phone shows one conversation; the others are of screens it has not let go yet.
     package static let mostConversations = 4
 
+    package static let mostChangeReads = 4
+
     package static let mostKeptChanges = 2 * mostWork
     /// More than the relay lets through in one burst: only a device that floods the host gets here.
     package static let mostUnreadMessages = 2048

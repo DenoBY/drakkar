@@ -273,7 +273,20 @@ extension HostEngine {
                 log: platform.log
             )
             let (gitAccess, home, storage) = (given.gitAccess, given.home, given.storage)
-            let placeKeeper = PlaceKeeper(git: git, platform: platform, home: home, folder: storage.folder) {
+            let background = given.background
+            let placesChanged: @Sendable () -> Void = {
+                background.run {
+                    guard let engine = try? engineLink.narrowed({ $0 })() else { return }
+                    await engine.publish(.changed(.workspaces, kind: "places.changed", origin: nil), key: "")
+                }
+            }
+            let placeKeeper = PlaceKeeper(
+                git: git,
+                platform: platform,
+                home: home,
+                folder: storage.folder,
+                changed: placesChanged
+            ) {
                 // A Mac's git reaches origin the user's way, asking nothing of a terminal it has not got.
                 await gitAccess?.remoteEnvironment(in: nil) ?? ["GIT_TERMINAL_PROMPT": "0"]
             }
@@ -464,7 +477,15 @@ extension HostEngine {
         [
             ProjectsService(projects: serving.projects, addresses: serving.addresses),
             ChangesService(
-                reader: ChangesReader(addresses: serving.addresses, git: folders.git, deleter: serving.deleter)
+                reader: ChangesReader(
+                    addresses: serving.addresses,
+                    git: CLIGitClient(
+                        runner: ConfinedGitRunner(base: given.platform.processes),
+                        log: given.platform.log
+                    ),
+                    deleter: serving.deleter
+                ),
+                log: given.platform.log
             ),
             ConversationsService(
                 lists: ConversationLists(

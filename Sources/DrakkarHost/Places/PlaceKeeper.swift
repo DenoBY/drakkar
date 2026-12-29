@@ -56,6 +56,7 @@ package actor PlaceKeeper {
     ///   - platform: The machine.
     ///   - home: The user's home on the machine.
     ///   - folder: The host's data folder; `nil` keeps the list in memory and the bundles in a temporary folder.
+    ///   - changed: Told each time the list changed.
     ///   - remoteEnvironment: What git runs with to reach an origin.
     init(
         git: CLIGitClient,

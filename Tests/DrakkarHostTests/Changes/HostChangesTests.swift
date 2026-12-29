@@ -244,6 +244,71 @@ struct HostChangesTests {
         #expect(!repository.exists("x"))
     }
 
+    @Test func branchNamedAsAnOptionRunsNothingAndWritesNoFile() async throws {
+        let repository = try await Self.repository()
+        let machine = try await Machine(root: repository.url)
+        let (_, address) = try await machine.workspace("login", base: "main", in: repository.url)
+        let victim = repository.sibling("victim.txt")
+        try Data("kept".utf8).write(to: victim)
+        let named = "refs/heads/--output=" + PathKey.plain(victim)
+        _ = try await repository.git("update-ref", named, "HEAD")
+        _ = try await repository.git("symbolic-ref", "HEAD", named)
+        for read in [machine.main, address] { _ = try? await machine.changes.list(of: read) }
+        #expect(try String(contentsOf: victim, encoding: .utf8) == "kept")
+        let git = CLIGitClient(runner: TestProcesses())
+        for target in [DiffTarget.sinceMergeBase(base: "--output=\(PathKey.plain(victim))")] {
+            await #expect(throws: GitError.self) { try await git.changedFiles(target, in: repository.url) }
+        }
+        #expect(try String(contentsOf: victim, encoding: .utf8) == "kept")
+    }
+
+    @Test func settingsOfTheRepositoryNeitherRunAProgramNorLeadElsewhere() async throws {
+        let repository = try await Self.repository()
+        let machine = try await Machine(root: repository.url)
+        let elsewhere = try TempFolder()
+        try elsewhere.write("secret\n", to: "a.txt")
+        let ran = elsewhere.url.appending(path: "ran")
+        let hook = try elsewhere.write("#!/bin/sh\ntouch '\(PathKey.plain(ran))'\n", to: "hook.sh")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: PathKey.plain(hook))
+        _ = try await repository.git("config", "core.fsmonitor", PathKey.plain(hook))
+        _ = try await repository.git("config", "core.worktree", PathKey.plain(elsewhere.url))
+        try? FileManager.default.removeItem(at: ran)
+        #expect(try await machine.changes.list(of: machine.main).files.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: PathKey.plain(ran)))
+    }
+
+    @Test func workspacesOfAProjectNobodyLaidOutAreFound() async throws {
+        let repository = try await Self.repository()
+        let before = try await Machine(root: repository.url)
+        let (folder, _) = try await before.workspace("login", base: "main", in: repository.url)
+        try repository.write("b.txt", "new\n", in: folder)
+
+        let after = try await Machine(root: repository.url)
+        let listed = try await HostProjects(client: after.device).workspaces(of: after.project)
+        let id = try #require(listed.last?.id)
+        #expect(listed.count == 2)
+        let list = try await after.changes.list(of: .workspace(project: after.project, id: id))
+        #expect(list.files.map(\.path) == ["b.txt"])
+    }
+
+    @Test func answersNobodyTakesHoldTheirPlaces() async throws {
+        let repository = try await Self.repository()
+        try Data(repeating: 65, count: 1 << 20).write(to: repository.url.appending(path: "large.txt"))
+        let machine = try await Machine(root: repository.url)
+        let call = ChangesCall.content(address: machine.main, path: "large.txt")
+        let method = RPCMethod<ChangesCall, StreamedAnswer>(call.method, changesState: false)
+        var opened: [InboundStream] = []
+        for _ in 0..<DeviceRights.mostChangeReads { opened.append(try await machine.device.open(method, call).stream) }
+        await #expect(throws: HostError.refused(.tooMuchAtOnce)) { _ = try await machine.device.open(method, call) }
+        try await withThrowingTaskGroup(of: Int?.self) { group in
+            for stream in opened {
+                group.addTask { try await StreamedAnswer.read(ChangedFileContent.self, from: stream).data?.count }
+            }
+            for try await size in group { #expect(size == 1 << 20) }
+        }
+        #expect(await eventually { (try? await machine.changes.summary(of: machine.main)) != nil })
+    }
+
     @Test func linkShowsWhereItLeadsAndIsNotFollowed() async throws {
         let repository = try await Self.repository()
         let outside = try TempFolder()
