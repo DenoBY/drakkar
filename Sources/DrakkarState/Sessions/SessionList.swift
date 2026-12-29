@@ -334,6 +334,18 @@ package nonisolated enum SessionDates {
         }
     }
 
+    package static func heading(of date: Date, now: Date, calendar: Calendar) -> String {
+        let group = day(of: date, now: now, calendar: calendar)
+        switch group {
+        case .today, .yesterday:
+            return group.title
+        case .thisWeek, .earlier:
+            let parts = calendar.dateComponents([.day, .month, .year], from: date)
+            let text = "\(months[((parts.month ?? 1) - 1) % 12]) \(parts.day ?? 1)".uppercased()
+            return parts.year == calendar.component(.year, from: now) ? text : "\(text), \(parts.year ?? 0)"
+        }
+    }
+
     /// The last column of a row: `now` while the agent works or waits, the time today and
     /// yesterday, the weekday this week, the date before that.
     package static func when(_ date: Date, isBusy: Bool, now: Date, calendar: Calendar) -> String {

@@ -752,12 +752,13 @@ struct SessionsStoreTests {
         let harness = SessionsHarness(workspaces: ["ws-1"])
         let project = await harness.open()
         let before = project.tabs.count
-        await project.reopen(summary("a", in: harness.folder("")), as: .continuing)
+        let id = UUID().uuidString.lowercased()
+        await project.reopen(summary(id, in: harness.folder("")), as: .continuing)
         #expect(project.tabs.count == before + 1)
         let pane = try #require(project.activeTab?.agentPane)
         #expect(await eventually { pane.command != nil })
-        #expect(pane.sessionID == "a")
-        #expect(pane.command?.command?.contains("--resume a") == true)
+        #expect(pane.sessionID == id)
+        #expect(pane.command?.command?.contains("--resume \(id)") == true)
 
         let workspace = try #require(project.workspaces.first)
         project.tabState.open(workspace)
@@ -765,15 +766,17 @@ struct SessionsStoreTests {
         // Claude Code looks the session up by the folder it started in, a subfolder here.
         let subfolder = harness.folder(".worktrees/ws-1/sub")
         harness.files.add(subfolder, .folder)
-        await project.reopen(summary("b", in: subfolder), as: .fork)
+        let original = UUID().uuidString.lowercased()
+        await project.reopen(summary(original, in: subfolder), as: .fork)
         #expect(workspaceTab.orderedPanes.count == 2)
         let forked = try #require(workspaceTab.orderedPanes.last)
         #expect(await eventually { forked.command != nil })
         #expect(forked.command?.command?.contains("--fork-session") == true)
-        #expect(forked.sessionID != "b")
+        #expect(forked.sessionID != original)
         #expect(forked.directory == subfolder)
         // A folder that is gone falls back to the workspace itself.
-        await project.reopen(summary("c", in: harness.folder(".worktrees/ws-1/gone")), as: .continuing)
+        let homeless = summary(UUID().uuidString.lowercased(), in: harness.folder(".worktrees/ws-1/gone"))
+        await project.reopen(homeless, as: .continuing)
         #expect(workspaceTab.orderedPanes.last?.directory == workspace.path)
     }
 
@@ -781,7 +784,8 @@ struct SessionsStoreTests {
     func continueRemoved() async throws {
         let harness = SessionsHarness()
         let project = await harness.open()
-        let removed = summary("d", in: harness.folder(".worktrees/ws-9"))
+        let id = UUID().uuidString.lowercased()
+        let removed = summary(id, in: harness.folder(".worktrees/ws-9"))
         let before = project.tabs.count
         await project.reopen(removed, as: .fork)
         #expect(project.tabs.count == before)
@@ -792,6 +796,20 @@ struct SessionsStoreTests {
         #expect(tab.workspacePath == project.main.path)
         let pane = try #require(tab.agentPane)
         #expect(pane.directory == project.main.path)
-        #expect(await eventually { pane.command?.command?.contains("--resume d") == true })
+        #expect(await eventually { pane.command?.command?.contains("--resume \(id)") == true })
+    }
+
+    @Test(
+        "A session whose file is named by no UUID opens no tab, and a notice says so",
+        arguments: [SessionReopen.continuing, .fork],
+        ["--dangerously-skip-permissions", "s1", ""]
+    )
+    func unusableID(reopen: SessionReopen, id: String) async throws {
+        let harness = SessionsHarness()
+        let project = await harness.open()
+        let before = project.tabs.count
+        await project.reopen(summary(id, in: harness.folder("")), as: reopen)
+        #expect(project.tabs.count == before)
+        #expect(project.notice == .failure(title: "Session not opened", detail: "This session can't be continued."))
     }
 }

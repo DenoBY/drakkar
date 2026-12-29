@@ -37,6 +37,8 @@ final class InboxListColumn: Surface {
     private let scroll = ChromeScrollView()
     private let rows = InboxRowsView()
     private var rowViews: [UUID: InboxRowView] = [:]
+    private var headingViews: [InboxGroup.Heading: ListHeadingView] = [:]
+    private var groups: [InboxGroup] = []
     private var order: [UUID] = []
 
     init(store: AppStore) {
@@ -86,33 +88,48 @@ final class InboxListColumn: Surface {
         let items = machineItems(inbox.visibleItems)
         renderMachines(all: inbox.visibleItems, shown: items)
         let now = Date()
+        groups = inbox.groups(of: items, now: now)
         var kept: [UUID: InboxRowView] = [:]
-        for item in items {
-            let row =
-                rowViews[item.id]
-                ?? {
-                    let new = InboxRowView()
-                    let id = item.id
-                    new.onSelect = { [weak self] modifiers in self?.click(id, holding: modifiers) }
-                    new.onMenu = { [weak self] event in self?.onMenu?(id, event) }
-                    rows.addSubview(new)
-                    return new
-                }()
-            row.show(
-                item,
-                look: InboxItemLook(item, store: store),
-                isAsking: inbox.isAsking(item),
-                project: placeName(of: item),
-                now: now,
-                machine: machines?.machine(of: .inboxItem(item.id.uuidString))
-            )
-            row.isSelected = inbox.selection.ids.contains(item.id)
-            kept[item.id] = row
+        for group in groups {
+            let isUnderDay = if case .day? = group.heading { true } else { false }
+            for item in group.items {
+                let row = rowViews[item.id] ?? makeRow(of: item.id)
+                row.show(
+                    item,
+                    look: InboxItemLook(item, store: store),
+                    isAsking: inbox.isAsking(item),
+                    project: placeName(of: item),
+                    time: InboxFormat.rowTime(item.createdAt, now: now, isUnderDay: isUnderDay),
+                    machine: machines?.machine(of: .inboxItem(item.id.uuidString))
+                )
+                row.isSelected = inbox.selection.ids.contains(item.id)
+                kept[item.id] = row
+            }
         }
         for (id, row) in rowViews where kept[id] == nil { row.removeFromSuperview() }
         rowViews = kept
-        order = items.map(\.id)
+        order = groups.flatMap(\.items).map(\.id)
+        renderHeadings()
         needsLayout = true
+    }
+
+    private func makeRow(of id: UUID) -> InboxRowView {
+        let row = InboxRowView()
+        row.onSelect = { [weak self] modifiers in self?.click(id, holding: modifiers) }
+        row.onMenu = { [weak self] event in self?.onMenu?(id, event) }
+        rows.addSubview(row)
+        return row
+    }
+
+    private func renderHeadings() {
+        var kept: [InboxGroup.Heading: ListHeadingView] = [:]
+        for heading in groups.compactMap(\.heading) {
+            let view = headingViews[heading] ?? ListHeadingView(heading.title)
+            if view.superview == nil { rows.addSubview(view) }
+            kept[heading] = view
+        }
+        for (heading, view) in headingViews where kept[heading] == nil { view.removeFromSuperview() }
+        headingViews = kept
     }
 
     /// Lights the row of `id` while its menu is open.
@@ -312,12 +329,17 @@ final class InboxListColumn: Surface {
         let next = current.map { min(max($0 + step, 0), order.count - 1) } ?? 0
         guard next != current || store.inbox.selection.isSeveral else { return }
         onSelect?(order[next])
-        if let row = rowViews[order[next]] { rows.scrollToVisible(row.frame) }
+        reveal(order[next])
     }
 
     private func extend(by step: Int) {
         store.inbox.extendSelection(by: step, in: order)
-        if let lead = store.inbox.selectedID, let row = rowViews[lead] { rows.scrollToVisible(row.frame) }
+        if let lead = store.inbox.selectedID { reveal(lead) }
+    }
+
+    private func reveal(_ id: UUID) {
+        guard let row = rowViews[id] else { return }
+        rows.scrollToVisible(row.frame.insetBy(dx: 0, dy: -(ListHeading.height + InboxMetrics.rowGap)))
     }
 
     override func layout() {
@@ -391,27 +413,41 @@ final class InboxListColumn: Surface {
             )
             y += height + DesignTokens.Space.s12
         }
+        y = layoutGroups(from: y, width: inner)
+        rows.setFrameSize(NSSize(width: documentWidth, height: max(y + Dims.rowsInset, scroll.contentSize.height)))
+    }
+
+    private func layoutGroups(from top: CGFloat, width: CGFloat) -> CGFloat {
+        typealias Dims = InboxMetrics
         let selected = store.inbox.selection.ids
+        var y = top
         var highlights: [NSRect] = []
-        var joinsAbove = false
-        for id in order {
-            let frame = NSRect(
-                x: Dims.rowsInset,
-                y: y,
-                width: documentWidth - Dims.rowsInset * 2,
-                height: Dims.rowHeight
-            )
-            rowViews[id]?.frame = frame
-            if selected.contains(id), let last = highlights.last, joinsAbove {
-                highlights[highlights.count - 1] = last.union(frame)
-            } else if selected.contains(id) {
-                highlights.append(frame)
+        for group in groups {
+            if let view = group.heading.flatMap({ headingViews[$0] }) {
+                view.frame = NSRect(
+                    x: Dims.rowsInset + Dims.rowInset,
+                    y: y,
+                    width: width - Dims.rowInset * 2,
+                    height: ListHeading.height
+                )
+                y += ListHeading.height + Dims.rowGap
             }
-            joinsAbove = selected.contains(id)
-            y += Dims.rowHeight + Dims.rowGap
+            var joinsAbove = false
+            for item in group.items {
+                let frame = NSRect(x: Dims.rowsInset, y: y, width: width, height: Dims.rowHeight)
+                rowViews[item.id]?.frame = frame
+                let isSelected = selected.contains(item.id)
+                if isSelected, joinsAbove, let last = highlights.last {
+                    highlights[highlights.count - 1] = last.union(frame)
+                } else if isSelected {
+                    highlights.append(frame)
+                }
+                joinsAbove = isSelected
+                y += Dims.rowHeight + Dims.rowGap
+            }
         }
         rows.highlights = highlights
-        rows.setFrameSize(NSSize(width: documentWidth, height: max(y + Dims.rowsInset, scroll.contentSize.height)))
+        return y
     }
 }
 
@@ -504,7 +540,7 @@ final class InboxRowView: PressControl {
         look: InboxItemLook,
         isAsking: Bool,
         project: String,
-        now: Date,
+        time shownTime: String,
         machine: MachineSummary? = nil
     ) {
         title.stringValue = item.title
@@ -514,7 +550,7 @@ final class InboxRowView: PressControl {
             machineLabel.tone = machine.health.tone
         }
         isFaint = machine.map { !$0.health.isReachable } ?? false
-        time.stringValue = InboxFormat.rowTime(item.createdAt, now: now)
+        time.stringValue = shownTime
         isNew = !item.isSeen
         self.look = look
         origin = "\(item.automationName) · \(project)"

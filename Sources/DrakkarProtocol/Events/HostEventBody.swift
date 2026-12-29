@@ -70,6 +70,7 @@ package enum HostEventBody: Hashable, Sendable {
     case servers([ServerOfMac])
     case terminalChanged(AgentTerminalState)
     case terminalClosed
+    case limits([AgentLimits])
     /// A kind this build does not know, or a payload it cannot read, as it came.
     case unknown(EventTopic, kind: String, payload: JSONValue)
 
@@ -102,6 +103,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .devices: .devices
         case .servers: .servers
         case .terminalChanged, .terminalClosed: .terminals
+        case .limits: .limits
         }
     }
 
@@ -136,7 +138,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .connectionsChanged: Kinds.connectionsChanged
         case .connectionDeleted: Kinds.connectionDeleted
         case .connectionDeleteEnded: Kinds.connectionDeleteEnded
-        case .devices, .servers: Kinds.state
+        case .devices, .servers, .limits: Kinds.state
         case .unknown(_, let kind, _): kind
         }
     }
@@ -180,6 +182,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .devices(let state): state
         case .servers(let servers): servers
         case .terminalChanged(let state): state
+        case .limits(let limits): limits
         case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .terminalClosed, .changed, .unknown: nil
         }
     }
@@ -221,6 +224,7 @@ package enum HostEventBody: Hashable, Sendable {
         case (.terminals, Kinds.terminalChanged):
             (try? payload.decode(AgentTerminalState.self)).map(Self.terminalChanged)
         case (.terminals, Kinds.closed): .terminalClosed
+        case (.limits, Kinds.state): .limits(AgentLimits.list(from: payload))
         default: nil
         }
     }

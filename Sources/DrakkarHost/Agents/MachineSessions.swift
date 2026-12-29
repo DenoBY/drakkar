@@ -66,6 +66,11 @@ struct MachineSessions: SessionStore {
             ?? AsyncThrowingStream { $0.finish(throwing: Self.noStore(of: agent, for: file)) }
     }
 
+    func followFromEnd(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<TranscriptReading, any Error> {
+        store(of: agent)?.followFromEnd(at: file, of: agent)
+            ?? AsyncThrowingStream { $0.finish(throwing: Self.noStore(of: agent, for: file)) }
+    }
+
     func liveSessions() async -> [AgentPresence] {
         var live: [AgentPresence] = []
         for store in stores { live += await store.liveSessions() }
