@@ -31,6 +31,7 @@ package struct Capability: RawRepresentable, Codable, Hashable, Sendable {
     /// announce.
     package static let ofHost: Set<Capability> = [
         .pendingAsks, .terminalControl, .projects, .conversations, .changes, .agentActions, .limits,
+        .pastedFiles,
     ]
 
     /// The host tells what its agents ask on the topic `pendingAsks` and takes answers.
@@ -43,6 +44,8 @@ package struct Capability: RawRepresentable, Codable, Hashable, Sendable {
     package static let changes = Capability(rawValue: "changes")
     package static let agentActions = Capability(rawValue: "agentActions")
     package static let limits = Capability(rawValue: "limits")
+    /// `terminal.paste.upload` works on every machine, not only on a server.
+    package static let pastedFiles = Capability(rawValue: "pastedFiles")
 }
 
 /// Wall-clock time on the wire: whole milliseconds since 1970, the same on every platform.
