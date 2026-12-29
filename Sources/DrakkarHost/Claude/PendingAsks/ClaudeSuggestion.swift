@@ -6,8 +6,8 @@ struct ClaudeSuggestion: Sendable, Hashable {
 
     var id: String { shown.id }
 
-    private init(id: String, title: String, note: String? = nil, updates: [JSONValue]) {
-        shown = PendingAsk.Suggestion(id: id, title: VisibleText.of(title), note: note)
+    private init(id: String, title: String, updates: [JSONValue]) {
+        shown = PendingAsk.Suggestion(id: id, title: VisibleText.of(title))
         self.updates = updates
     }
 
@@ -30,7 +30,6 @@ struct ClaudeSuggestion: Sendable, Hashable {
     private static let toAuto = ClaudeSuggestion(
         id: "auto",
         title: "Yes, and switch to auto mode",
-        note: "auto mode handles these prompts for you",
         updates: [["type": "setMode", "mode": "auto", "destination": "session"]]
     )
 
@@ -41,26 +40,26 @@ struct ClaudeSuggestion: Sendable, Hashable {
         let read = updates.map(ClaudeLeave.all)
         let leaves = read.compactMap(\.self).flatMap(\.self)
         guard !leaves.isEmpty, read.allSatisfy({ $0 != nil }) else { return nil }
-        let words = tool == bash ? ofCommand(leaves, in: folder) : (sentences(leaves), nil)
-        return words.map { ClaudeSuggestion(id: "0", title: $0.title, note: $0.note, updates: updates) }
+        let words = tool == bash ? ofCommand(leaves, in: folder) : sentences(leaves)
+        return words.map { ClaudeSuggestion(id: "0", title: $0, updates: updates) }
     }
 
-    private static func ofCommand(_ leaves: [ClaudeLeave], in folder: String?) -> (title: String, note: String?)? {
+    private static func ofCommand(_ leaves: [ClaudeLeave], in folder: String?) -> String? {
         guard let scope = leaves.first?.scope, leaves.allSatisfy({ $0.scope == scope }) else { return nil }
         let commands = leaves.compactMap { if case .command(let line) = $0.what { line } else { nil } }
         let folders = leaves.compactMap(\.folder)
         guard commands.count + folders.count == leaves.count else { return nil }
         let places = list(folders)
         switch (folders.isEmpty, commands.count) {
-        case (true, 1): return ("Yes, and don't ask again for: \(commands[0])", scope.note)
+        case (true, 1): return "Yes, and don't ask again for: \(commands[0])"
         case (true, _):
-            return ("Yes, and don't ask again for \(list(commands)) commands", folder.map { "in \($0)" } ?? scope.note)
+            return "Yes, and don't ask again for \(list(commands)) commands" + (folder.map { " in \($0)" } ?? "")
         case (false, 0):
             let onlyReads = leaves.allSatisfy { if case .reading = $0.what { true } else { false } }
             let allows = onlyReads ? "Yes, allow reading from" : "Yes, and always allow access to"
-            return ("\(allows) \(places) from this project", nil)
-        case (false, 1): return ("Yes, and allow access to \(places) and \(commands[0]) commands", scope.note)
-        case (false, _): return ("Yes, and allow \(places) access and \(list(commands)) commands", scope.note)
+            return "\(allows) \(places) from this project"
+        case (false, 1): return "Yes, and allow access to \(places) and \(commands[0]) commands"
+        case (false, _): return "Yes, and allow \(places) access and \(list(commands)) commands"
         }
     }
 
@@ -106,8 +105,6 @@ private struct ClaudeLeave: Hashable {
             case .userSettings: "in all projects"
             }
         }
-
-        var note: String { words.prefix(1).uppercased() + words.dropFirst() }
     }
 
     let what: What

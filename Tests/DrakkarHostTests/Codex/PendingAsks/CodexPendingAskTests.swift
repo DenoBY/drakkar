@@ -59,8 +59,7 @@ struct CodexPendingAskTests {
                     suggestions: [
                         PendingAsk.Suggestion(
                             id: "1",
-                            title: "Yes, and don't ask again for commands that start with `echo one`",
-                            note: "In all projects"
+                            title: "Yes, and don't ask again for commands that start with `echo one`"
                         )
                     ]
                 )
@@ -105,8 +104,7 @@ struct CodexPendingAskTests {
         let value: JSONValue = ["acceptWithExecpolicyAmendment": ["execpolicy_amendment": .array(rule)]]
         let shown = PendingAsk.Suggestion(
             id: "1",
-            title: "Yes, and don't ask again for \(title)",
-            note: "In all projects"
+            title: "Yes, and don't ask again for \(title)"
         )
         #expect(CodexDecision(id: "1", value).shown == shown)
     }
@@ -171,7 +169,7 @@ struct CodexPendingAskTests {
         #expect(asked?.offers == [.allow, .allowSuggested, .deny])
         let kept = try #require(permission(asked).suggestions.first)
         #expect(
-            kept == .init(id: "session", title: "Yes, and don't ask again for these files", note: "For this session")
+            kept == .init(id: "session", title: "Yes, and don't ask again for these files")
         )
         #expect(asked?.result(of: .allowSuggested(id: kept.id)) == ["decision": "acceptForSession"])
         #expect(asked?.result(of: .allowSuggested(id: "0")) == nil)

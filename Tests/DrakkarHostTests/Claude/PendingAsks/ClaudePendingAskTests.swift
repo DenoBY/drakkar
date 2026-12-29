@@ -459,7 +459,6 @@ struct ClaudePendingAskTests {
         var tool = "Bash"
         var given: [JSONValue]
         var title: String?
-        var note: String?
         var placesGivenBack: [Int]?
     }
 
@@ -481,23 +480,19 @@ struct ClaudePendingAskTests {
     private static let widenedInTheWindow = [
         Widened(
             given: [rules([("Bash", "git push *")])],
-            title: "Yes, and don't ask again for: git push *",
-            note: "In this project"
+            title: "Yes, and don't ask again for: git push *"
         ),
         Widened(
             given: [rules([("Bash", "set -o noclobber"), ("Bash", #"echo "hi""#), ("Bash", "ls *")])],
-            title: #"Yes, and don't ask again for set -o noclobber, "echo \"hi\"", and ls * commands"#,
-            note: "in /p"
+            title: #"Yes, and don't ask again for set -o noclobber, "echo \"hi\"", and ls * commands in /p"#
         ),
         Widened(
             given: [rules([("Bash", "set -o noclobber"), ("Bash", "ls *"), ("Read", "//private/tmp/**")])],
-            title: "Yes, and allow /private/tmp access and set -o noclobber and ls * commands",
-            note: "In this project"
+            title: "Yes, and allow /private/tmp access and set -o noclobber and ls * commands"
         ),
         Widened(
             given: [rules([("Read", "//private/etc/**"), ("Bash", "git push *")])],
-            title: "Yes, and allow access to /private/etc and git push * commands",
-            note: "In this project"
+            title: "Yes, and allow access to /private/etc and git push * commands"
         ),
         Widened(
             given: [rules([("Read", "//private/etc/**")], in: "session")],
@@ -552,7 +547,7 @@ struct ClaudePendingAskTests {
         let ask = try #require(await pending(asked.tool, input, suggestions: given))
         guard case .permission(let permission) = ask.content else { return }
         let wider = permission.suggestions.filter { $0.id != "auto" }
-        #expect(wider == asked.title.map { [.init(id: "0", title: $0, note: asked.note)] } ?? [])
+        #expect(wider == asked.title.map { [.init(id: "0", title: $0)] } ?? [])
         #expect(permission.suggestions.contains { $0.id == "auto" } == (asked.tool == "Bash"))
         guard asked.title != nil else { return }
         let updates = JSONValue.array(asked.placesGivenBack.map { $0.map { asked.given[$0] } } ?? asked.given)
@@ -564,8 +559,7 @@ struct ClaudePendingAskTests {
 
     private static let toAuto = PendingAsk.Suggestion(
         id: "auto",
-        title: "Yes, and switch to auto mode",
-        note: "auto mode handles these prompts for you"
+        title: "Yes, and switch to auto mode"
     )
 
     @Test func autoModeIsOfferedForACommandOnlyWhereItIsNotOn() async throws {
