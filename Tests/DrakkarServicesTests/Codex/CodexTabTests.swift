@@ -108,6 +108,16 @@ struct CodexTabTests {
         _ = await again.ends()
     }
 
+    @Test("A server asked about the hooks that is slow to stop leaves no word of bash in the tab")
+    func slowToStop() async throws {
+        let tab = try await CodexTabStand()
+        let run = try await tab.start(program: try tab.fakeWithShortServerSlowToDieOfSIGTERM())
+        _ = try #require(await run.session)
+        run.type("/exit")
+        #expect(await run.ends() == 0)
+        #expect(!run.output.contains("Terminated"), "\(run.output)")
+    }
+
     @Test("A text of Drakkar starts a turn of the session, and is not taken once the tab is gone")
     func courier() async throws {
         let tab = try await CodexTabStand()

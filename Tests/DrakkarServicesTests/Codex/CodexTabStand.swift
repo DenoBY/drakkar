@@ -79,6 +79,30 @@ final class CodexTabStand: Sendable {
         return built
     }
 
+    private static let fake = URL(filePath: #filePath).deletingLastPathComponent()
+        .appending(path: "../../../Scripts/fake-codex.sh").standardizedFileURL
+
+    func fakeWithShortServerSlowToDieOfSIGTERM() throws -> URL {
+        let program = folder.url.appending(path: "slow-codex.sh")
+        let script = """
+            #!/bin/sh
+            fake=\(ShellQuote.word(Self.fake.path(percentEncoded: false)))
+            case " $* " in
+              *" --listen "* | *" --remote "*) exec "$fake" "$@" ;;
+              *" app-server "*) ;;
+              *) exec "$fake" "$@" ;;
+            esac
+            trap 'sleep 0.3; kill "$answering" 2>/dev/null; trap - TERM; kill -TERM $$' TERM
+            "$fake" "$@" <&0 &
+            answering=$!
+            while :; do sleep 0.05; done
+
+            """
+        try Data(script.utf8).write(to: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+        return program
+    }
+
     func start(
         _ start: AgentStart = .new(),
         flows: [URL] = [],
@@ -89,11 +113,9 @@ final class CodexTabStand: Sendable {
         inTerminal: Bool = false,
         program: URL? = nil
     ) async throws -> CodexTabRun {
-        let fake = URL(filePath: #filePath).deletingLastPathComponent()
-            .appending(path: "../../../Scripts/fake-codex.sh").standardizedFileURL
         var launch = try await launcher.launch(
             start,
-            program: program ?? fake,
+            program: program ?? Self.fake,
             agentID: pane,
             in: AgentLaunchPlace(
                 directory: directory ?? folder.url,

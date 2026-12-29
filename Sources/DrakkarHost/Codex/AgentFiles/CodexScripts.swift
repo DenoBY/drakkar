@@ -255,10 +255,13 @@ enum CodexScripts {
                 sleep 0.025
               done
               exec 4>&-
-              kill "$asked" 2>/dev/null
-              for _ in $(seq 40); do kill -0 "$asked" 2>/dev/null || break; sleep 0.025; done
-              kill -9 "$asked" 2>/dev/null
-              wait "$asked" 2>/dev/null
+              # Else bash itself tells the tab that a server slow to stop was stopped.
+              {
+                kill "$asked"
+                for _ in $(seq 40); do kill -0 "$asked" || break; sleep 0.025; done
+                kill -9 "$asked"
+                wait "$asked"
+              } 2>/dev/null
               told=$(cat "$asking/out") said=$(cat "$asking/err")
               rm -rf "$asking"
             }
