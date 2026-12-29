@@ -264,6 +264,7 @@ final class EngineTurns {
             step = ended.turn.deferredDeleteStep(afterWait: fact, outcome: ended.outcome)
         }
         engine.followWork(of: agentID, from: change.before.status, to: change.after.status)
+        engine.followQuestion(ofTurnOf: agentID)
         startWaits(of: agentID, (change.before, change.after), startsSession: false, on: engine)
         // A launch makes its pane an agent pane, which the count reads too.
         let launch = if case .launched = fact { true } else { false }

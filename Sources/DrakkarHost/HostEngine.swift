@@ -302,6 +302,7 @@ package actor HostEngine {
     func pairedDevicesChanged(_ hasPairs: Bool) {
         pairedDevices.areThere = hasPairs
         pendingAsks.respondersChanged(on: self)
+        awake.follow(hasPhone: hasPairs, on: self)
     }
 
     private func accept(

@@ -22,6 +22,8 @@ package struct AwakeNow: Hashable, Sendable {
     package var agents: Int
     /// This Mac's automation runs under way.
     package var runs: Int
+    /// This Mac's agents that wait for an answer a paired phone may give.
+    package var waiting: Int
     /// The servers' working agents, by machine: they never need this Mac awake.
     package var serverAgents: [(machine: String, agents: Int)]
     package var lid: Lid
@@ -30,18 +32,21 @@ package struct AwakeNow: Hashable, Sendable {
         holding: Bool,
         agents: Int,
         runs: Int = 0,
+        waiting: Int = 0,
         serverAgents: [(machine: String, agents: Int)] = [],
         lid: Lid = .unknown
     ) {
         self.holding = holding
         self.agents = agents
         self.runs = runs
+        self.waiting = waiting
         self.serverAgents = serverAgents
         self.lid = lid
     }
 
     package static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.holding == rhs.holding && lhs.agents == rhs.agents && lhs.runs == rhs.runs && lhs.lid == rhs.lid
+        lhs.holding == rhs.holding && lhs.agents == rhs.agents && lhs.runs == rhs.runs
+            && lhs.waiting == rhs.waiting && lhs.lid == rhs.lid
             && lhs.serverAgents.map(\.machine) == rhs.serverAgents.map(\.machine)
             && lhs.serverAgents.map(\.agents) == rhs.serverAgents.map(\.agents)
     }
@@ -50,6 +55,7 @@ package struct AwakeNow: Hashable, Sendable {
         hasher.combine(holding)
         hasher.combine(agents)
         hasher.combine(runs)
+        hasher.combine(waiting)
     }
 
     /// The switch's hint: what counts, and what the lid does on this Mac.
@@ -66,15 +72,16 @@ package struct AwakeNow: Hashable, Sendable {
     }
 
     /// True while something keeps the Mac awake: the line's dot is green, else grey.
-    package var isKeeping: Bool { holding && agents + runs > 0 }
+    package var isKeeping: Bool { holding && agents + waiting + runs > 0 }
 
     /// The line under the switch: why the Mac is kept awake now, or that nothing here needs it.
     package var line: String {
         if isKeeping {
             var parts: [String] = []
             if agents > 0 { parts.append(plural(agents, "agent") + " working") }
+            if waiting > 0 { parts.append(plural(waiting, "agent") + " waiting for you") }
             if runs > 0 { parts.append(plural(runs, "automation run") + " going") }
-            return "Now: keeping this Mac awake — \(parts.joined(separator: " and ")) here."
+            return "Now: keeping this Mac awake — \(SharedFilesRunner.sentence(parts)) here."
         }
         let elsewhere = serverAgents.filter { $0.agents > 0 }
         guard !elsewhere.isEmpty else { return "Now: nothing works on this Mac." }

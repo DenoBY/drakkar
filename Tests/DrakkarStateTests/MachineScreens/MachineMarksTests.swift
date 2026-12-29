@@ -330,6 +330,15 @@ struct MachineMarksTests {
             AwakeNow(holding: true, agents: 1, runs: 1).line
                 == "Now: keeping this Mac awake — 1 agent working and 1 automation run going here."
         )
+        #expect(
+            AwakeNow(holding: true, agents: 0, waiting: 1).line
+                == "Now: keeping this Mac awake — 1 agent waiting for you here."
+        )
+        #expect(
+            AwakeNow(holding: true, agents: 2, runs: 1, waiting: 1).line
+                == "Now: keeping this Mac awake — 2 agents working, 1 agent waiting for you and 1 automation run "
+                + "going here."
+        )
         #expect(AwakeNow(holding: false, agents: 0).line == "Now: nothing works on this Mac.")
         #expect(
             AwakeNow(holding: false, agents: 0, serverAgents: [("dev-1", 3)]).line

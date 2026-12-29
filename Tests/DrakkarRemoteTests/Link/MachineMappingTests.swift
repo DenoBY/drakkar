@@ -156,6 +156,8 @@ struct MachineMappingTests {
             serverAgents: [("dev-1", 3)]
         )
         #expect(awake.line == "Now: keeping this Mac awake — 2 agents working and 1 automation run going here.")
+        let asked = AwakeStatus(enabled: true, canHold: true, holding: true, agents: 0, runs: 0, waiting: 2)
+        #expect(AwakeNow(asked).line == "Now: keeping this Mac awake — 2 agents waiting for you here.")
         let idle = AwakeNow(
             AwakeStatus(enabled: false, canHold: true, holding: false, agents: 0, runs: 0),
             serverAgents: [("dev-1", 1)]

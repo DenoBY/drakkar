@@ -18,6 +18,10 @@ extension HostEngine: AwakeEngine {
         awake.follow(agentID, from: before, to: after, on: self)
     }
 
+    func followQuestion(ofTurnOf agentID: String) {
+        awake.follow(agentID, asks: turns[agentID]?.turn.displayStatus == .needsYou, on: self)
+    }
+
     /// Counts an automation run of this machine from its start to its end: while one runs, the machine stays awake.
     package func automationRun(_ id: String, running: Bool) {
         awake.count(run: id, running: running, on: self)

@@ -14,6 +14,7 @@ protocol TurnsEngine: AreaEngine {
     func followWork(of event: AgentEvent)
     func followWork(of agentID: String, after fact: AgentTurnFact)
     func followWork(of agentID: String, from before: AgentStatus, to after: AgentStatus)
+    func followQuestion(ofTurnOf agentID: String)
 
     func notify(of event: AgentEvent, from before: AgentStatus?)
     func notifyTurn(of agentID: String, from before: AgentStatus, event: AgentEvent?)

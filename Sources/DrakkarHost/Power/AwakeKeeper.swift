@@ -2,7 +2,8 @@ import DrakkarModel
 import DrakkarProtocol
 
 /// Keeps the machine awake while its own work goes on, when the user's setting asks for it, and lets it sleep a while
-/// after the work stops: the pause covers the gaps between an agent's turns, so the hold does not flap.
+/// after the work stops: the pause covers the gaps between an agent's turns, so the hold does not flap. An agent that
+/// waits for an answer a paired phone may give holds it too.
 ///
 /// A process that ends releases its hold with it, so a crashed host never keeps the machine awake.
 final class AwakeKeeper {
@@ -42,7 +43,8 @@ final class AwakeKeeper {
             canHold: hold != nil,
             holding: heldFor != nil,
             agents: work.agents,
-            runs: work.runCount
+            runs: work.runCount,
+            waiting: work.waiting > 0 ? work.waiting : nil
         )
     }
 
@@ -94,6 +96,7 @@ final class AwakeKeeper {
     private var reason: String {
         var parts: [String] = []
         if work.agents > 0 { parts.append(plural(work.agents, "agent") + " working") }
+        if work.waiting > 0 { parts.append(plural(work.waiting, "agent") + " waiting for you") }
         if work.runCount > 0 {
             parts.append(plural(work.runCount, "automation") + " running")
         }

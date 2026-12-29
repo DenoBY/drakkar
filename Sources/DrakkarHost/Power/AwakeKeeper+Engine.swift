@@ -45,6 +45,21 @@ extension AwakeKeeper {
         update(on: engine)
     }
 
+    /// Follows whether the turn of the pane `agentID` waits for the user.
+    func follow(_ agentID: String, asks: Bool, on engine: isolated some AwakeEngine) {
+        guard work.follow(asks: asks, of: agentID) else { return }
+        update(on: engine)
+    }
+
+    /// Follows whether a phone is paired with the machine; once the last one is gone, agents that wait for the user
+    /// alone hold the machine no more, without the pause after work.
+    func follow(hasPhone: Bool, on engine: isolated some AwakeEngine) {
+        guard work.hasPhone != hasPhone else { return }
+        work.hasPhone = hasPhone
+        if let due = settle() { _ = release(due.ticket) }
+        tell(on: engine)
+    }
+
     /// Turns the user's setting on or off: keep the machine awake while its agents and automations work.
     func keepAwake(_ enabled: Bool, on engine: isolated some AwakeEngine) {
         setEnabled(enabled)

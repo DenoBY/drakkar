@@ -142,7 +142,7 @@ struct AwakeTests {
         await client.disconnect()
     }
 
-    @Test("Two agents hold the Mac until the last one ends; one waiting for the user does not")
+    @Test("Two agents hold the Mac until the last one ends; one waiting for the user does not without a phone")
     func twoAgents() async {
         let hold = RecordingSleepHold()
         let engine = engine(hold)
@@ -154,6 +154,100 @@ struct AwakeTests {
         await hook(engine, "PermissionRequest", agent: "pane-2", session: second, #","tool_name":"Bash""#)
         #expect(!hold.isHeld)
         #expect(hold.holds == 1)
+    }
+
+    @Test("An agent that waits for the user holds the Mac of a paired phone until its turn ends after the answer")
+    func waitingWithPhone() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold)
+        await engine.pairedDevicesChanged(true)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        await hook(engine, "PermissionRequest", agent: "pane-1", session: first, #","tool_name":"Bash""#)
+        #expect(hold.reason == "Drakkar: 1 agent waiting for you")
+        #expect(
+            await engine.awakeStatus
+                == AwakeStatus(enabled: true, canHold: true, holding: true, agents: 0, runs: 0, waiting: 1)
+        )
+        await hook(engine, "PostToolUse", agent: "pane-1", session: first, #","tool_name":"Bash""#)
+        #expect(hold.reason == "Drakkar: 1 agent working")
+        #expect(hold.holds == 1)
+        await hook(engine, "Stop", agent: "pane-1", session: first)
+        #expect(!hold.isHeld)
+        #expect(await engine.awakeStatus.waiting == nil)
+    }
+
+    @Test("A phone paired while an agent waits holds the Mac at once; the last one removed lets it go at once")
+    func phoneComesAndGoes() async {
+        let hold = RecordingSleepHold()
+        // Longer than the test: only what skips the pause lets go here.
+        let engine = engine(hold, delay: .seconds(3600))
+        await hook(engine, "PermissionRequest", agent: "pane-1", session: first, #","tool_name":"Bash""#)
+        #expect(!hold.isHeld)
+        await engine.pairedDevicesChanged(true)
+        #expect(hold.reason == "Drakkar: 1 agent waiting for you")
+        await engine.pairedDevicesChanged(false)
+        #expect(!hold.isHeld)
+        #expect(await !engine.awakeStatus.holding)
+        await hook(engine, "UserPromptSubmit", agent: "pane-2", session: second)
+        await engine.pairedDevicesChanged(true)
+        #expect(hold.reason == "Drakkar: 1 agent working, 1 agent waiting for you")
+        await engine.pairedDevicesChanged(false)
+        #expect(hold.reason == "Drakkar: 1 agent working")
+    }
+
+    @Test("With the setting off an agent that waits does not hold the Mac of a paired phone")
+    func waitingWithSettingOff() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold, keepAwake: false)
+        await engine.pairedDevicesChanged(true)
+        await hook(engine, "PermissionRequest", agent: "pane-1", session: first, #","tool_name":"Bash""#)
+        #expect(!hold.isHeld)
+        await engine.keepAwake(true)
+        #expect(hold.isHeld)
+        await engine.keepAwake(false)
+        #expect(!hold.isHeld)
+    }
+
+    @Test("Of two agents one waits and the other ends: the Mac of a paired phone is held for the one that waits")
+    func oneWaitsOneEnds() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold)
+        await engine.pairedDevicesChanged(true)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        await hook(engine, "PermissionRequest", agent: "pane-2", session: second, #","tool_name":"Bash""#)
+        #expect(hold.reason == "Drakkar: 1 agent working, 1 agent waiting for you")
+        await hook(engine, "Stop", agent: "pane-1", session: first)
+        #expect(hold.reason == "Drakkar: 1 agent waiting for you")
+        #expect(hold.holds == 1)
+        await engine.forgetAgentSession(second)
+        #expect(!hold.isHeld)
+    }
+
+    @Test("A subagent's question after its agent's turn holds the Mac of a paired phone until the subagent goes on")
+    func subagentWaits() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold)
+        await engine.pairedDevicesChanged(true)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        await hook(engine, "Stop", agent: "pane-1", session: first)
+        #expect(!hold.isHeld)
+        let subagent = #","tool_name":"Bash","agent_id":"a1""#
+        await hook(engine, "PermissionRequest", agent: "pane-1", session: first, subagent)
+        #expect(hold.reason == "Drakkar: 1 agent waiting for you")
+        await hook(engine, "PostToolUse", agent: "pane-1", session: first, subagent)
+        #expect(!hold.isHeld)
+    }
+
+    @Test("The question at an agent's start holds the Mac of a paired phone until it is answered")
+    func waitingAtStart() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold)
+        await engine.pairedDevicesChanged(true)
+        await engine.take(.launched(withPrompt: false, session: nil))
+        await engine.take(.startAsks("Trust this folder?"))
+        #expect(hold.reason == "Drakkar: 1 agent waiting for you")
+        await engine.take(.startAsks(nil))
+        #expect(!hold.isHeld)
     }
 
     @Test("Background work after the turn holds the Mac until its last piece ends")
@@ -363,6 +457,12 @@ struct AwakeTests {
     }
 }
 
+extension HostEngine {
+    fileprivate func take(_ fact: AgentTurnFact) {
+        turns.take(fact, of: "pane-1", kind: .claude, origin: nil, on: self)
+    }
+}
+
 @Suite("The work of a machine")
 struct MachineWorkTests {
     func event(_ kind: AgentEvent.Kind, pane: String = "p", subagent: String? = nil) -> AgentEvent {
@@ -394,6 +494,25 @@ struct MachineWorkTests {
         work.read(event(.working(activity: nil)))
         work.forget(agent: "p")
         #expect(!work.isBusy)
+    }
+
+    @Test("An agent that waits counts only with a phone, and not beside its own background work")
+    func waiting() {
+        var work = MachineWork()
+        work.read(event(.needsUser(activity: nil, ask: nil)))
+        #expect(!work.isBusy)
+        work.hasPhone = true
+        #expect(work.isBusy && work.waiting == 1 && work.agents == 0)
+        work.read(event(.subagentEnded(work: BackgroundWork(agents: ["a2"]), maybeInCopy: false), subagent: "a1"))
+        #expect(work.waiting == 0 && work.agents == 1)
+        work.read(event(.subagentEnded(work: BackgroundWork(), maybeInCopy: false), subagent: "a2"))
+        #expect(work.waiting == 1 && work.agents == 0)
+        for ended: AgentStatus in [.idle, .done, .error, .limit(resetsAt: nil)] {
+            work.follow(.needsYou, of: "p")
+            #expect(work.waiting == 1)
+            work.follow(ended, of: "p")
+            #expect(!work.isBusy)
+        }
     }
 
     @Test("A turn's status changed without an event: working and background work count, the rest does not")

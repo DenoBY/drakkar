@@ -13,15 +13,27 @@ package struct AwakeStatus: Codable, Hashable, Sendable {
     package var agents: Int
     /// The machine's automation runs under way.
     package var runs: Int
+    /// The machine's agents that wait for an answer a paired phone may give, not counted in ``agents``; `nil` when none
+    /// does.
+    package var waiting: Int?
     /// What closing the machine's lid does; `nil` for a machine that does not tell, as a server.
     package var lid: MachineLid?
 
-    package init(enabled: Bool, canHold: Bool, holding: Bool, agents: Int, runs: Int, lid: MachineLid? = nil) {
+    package init(
+        enabled: Bool,
+        canHold: Bool,
+        holding: Bool,
+        agents: Int,
+        runs: Int,
+        waiting: Int? = nil,
+        lid: MachineLid? = nil
+    ) {
         self.enabled = enabled
         self.canHold = canHold
         self.holding = holding
         self.agents = agents
         self.runs = runs
+        self.waiting = waiting
         self.lid = lid
     }
 
