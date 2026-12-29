@@ -41,6 +41,7 @@ package enum DeviceRights {
 
     package static let mostChangeReads = 4
     package static let mostBeginnings = 8
+    package static let mostMessages = 16
 
     /// Linux takes no argument of a program past 128 KiB, and an agent gets its first prompt as one.
     package static let longestText = 100_000

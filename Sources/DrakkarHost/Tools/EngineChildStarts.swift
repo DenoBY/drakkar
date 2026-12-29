@@ -80,6 +80,7 @@ struct ChildGroup: Sendable, Codable, Hashable {
     var members: [Member]
     /// `$DRAKKAR_PROJECTS`: every project it holds, in the folder's order.
     var projects: [String]
+    var leftOut: [URL]?
 }
 
 /// What makes two `create_workspaces` calls the same: the agent that asks, from the same workspace, the same tasks.

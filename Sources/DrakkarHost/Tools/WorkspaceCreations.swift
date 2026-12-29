@@ -885,6 +885,7 @@ final class WorkspaceCreations {
                 project: start.project.path(percentEncoded: false),
                 folder: folder,
                 id: start.markerID?.uuidString,
+                addedFolders: Self.added(start.group?.leftOut),
                 projectName: start.projectName
             )
         )
@@ -892,7 +893,14 @@ final class WorkspaceCreations {
             agent: start.agent,
             session: .request(sessionID: sessionID, prompt: start.task),
             cwd: folder,
-            environment: Self.environment(of: start),
+            environment: WorkspaceEnvironment.variables(
+                ofAgentIn: WorkspaceEnvironment.Place(
+                    folder: start.workspace.path,
+                    ports: start.ports,
+                    group: start.group.map { .init(root: start.project, projects: $0.projects) }
+                ),
+                layout: start.layout
+            ),
             size: Self.backgroundSize,
             placement: placement,
             model: start.model
@@ -924,6 +932,11 @@ final class WorkspaceCreations {
         )
     }
 
+    static func added(_ folders: [URL]?) -> [String]? {
+        guard let folders, !folders.isEmpty else { return nil }
+        return folders.map { $0.path(percentEncoded: false) }
+    }
+
     func show(_ started: HostStartedAgent, on engine: isolated some CreationsEngine) {
         starts.started[started.agentID] = started
         engine.publish(.agentStarted(started), key: started.agentID)
@@ -934,6 +947,7 @@ final class WorkspaceCreations {
         while isThere: () -> Bool = { true },
         on engine: isolated some CreationsEngine
     ) async throws -> TerminalSessionID? {
+        guard params.session.namesOnlyUUIDs else { throw HostError.notFound }
         let agentID = params.placement.agentID
         let launch = try await engine.agentTerminal(for: params)
         guard isThere() else { return nil }
@@ -989,23 +1003,6 @@ final class WorkspaceCreations {
                 }
             ),
         ]
-    }
-
-    /// The variables of the child's workspace its agent gets, as a pane of it on the Mac does.
-    private static func environment(of start: ChildStart) -> [String: String] {
-        var environment = WorkspaceEnvironment.variables(for: start.workspace.path)
-            .merging(WorkspaceEnvironment.variables(ports: start.ports)) { _, port in port }
-        if let group = start.group {
-            environment[WorkspaceEnvironment.group] = WorkspaceEnvironment.path(of: start.workspace.path)
-            environment[WorkspaceEnvironment.groupProject] = WorkspaceEnvironment.path(of: start.project)
-            environment.merge(WorkspaceEnvironment.variables(groupPorts: start.ports)) { _, port in port }
-            environment.merge(WorkspaceEnvironment.variables(projects: group.projects)) { _, names in names }
-        }
-        if let name = environment[WorkspaceEnvironment.workspace], let root = start.layout.root {
-            let copies = WorktreeLocation.agentsPath(root: root, key: start.layout.repoKey, workspace: name)
-            environment[WorkspaceEnvironment.agentWorktrees] = WorkspaceEnvironment.path(of: copies)
-        }
-        return environment
     }
 
     /// The size the session of an agent no surface shows yet starts at; a client that shows it sets its own.

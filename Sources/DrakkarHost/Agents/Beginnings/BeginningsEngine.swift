@@ -11,7 +11,8 @@ protocol BeginningsEngine: AreaEngine {
     var mainAgentOfMac: AgentKind? { get }
 
     func runsAgent(_ agentID: String) -> Bool
-    func say(_ text: String, to agentID: String, isStarting: Bool) async throws(HostError) -> Bool
+    func say(_ text: String, to agentID: String, from device: HostEngine.DeviceID?, isStarting: Bool)
+        async throws(HostError) -> Bool
     func backlogTask(_ number: Int, of project: URL) async -> BacklogTask?
     func workspaceID(at folder: URL) async -> UUID?
 
@@ -27,10 +28,6 @@ extension HostEngine: BeginningsEngine {
     func runsAgent(_ agentID: String) -> Bool {
         guard let turn = turnEntry(of: agentID)?.turn else { return false }
         return turn.exit == nil && !turn.isRetired
-    }
-
-    func say(_ text: String, to agentID: String, isStarting: Bool) async throws(HostError) -> Bool {
-        try await agentActions.say(text, to: agentID, isStarting: isStarting, on: self)
     }
 
     func inboxSession(ofItem id: UUID) throws(HostError) -> AgentSession {

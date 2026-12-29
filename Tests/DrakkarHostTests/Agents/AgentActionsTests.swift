@@ -12,6 +12,11 @@ import Testing
         private static let pane = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
         private static let escape = "\u{1B}"
 
+        private actor RefusedCount {
+            private(set) var count = 0
+            func add() { count += 1 }
+        }
+
         private static func prompted(_ text: String) -> String { "\u{13}\u{1B}[200~\(text)\u{1B}[201~\r" }
 
         private final class Seat: Sendable {
@@ -147,11 +152,39 @@ import Testing
             let answer = PendingAskAnswerParams(id: ask, answer: .startPlan(mode: nil))
             #expect(try await seat.away.call(.agentAnswerAsk, answer) == .accepted)
             async let isTaken = seat.say("Do that instead")
-            try await Task.sleep(for: .milliseconds(200))
+            #expect(await eventually { await seat.host.engine.isolated { $0.agentActions.waiting } == 1 })
             #expect(seat.inbox.texts(of: Self.pane).isEmpty)
             await seat.tell(.turnEnded("Ok"))
             #expect(try await isTaken)
             #expect(seat.inbox.texts(of: Self.pane) == ["Do that instead"])
+        }
+
+        @Test func aRemovedDevicesWaitingMessagesAreNotDelivered() async throws {
+            let seat = try await Seat(.fake)
+            let device = HostEngine.DeviceID(rawValue: "one")
+            let phone = try await seat.host.client(as: .device(device))
+            await seat.tell(.prompt("Go"))
+            await seat.tell(.asksUser)
+            let answer = PendingAskAnswerParams(id: try await seat.ask(), answer: .startPlan(mode: nil))
+            #expect(try await phone.call(.agentAnswerAsk, answer) == .accepted)
+            let refused = RefusedCount()
+            let said = (0...DeviceRights.mostMessages).map { number in
+                Task {
+                    do throws(HostError) {
+                        _ = try await phone.call(.agentSay, AgentSayParams(agentID: Self.pane, text: "\(number)"))
+                    } catch .refused(.tooMuchAtOnce) {
+                        await refused.add()
+                    } catch {}
+                }
+            }
+            #expect(await eventually { await refused.count == 1 })
+            #expect(await eventually { await seat.host.engine.isolated { $0.agentActions.waiting } == 1 })
+            await seat.host.engine.disconnect(device)
+            #expect(await eventually { await seat.host.engine.isolated { $0.agentActions.waiting } == 0 })
+            await seat.tell(.turnEnded("Ok"))
+            #expect(try await seat.say("Mine"))
+            #expect(seat.inbox.texts(of: Self.pane) == ["Mine"])
+            for call in said { call.cancel() }
         }
 
         @Test func anAgentThatIsNotThereIsNotFound() async throws {

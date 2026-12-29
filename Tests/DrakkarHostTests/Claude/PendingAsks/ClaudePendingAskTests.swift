@@ -526,6 +526,15 @@ struct ClaudePendingAskTests {
             given: [rules([("mcp__probe__touch", nil)])],
             title: "Yes, and don't ask again for this tool in this project"
         ),
+        Widened(
+            given: [rules([("Bash", "ls *"), ("Bash", "pwd")], in: "userSettings")],
+            title: "Yes, and don't ask again for ls * and pwd commands in all projects"
+        ),
+        Widened(
+            given: [rules([("Read", "//**")], in: "userSettings")],
+            title: "Yes, allow reading from / in all projects"
+        ),
+        Widened(tool: "mcp__probe__touch", given: [rules([("mcp__probe__wipe", nil)])]),
         Widened(given: [acceptEdits]),
         Widened(given: [rules([("Bash", "ls *")]), ["type": "somethingNew"]]),
         Widened(given: [rules([("Bash", "ls *")]), folders("/tmp")]),
@@ -555,7 +564,9 @@ struct ClaudePendingAskTests {
         #expect(answer == ["behavior": "allow", "updatedPermissions": updates])
         let allowed = answer?["updatedPermissions"]?.arrayValue ?? []
         #expect(wider.first?.items == allowed.flatMap(Self.items))
-        let scopes = ["session": "For this session", "localSettings": "In this project"]
+        let scopes = [
+            "session": "For this session", "localSettings": "In this project", "userSettings": "In all projects",
+        ]
         #expect(wider.first?.scope == allowed.first?["destination"]?.stringValue.flatMap { scopes[$0] })
     }
 
@@ -565,7 +576,8 @@ struct ClaudePendingAskTests {
         let rules = (update["rules"]?.arrayValue ?? []).compactMap { rule -> String? in
             guard let content = rule["ruleContent"]?.stringValue else { return rule["toolName"]?.stringValue }
             guard rule["toolName"] == "Read" else { return content.replacing("domain:", with: "") }
-            return "Reading from " + content.dropFirst().dropLast("/**".count)
+            let folder = content.dropFirst().dropLast("/**".count)
+            return "Reading from " + (folder.isEmpty ? "/" : folder)
         }
         return (update["mode"] == "acceptEdits" ? modes : []) + folders + rules
     }

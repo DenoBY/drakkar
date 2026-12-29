@@ -24,7 +24,7 @@ import DrakkarProtocol
 struct SessionMover: Sendable {
     let agents: [(kind: AgentKind, sessions: any AgentSessionMoving)]
     let folders: MoveFolders
-    let gates: MoveGates
+    let gates: TurnGates<UUID>
     let platform: any HostPlatform
 
     /// What a host keeps of the sessions of a move, beside its journal.

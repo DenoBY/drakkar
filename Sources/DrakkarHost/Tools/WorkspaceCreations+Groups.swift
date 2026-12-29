@@ -416,7 +416,8 @@ extension WorkspaceCreations {
                         worktree: member.worktree
                     )
                 },
-                projects: group.projectNames(in: rootProjects)
+                projects: group.projectNames(in: rootProjects),
+                leftOut: group.leftOut(of: rootProjects.filter { PathKey.normalized($0) != rootKey })
             )
         )
         await setUp(start, on: engine)

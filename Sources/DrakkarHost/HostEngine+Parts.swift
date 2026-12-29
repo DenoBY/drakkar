@@ -166,7 +166,7 @@ extension HostEngine {
                     )
             )
             moveNotes = moves.notes
-            let moveGates = MoveGates()
+            let moveGates = TurnGates<UUID>()
             let sessionsMachine = AgentSessionsMachine(
                 platform: platform,
                 cache: storage.folder.map { AgentSessionsCache(folder: $0, build: given.identity.build) },

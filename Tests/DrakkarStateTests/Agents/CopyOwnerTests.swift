@@ -278,9 +278,8 @@ struct CopyOwnerTests {
     /// its own so nothing removes it, and lists the worktrees again.
     private func addBeforeMarker(_ name: String, _ fixture: Fixture) async throws -> URL {
         let main = fixture.project.main.path
-        let folder = try #require(
-            fixture.project.worktrees.agentWorktreesFolder(workspace: WorktreeLocation.mainAgentsName)
-        )
+        let given = fixture.project.worktrees.workspaceEnvironment(of: fixture.first)
+        let folder = URL(filePath: try #require(given[WorkspaceEnvironment.agentWorktrees]))
         let path = folder.appending(path: name, directoryHint: .isDirectory)
         let add = ["worktree", "add", "--quiet", "-b", "drakkar/\(name)", path.path(percentEncoded: false), "HEAD"]
         try await fixture.disk.git(add, in: main)

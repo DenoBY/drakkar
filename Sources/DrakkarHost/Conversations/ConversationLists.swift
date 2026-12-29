@@ -67,6 +67,7 @@ struct ConversationLists: Sendable {
     }
 
     func kept(_ session: AgentSession, in scope: ConversationScope) async throws(HostError) -> Kept {
+        guard AgentStart.resume(sessionID: session.id).namesOnlyUUIDs else { throw .notFound }
         let listed = try await sessions(in: scope)
         guard let found = listed.summaries.first(where: { $0.agent == session.agent && $0.id == session.id }) else {
             throw .notFound

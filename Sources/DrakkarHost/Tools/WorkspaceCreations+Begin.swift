@@ -84,6 +84,7 @@ extension WorkspaceCreations {
             project: project.root.path(percentEncoded: false),
             folder: workspace.path.path(percentEncoded: false),
             id: workspace.id?.uuidString,
+            addedFolders: Self.added(workspace.group?.leftOut(of: project.nested)),
             projectName: project.name
         )
         let agentID = try await run(
@@ -193,25 +194,19 @@ extension WorkspaceCreations {
     }
 
     private static func environment(of workspace: ToolWorkspace, in project: ToolProject) -> [String: String] {
-        var environment: [String: String] = [:]
-        var copies: String? = WorktreeLocation.mainAgentsName
-        if !workspace.isMain {
-            guard workspace.isWorkspace else { return [:] }
-            environment = WorkspaceEnvironment.variables(for: workspace.path)
-                .merging(WorkspaceEnvironment.variables(ports: workspace.ports)) { _, port in port }
-            if let group = workspace.group {
-                environment[WorkspaceEnvironment.group] = WorkspaceEnvironment.path(of: group.folder)
-                environment[WorkspaceEnvironment.groupProject] = WorkspaceEnvironment.path(of: project.root)
-                environment.merge(WorkspaceEnvironment.variables(groupPorts: workspace.ports)) { _, port in port }
-                let names = group.members.map { $0.project.standardizedFileURL.lastPathComponent }
-                environment.merge(WorkspaceEnvironment.variables(projects: names)) { _, names in names }
-            }
-            copies = environment[WorkspaceEnvironment.workspace]
+        guard !workspace.isMain else {
+            return WorkspaceEnvironment.variables(ofAgentIn: nil, layout: project.layout)
         }
-        if let copies, let layout = project.layout, let root = layout.root {
-            let folder = WorktreeLocation.agentsPath(root: root, key: layout.repoKey, workspace: copies)
-            environment[WorkspaceEnvironment.agentWorktrees] = WorkspaceEnvironment.path(of: folder)
+        guard workspace.isWorkspace else { return [:] }
+        let group = workspace.group.map { group in
+            WorkspaceEnvironment.Place.Group(
+                root: project.root,
+                projects: group.projectNames(in: (project.rootProjects ?? []).map(\.path))
+            )
         }
-        return environment
+        return WorkspaceEnvironment.variables(
+            ofAgentIn: WorkspaceEnvironment.Place(folder: workspace.path, ports: workspace.ports, group: group),
+            layout: project.layout
+        )
     }
 }

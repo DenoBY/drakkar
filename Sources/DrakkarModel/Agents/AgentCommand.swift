@@ -51,8 +51,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
     /// The token every hook and tool call carries.
     package var token: String
 
-    /// A name that would read as an option of the program is none.
-    var modelArgument: String? { model.flatMap { $0.isEmpty || $0.hasPrefix("-") ? nil : $0 } }
+    var modelArgument: String? { model.flatMap { AgentModelName.isUsable($0) ? $0 : nil } }
 
     package init(
         session: AgentStart,

@@ -65,7 +65,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     package var alwaysWritable: [URL] { EditGuard.writable(in: folders) }
     package var setup: (any HostAgentSetup)? { claudeSetup }
 
-    /// The `asyncRewake` hook of its `Stop` wakes it with the answer.
+    /// The `asyncRewake` hook of its `Stop` wakes it with the answer; with none waiting the text is typed.
     package func courier(to recipient: AgentRecipient) -> AgentCourier? {
         recipient.endOfTurn ?? recipient.type.map(Self.prompting)
     }

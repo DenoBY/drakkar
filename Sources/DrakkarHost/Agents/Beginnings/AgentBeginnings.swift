@@ -17,6 +17,7 @@ struct AgentBeginnings: Sendable {
         var agent: AgentKind?
         var model: String?
         var text: String?
+        var device: HostEngine.DeviceID?
 
         var hearsTextOnlyOnceItRuns: Bool {
             switch place {
@@ -35,15 +36,39 @@ struct AgentBeginnings: Sendable {
     let places: AgentPlaces
     let machine: AutomationToolMachine
     let engine: EngineReach<any BeginningsEngine>
+    private let conversations = TurnGates<AgentBeginning>()
 
     private var addresses: WorkspaceAddresses { lists.addresses }
 
-    func begin(_ params: AgentBeginParams) async throws(HostError) -> AgentBeginAnswer {
+    func begin(_ params: AgentBeginParams, from device: HostEngine.DeviceID?) async throws(HostError)
+        -> AgentBeginAnswer
+    {
+        guard let conversation = Self.conversation(of: params.what) else {
+            return try await beginNow(params, from: device)
+        }
+        return try await conversations.run(conversation) { () async throws(HostError) in
+            try await beginNow(params, from: device)
+        }
+    }
+
+    /// Two agents on one session would write its transcript twice, whichever list or device it was named from.
+    private static func conversation(of what: AgentBeginning) -> AgentBeginning? {
+        switch what {
+        case .session(let session, _): .session(session, in: .running)
+        case .inboxItem: what
+        case .newWorkspace, .backlogTask, .chat, .scratch: nil
+        }
+    }
+
+    private func beginNow(_ params: AgentBeginParams, from device: HostEngine.DeviceID?) async throws(HostError)
+        -> AgentBeginAnswer
+    {
         do throws(Stop) {
             if let running = await agentAlready(in: params.what) {
-                return .begun(try await goOn(running, with: params.text))
+                return .begun(try await goOn(running, with: params.text, from: device))
             }
             var plan = try await plan(params)
+            plan.device = device
             plan.agent = try await agent(for: plan)
             return .begun(try await begin(plan))
         } catch {
@@ -68,19 +93,23 @@ struct AgentBeginnings: Sendable {
         return await engine.isolated { engine in placed.first { engine.runsAgent($0) } }
     }
 
-    private func goOn(_ agentID: String, with text: String?) async throws(Stop) -> BegunAgent {
+    private func goOn(_ agentID: String, with text: String?, from device: HostEngine.DeviceID?) async throws(Stop)
+        -> BegunAgent
+    {
         var isTaken = true
-        if let text { isTaken = await say(text, to: agentID, isStarting: false) }
+        if let text { isTaken = await say(text, to: agentID, from: device, isStarting: false) }
         return BegunAgent(agentID: agentID, workspace: .agent(agentID), isTextTaken: isTaken)
     }
 
-    private func say(_ text: String, to agentID: String, isStarting: Bool) async -> Bool {
+    private func say(_ text: String, to agentID: String, from device: HostEngine.DeviceID?, isStarting: Bool) async
+        -> Bool
+    {
         guard let engine = try? engine() else { return false }
-        return (try? await engine.say(text, to: agentID, isStarting: isStarting)) ?? false
+        return (try? await engine.say(text, to: agentID, from: device, isStarting: isStarting)) ?? false
     }
 
     private func plan(_ params: AgentBeginParams) async throws(Stop) -> Plan {
-        if let model = params.model, model.isEmpty || model.hasPrefix("-") {
+        if let model = params.model, !AgentModelName.isUsable(model) {
             throw .refused(AgentBeginRefusal(.notStarted, "This model's name can't be used."))
         }
         let text = params.text.map(BracketedPaste.withoutKeys).flatMap {
@@ -99,7 +128,11 @@ struct AgentBeginnings: Sendable {
             let project = try await openProject(id)
             let task = try await task(number, of: project)
             (plan.project, plan.projectID) = (project, id)
-            plan.text = [Self.prompt(of: task), text].compactMap(\.self).joined(separator: "\n\n")
+            let whole = [Self.prompt(of: task), text].compactMap(\.self).joined(separator: "\n\n")
+            guard whole.utf8.count <= DeviceRights.longestText else {
+                throw .refused(AgentBeginRefusal(.notStarted, "This task is too long to hand to an agent."))
+            }
+            plan.text = BracketedPaste.withoutKeys(whole)
             plan.place = .newWorkspace(project: project.root, name: params.name ?? task.title, backlogTask: number)
         case .chat(let address):
             let found = try await find(address)
@@ -156,7 +189,7 @@ struct AgentBeginnings: Sendable {
                 "The folder of \(project.name) isn't there. If it's on a disk, connect it."
             )
         case .closedOnMac:
-            AgentBeginRefusal(.projectClosed, "\(project.name) is closed. Open it in Drakkar on your Mac.")
+            .projectClosed(project.name)
         default: nil
         }
     }
@@ -176,9 +209,7 @@ struct AgentBeginnings: Sendable {
         let ready = await addresses.projects.startableAgents()
         if let agent = plan.agent {
             guard ready.contains(agent) else {
-                throw .refused(
-                    AgentBeginRefusal(.agentNotReady, "\(agent.productName) isn't set up on \(machine.name).")
-                )
+                throw .refused(.notReady(agent, on: machine))
             }
             return agent
         }
@@ -205,7 +236,9 @@ struct AgentBeginnings: Sendable {
         )
         if plan.hearsTextOnlyOnceItRuns, let text = plan.text {
             answer.isTextTaken = false
-            if let agentID = begun.agentID { answer.isTextTaken = await say(text, to: agentID, isStarting: true) }
+            if let agentID = begun.agentID {
+                answer.isTextTaken = await say(text, to: agentID, from: plan.device, isStarting: true)
+            }
         }
         return answer
     }

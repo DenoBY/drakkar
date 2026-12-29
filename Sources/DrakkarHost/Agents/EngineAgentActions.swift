@@ -25,7 +25,7 @@ final class EngineAgentActions {
     }
 
     private struct Sending {
-        let id: UUID
+        let device: HostEngine.DeviceID?
         let task: Task<Result<Bool, HostError>, Never>
     }
 
@@ -33,15 +33,18 @@ final class EngineAgentActions {
     private static let startLimit = Duration.seconds(60)
     private static let look = Duration.milliseconds(50)
 
-    private var last: [String: Sending] = [:]
+    private var last: [String: UUID] = [:]
+    private var sendings: [UUID: Sending] = [:]
+    private(set) var waiting = 0
 
     func say(
         _ text: String,
         to agentID: String,
-        isStarting: Bool = false,
+        from device: HostEngine.DeviceID?,
+        isStarting: Bool,
         on engine: isolated some AgentActionsEngine
     ) async throws(HostError) -> Bool {
-        let messageItWouldMergeWith = last[agentID]?.task
+        let messageItWouldMergeWith = last[agentID].flatMap { sendings[$0]?.task }
         let id = UUID()
         let task = Task { [weak engine] in
             _ = await messageItWouldMergeWith?.value
@@ -50,9 +53,17 @@ final class EngineAgentActions {
                 await $0.agentActions.deliver(text, to: agentID, isStarting: isStarting, on: $0)
             }
         }
-        last[agentID] = Sending(id: id, task: task)
-        defer { if last[agentID]?.id == id { last[agentID] = nil } }
+        last[agentID] = id
+        sendings[id] = Sending(device: device, task: task)
+        defer {
+            sendings[id] = nil
+            if last[agentID] == id { last[agentID] = nil }
+        }
         return try await task.value.get()
+    }
+
+    func forget(_ device: HostEngine.DeviceID) {
+        for sending in sendings.values where sending.device == device { sending.task.cancel() }
     }
 
     private func deliver(
@@ -65,6 +76,7 @@ final class EngineAgentActions {
             let text = BracketedPaste.withoutKeys(text)
             guard !text.trimming(.whitespacesAndNewlines).isEmpty else { return .success(false) }
             try await waitUntilReady(agentID, isStarting: isStarting, on: engine)
+            guard !Task.isCancelled else { return .failure(.cancelled) }
             return .success(await engine.hand(text, to: agentID))
         } catch {
             return .failure(error)
@@ -76,6 +88,8 @@ final class EngineAgentActions {
         isStarting: Bool,
         on engine: isolated some AgentActionsEngine
     ) async throws(HostError) {
+        waiting += 1
+        defer { waiting -= 1 }
         let deadline = ContinuousClock.now + (isStarting ? Self.startLimit : Self.settlingLimit)
         while true {
             let isOver = ContinuousClock.now >= deadline
@@ -102,7 +116,7 @@ final class EngineAgentActions {
     }
 
     func type(_ bytes: [UInt8], toAgent agentID: String, on engine: isolated some AgentActionsEngine) -> Bool {
-        guard (try? readiness(of: agentID, on: engine)) == .ready else { return false }
+        guard !Task.isCancelled, (try? readiness(of: agentID, on: engine)) == .ready else { return false }
         return engine.agentTerminals.type(bytes, toAgent: agentID)
     }
 
@@ -120,8 +134,10 @@ final class EngineAgentActions {
 }
 
 extension HostEngine: AgentActionsEngine {
-    func say(_ text: String, to agentID: String) async throws(HostError) -> Bool {
-        try await agentActions.say(text, to: agentID, on: self)
+    func say(_ text: String, to agentID: String, from device: DeviceID?, isStarting: Bool) async throws(HostError)
+        -> Bool
+    {
+        try await agentActions.say(text, to: agentID, from: device, isStarting: isStarting, on: self)
     }
 
     func interrupt(_ agentID: String) throws(HostError) -> Bool {

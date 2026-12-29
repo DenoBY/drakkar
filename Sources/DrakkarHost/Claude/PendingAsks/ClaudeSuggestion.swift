@@ -38,7 +38,8 @@ struct ClaudeSuggestion: Sendable, Hashable {
         let updates = tool == bash ? given.filter { $0["type"] != "setMode" } : given
         let read = updates.map(ClaudeLeave.all)
         let leaves = read.compactMap(\.self).flatMap(\.self)
-        guard !leaves.isEmpty, read.allSatisfy({ $0 != nil }) else { return nil }
+        let namesOnlyThisTool = leaves.allSatisfy { if case .tool(let named) = $0.what { named == tool } else { true } }
+        guard !leaves.isEmpty, read.allSatisfy({ $0 != nil }), namesOnlyThisTool else { return nil }
         let words = tool == bash ? ofCommand(leaves, in: folder) : sentences(leaves)
         let scopes = Set(leaves.map(\.scope))
         return words.map { title in
@@ -62,14 +63,16 @@ struct ClaudeSuggestion: Sendable, Hashable {
         let folders = leaves.compactMap(\.folder)
         guard commands.count + folders.count == leaves.count else { return nil }
         let places = list(folders)
+        let everywhere = scope == .userSettings ? " \(scope.words)" : nil
         switch (folders.isEmpty, commands.count) {
         case (true, 1): return "Yes, and don't ask again for: \(commands[0])"
         case (true, _):
-            return "Yes, and don't ask again for \(list(commands)) commands" + (folder.map { " in \($0)" } ?? "")
+            return "Yes, and don't ask again for \(list(commands)) commands"
+                + (everywhere ?? folder.map { " in \($0)" } ?? "")
         case (false, 0):
             let onlyReads = leaves.allSatisfy { if case .reading = $0.what { true } else { false } }
             let allows = onlyReads ? "Yes, allow reading from" : "Yes, and always allow access to"
-            return "\(allows) \(places) from this project"
+            return "\(allows) \(places)\(everywhere ?? " from this project")"
         case (false, 1): return "Yes, and allow access to \(places) and \(commands[0]) commands"
         case (false, _): return "Yes, and allow \(places) access and \(list(commands)) commands"
         }
@@ -187,7 +190,8 @@ private struct ClaudeLeave: Hashable {
         case "Bash": return .command(text)
         case "WebFetch" where text.hasPrefix("domain:"): return .rule(String(text.dropFirst("domain:".count)))
         case "Read" where text.hasPrefix("//") && text.hasSuffix("/**"):
-            return .reading(String(text.dropFirst().dropLast("/**".count)))
+            let folder = text.dropFirst().dropLast("/**".count)
+            return .reading(folder.isEmpty ? "/" : String(folder))
         default: return .rule("\(tool)(\(text))")
         }
     }

@@ -96,6 +96,14 @@ package struct AgentBeginRefusal: Codable, Hashable, Sendable {
         self.reason = reason
         self.message = message
     }
+
+    package static func projectClosed(_ project: String) -> Self {
+        Self(.projectClosed, "\(project) is closed. Open it in Drakkar on your Mac.")
+    }
+
+    package static func notReady(_ agent: AgentKind, on machine: AutomationToolMachine) -> Self {
+        Self(.agentNotReady, "\(agent.productName) isn't set up on \(machine.name).")
+    }
 }
 
 /// What the host asks the window of this Mac to do for a client that has none; the window reports with `agent.applied`.

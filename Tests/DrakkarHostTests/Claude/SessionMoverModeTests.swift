@@ -33,7 +33,7 @@ struct SessionMoverModeTests {
             SessionMover(
                 agents: [(.claude, ClaudeSessionMoving(home: claude, byWorkspaceID: true) { [] })],
                 folders: folders,
-                gates: MoveGates(),
+                gates: TurnGates<UUID>(),
                 platform: platform
             )
         }

@@ -65,7 +65,7 @@ extension WindowApplies {
 
     private func check(_ agent: AgentKind, in app: any WindowAppliesApp) async throws(Refused) {
         guard case .unready = await app.agentPrograms.check(agent, .start) else { return }
-        throw Refused(.agentNotReady, "\(agent.productName) isn't set up on this Mac.")
+        throw Refused(.notReady(agent, on: .mac))
     }
 
     private func project(at root: URL, in app: any WindowAppliesApp) async throws(Refused) -> ProjectStore {
@@ -82,7 +82,7 @@ extension WindowApplies {
     }
 
     private static func closed(_ name: String) -> Refused {
-        Refused(.projectClosed, "\(name) is closed. Open it in Drakkar on your Mac.")
+        Refused(.projectClosed(name))
     }
 
     private func makeWorkspace(for task: TaskWorkspace, in project: ProjectStore) async throws(Refused) -> Begun {

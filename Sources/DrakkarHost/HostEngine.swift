@@ -263,7 +263,8 @@ package actor HostEngine {
     }
 
     private func forget(_ device: DeviceID) -> [Client] {
-        forget { $0.device == device }
+        agentActions.forget(device)
+        return forget { $0.device == device }
     }
 
     private func forget(_ isGone: (Peer) -> Bool) -> [Client] {

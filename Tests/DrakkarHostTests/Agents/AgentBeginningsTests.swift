@@ -171,6 +171,13 @@ import Testing
             #expect(mac.begun.count == 1)
         }
 
+        @Test func aSessionNamedAsAnOptionIsNotContinued() async throws {
+            let mac = try await Mac(session: "--bare") { _ in Self.told("p1", nil) }
+            let named = AgentBeginning.session(AgentSession(agent: .fake, id: "--bare"), in: .project(mac.shop.id))
+            await #expect(throws: HostError.notFound) { try await mac.begin(named) }
+            #expect(mac.begun.isEmpty)
+        }
+
         @Test func aRepeatOfOneAskBeginsNothingMore() async throws {
             let mac = try await Mac { _ in Self.told("p1", nil) }
             let params = AgentBeginParams(what: .newWorkspace(project: mac.shop.id), text: "Fix it")
@@ -246,6 +253,8 @@ import Testing
                 method,
                 .change(project: PathKey.normalized(mac.repository.url), changes: changes)
             )
+            let long = String(repeating: "x", count: DeviceRights.longestText)
+            #expect(try await mac.refusal(what, long) == .notStarted && mac.begun.isEmpty)
             #expect(try await mac.refusal(what, "Today") == nil)
             let root = mac.repository.url
             guard case .newWorkspace(let project, let name, let number) = mac.begun[0].place else { return }
@@ -253,8 +262,24 @@ import Testing
             #expect(mac.begun[0].text == "Do task #1 of the backlog: Cart\n\nEmpty it\n\nToday")
         }
 
-        @Test(.timeLimit(.minutes(1)))
-        func aSessionGoesOnAndHearsTheTextOnceItsAgentRuns() async throws {
+        @Test func aSessionBegunTwiceAtOnceGetsOneAgentAndBothTexts() async throws {
+            let pane = UUID().uuidString.lowercased()
+            let started = try #require(HostSuites.TerminalConformanceTests.agent([]).sessionID)
+            let mac = try await Mac(session: started) { _ in Self.told(pane, nil) }
+            let what = AgentBeginning.session(AgentSession(agent: .fake, id: started), in: .project(mac.shop.id))
+            async let first = mac.begin(what, "One")
+            async let second = mac.begin(what, "Two")
+            #expect(await eventually { mac.begun.count == 1 })
+            try await mac.window.startAgent(.fake, in: pane)
+            await mac.tell(.sessionStarted, of: pane, session: started)
+            let agents = try await [first, second].map { answer -> String? in
+                if case .begun(let agent) = answer { agent.agentID } else { nil }
+            }
+            #expect(agents == [pane, pane] && mac.begun.count == 1)
+            #expect(Set(mac.inbox.texts(of: pane)) == ["One", "Two"])
+        }
+
+        @Test func aSessionGoesOnAndHearsTheTextOnceItsAgentRuns() async throws {
             let pane = UUID().uuidString.lowercased()
             let started = try #require(HostSuites.TerminalConformanceTests.agent([]).sessionID)
             let mac = try await Mac(session: started) { _ in Self.told(pane, nil) }

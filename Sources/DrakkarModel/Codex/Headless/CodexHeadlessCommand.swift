@@ -100,7 +100,7 @@ package enum CodexHeadlessCommand {
     }
 
     private static func checked(model: String) throws(AgentHeadlessRefusal) -> String {
-        guard !model.isEmpty, !model.hasPrefix("-") else {
+        guard AgentModelName.isUsable(model) else {
             throw AgentHeadlessRefusal(
                 cause: .unusableValue,
                 description: "This model's name can't be used: \(model)"
