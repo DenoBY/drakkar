@@ -99,9 +99,9 @@ struct ConversationsService: CallService {
     }
 
     private func read(_ file: URL, of session: AgentSession, for follow: ConversationFollow) async throws {
-        for try await items in sessions.followTranscript(at: file, of: session.agent) {
+        for try await transcript in sessions.followFromEnd(at: file, of: session.agent) {
             guard !Task.isCancelled else { return }
-            follow.offer(items, of: session)
+            follow.offer(transcript, of: session)
         }
     }
 
