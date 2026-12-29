@@ -9,6 +9,9 @@ import DrakkarProtocol
 
 protocol ToolAppliesEngine: AreaEngine {
     var toolApplies: ToolApplies { get }
+    var windowClient: String? { get }
+
+    func publish(_ body: HostEventBody, key: String)
 
     func runSetupAnswer(_ words: RunSetupWords, _ outcome: WorkspaceToolApplied.Outcome) async -> AgentToolAnswer
     func trialReported(_ words: TrialWords, _ outcome: WorkspaceToolApplied.Outcome) async -> AgentToolAnswer
@@ -24,6 +27,10 @@ protocol ToolAppliesEngine: AreaEngine {
 
 extension HostEngine: ToolAppliesEngine {
     var toolApplies: ToolApplies { tools.applies }
+
+    func windowApplied(_ applied: WorkspaceToolApplied, by origin: String) {
+        toolApplies.windowTold(applied, by: origin)
+    }
 
     func runSetupAnswer(_ words: RunSetupWords, _ outcome: WorkspaceToolApplied.Outcome) async -> AgentToolAnswer {
         await tools.settings.runSetupAnswer(words, outcome, on: self)

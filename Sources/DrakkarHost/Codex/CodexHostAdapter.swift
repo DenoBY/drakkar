@@ -165,14 +165,7 @@ package struct CodexHostAdapter: HostAgentAdapter {
     }
 
     package func courier(to recipient: AgentRecipient) -> AgentCourier? {
-        guard let session = recipient.seat.session else { return nil }
-        let courier = CodexCourier(
-            processes: processes,
-            sockets: sockets,
-            pane: recipient.seat.pane,
-            session: session,
-            log: log
-        )
+        guard let session = recipient.seat.session, let courier = asks.courier(to: recipient.seat) else { return nil }
         let window = asks.window(ofPane: recipient.seat.pane)
         let (told, isFromUser) = (told, recipient.isFromUser)
         return { text in

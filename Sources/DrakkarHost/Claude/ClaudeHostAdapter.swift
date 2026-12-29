@@ -65,8 +65,22 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     package var alwaysWritable: [URL] { EditGuard.writable(in: folders) }
     package var setup: (any HostAgentSetup)? { claudeSetup }
 
-    /// The `asyncRewake` hook of its `Stop` wakes it with the answer.
-    package func courier(to recipient: AgentRecipient) -> AgentCourier? { recipient.endOfTurn }
+    /// The `asyncRewake` hook of its `Stop` wakes it with the answer; with none waiting the text is typed.
+    package func courier(to recipient: AgentRecipient) -> AgentCourier? {
+        recipient.endOfTurn ?? recipient.type.map(Self.prompting)
+    }
+
+    private static func prompting(by type: @escaping AgentTyping) -> AgentCourier {
+        { text in
+            // Claude Code's own ⌃S sets a text left at its prompt aside, and brings it back once this one is sent.
+            guard await type([0x13]) else { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+            guard await type(BracketedPaste.bytes(of: text)) else { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+            let isTypedUnlessItAsksMeanwhile = await type([0x0D])
+            return isTypedUnlessItAsksMeanwhile
+        }
+    }
 
     package func copyProbe(on platform: any HostPlatform) -> (any AgentCopyProbe)? {
         ClaudeCopyProbe(home: folders, processStart: { platform.processStart(of: $0) })

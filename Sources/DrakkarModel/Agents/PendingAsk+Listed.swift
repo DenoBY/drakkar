@@ -12,7 +12,11 @@ extension PendingAsk {
         case .permission(var permission):
             permission.tool = room.take(permission.tool)
             permission.purpose = permission.purpose.map { room.take($0) }
-            permission.suggestions = room.take(permission.suggestions) { $0.title = $1.take($0.title) }
+            permission.suggestions = room.take(permission.suggestions) { suggestion, room in
+                suggestion.title = room.take(suggestion.title)
+                suggestion.items = suggestion.items.map { room.take($0) { $0 = $1.take($0) } }
+                suggestion.scope = suggestion.scope.map { room.take($0) }
+            }
             permission.subject = permission.subject.listed(in: &room)
             ask.content = .permission(permission)
         case .questions(let questions):

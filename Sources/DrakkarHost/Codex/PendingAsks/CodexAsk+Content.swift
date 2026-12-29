@@ -71,7 +71,8 @@ extension CodexAsk {
             PendingAsk.Permission(
                 tool: CodexTools.shownTitle(CodexTools.patch),
                 purpose: Self.purpose(fields),
-                subject: .edits(PendingAsk.Edits(files))
+                subject: .edits(PendingAsk.Edits(files)),
+                suggestions: [CodexDecision.editsForSession.shown].compactMap(\.self)
             )
         )
     }

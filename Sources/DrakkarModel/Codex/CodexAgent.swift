@@ -122,6 +122,9 @@ package struct CodexAgent: AgentDefinition {
             continued = session
         }
         if let continued { server = continued.options }
+        if let model = request.modelArgument {
+            server += CodexConfig.option("model", CodexConfig.text(model))
+        }
         let prompt = request.session.prompt.map { ["--", $0] } ?? []
         let socket = files.sockets.path(forPane: request.agentID)
         let flow = request.profile == .regular ? request.flowFolders.first.map(PathKey.plain) : nil

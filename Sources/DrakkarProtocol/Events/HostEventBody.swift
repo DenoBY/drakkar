@@ -37,6 +37,8 @@ package enum HostEventBody: Hashable, Sendable {
     /// The client the save names makes it and answers with `agent.settingsSaved`; one that does not show the pane
     /// answers `nil` and the host asks the next.
     case settingsSave(AgentSettingsSave)
+    /// `agentStarts`, key the apply's id, not in the topic's state.
+    case windowApply(WindowApply)
     /// `pendingAsks`, key the ask's id.
     case askAppeared(PendingAsk)
     /// `pendingAsks`, key the ask's id: it was answered, or takes no answer any more; `nil` when the host does
@@ -88,7 +90,8 @@ package enum HostEventBody: Hashable, Sendable {
         case .notice: .notices
         case .awake: .machine
         case .flowsSynced, .flowProposed, .flowProposalsTaken: .flows
-        case .agentStarted, .agentForgotten, .setupWaiting, .setupSettled, .setupRunning, .setupEnded, .settingsSave:
+        case .agentStarted, .agentForgotten, .setupWaiting, .setupSettled, .setupRunning, .setupEnded, .settingsSave,
+            .windowApply:
             .agentStarts
         case .askAppeared, .askClosed: .pendingAsks
         case .workspaceListed, .delete, .trashPurged: .workspaces
@@ -119,6 +122,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .setupRunning: Kinds.setupRunning
         case .setupEnded: Kinds.setupEnded
         case .settingsSave: Kinds.settingsSave
+        case .windowApply: Kinds.windowApply
         case .askAppeared: Kinds.appeared
         case .askClosed, .terminalClosed: Kinds.closed
         case .terminalChanged: Kinds.terminalChanged
@@ -162,6 +166,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .setupWaiting(let wait): wait
         case .setupRunning(let running): running
         case .settingsSave(let save): save
+        case .windowApply(let asked): asked
         case .askAppeared(let ask): ask
         case .askClosed(let end): end
         case .workspaceListed(_, let event): event
@@ -238,6 +243,7 @@ package enum HostEventBody: Hashable, Sendable {
         case Kinds.setupRunning: (try? payload.decode(HostRunningSetup.self)).map(Self.setupRunning)
         case Kinds.setupEnded: .setupEnded
         case Kinds.settingsSave: (try? payload.decode(AgentSettingsSave.self)).map(Self.settingsSave)
+        case Kinds.windowApply: (try? payload.decode(WindowApply.self)).map(Self.windowApply)
         default: nil
         }
     }
@@ -301,6 +307,7 @@ package enum HostEventBody: Hashable, Sendable {
         static let setupRunning = "setupRunning"
         static let setupEnded = "setupEnded"
         static let settingsSave = "settingsSave"
+        static let windowApply = "windowApply"
         static let appeared = "appeared"
         static let closed = "closed"
         static let terminalChanged = "changed"

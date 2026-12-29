@@ -18,7 +18,13 @@ extension ProjectTabs: WorkspaceSetupsTabs {
         guard let created = model.workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
         // A task kept for an earlier workspace at this path is not this one's.
         if agent.isAgent, let task = creations.agentTasks.removeValue(forKey: key), task.workspace === created {
-            let tab = addTab(in: created.path, kind: agent, start: task.start, activating: false)
+            let tab = addTab(
+                in: created.path,
+                kind: agent,
+                start: task.start,
+                activating: false,
+                model: task.model
+            )
             tab.rename(task.title)
             return
         }
@@ -32,6 +38,7 @@ extension ProjectTabs: WorkspaceSetupsTabs {
             // A task kept for an earlier workspace at this path is not this one's.
             if let task, task.workspace === workspace(of: tab) {
                 pane.kind = agent
+                pane.launch.model = task.model
                 programs.launch(pane, start: task.start)
             } else {
                 programs.restart(pane)

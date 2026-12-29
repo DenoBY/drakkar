@@ -28,14 +28,14 @@ struct WorkspaceMover: Sendable {
     let sessions: SessionMover
     /// The home folder of the machine, which the moved agent's note names.
     let home: String
-    let gates: MoveGates
+    let gates: TurnGates<UUID>
 
     init(
         maker: DiskWorkspaceMaker,
         platform: any HostPlatform,
         folders: MoveFolders,
         sessions: SessionMover,
-        gates: MoveGates,
+        gates: TurnGates<UUID>,
         home: String
     ) {
         git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
@@ -363,16 +363,5 @@ struct WorkspaceMover: Sendable {
     static func exists(_ url: URL) -> Bool {
         var info = stat()
         return lstat(url.path(percentEncoded: false), &info) == 0
-    }
-}
-
-/// Lets the steps of one move run one at a time on a host.
-actor MoveGates {
-    private var gates: [UUID: TurnGate] = [:]
-
-    func run<T: Sendable>(_ id: UUID, _ body: @Sendable () async throws -> T) async throws -> T {
-        let gate = gates[id] ?? TurnGate()
-        gates[id] = gate
-        return try await gate.run(body)
     }
 }

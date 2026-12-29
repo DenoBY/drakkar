@@ -12,7 +12,7 @@ package protocol TerminalSource: Sendable {
     /// - Returns: `nil` when the terminal does not run, such as a tab's that nobody opened yet.
     func openCopy() async -> (any TerminalCopy)?
 
-    /// Sends the program `bytes` as they are: keys a client's terminal has encoded, never a paste.
+    /// Sends the program `bytes` as they are: keys or a paste, already encoded.
     func write(_ bytes: [UInt8])
 
     /// Keeps the terminal at `size`, whatever its window or the clients attached to it ask meanwhile, until `nil`

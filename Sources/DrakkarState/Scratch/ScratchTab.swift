@@ -92,6 +92,7 @@ package final class ScratchTab: Identifiable {
     var startFailure: ScratchStartFailure?
     /// Text to type in the agent's prompt once it is up, for the user to finish and send; `nil` when there is none.
     @ObservationIgnored var unsentText: String?
+    @ObservationIgnored var model: String?
     /// The server the pane runs on, with the client of its host; `nil` for this Mac.
     @ObservationIgnored var server: (host: HostID, client: HostClient)?
     /// True for a tab of the last launch until it first comes in front: nothing starts before.
@@ -106,6 +107,7 @@ package final class ScratchTab: Identifiable {
         /// ``ScratchTab/session`` when it has a transcript, else a new one.
         case continueSession
         case newSession
+        case task(String)
         /// A session picked in the history, which has a transcript.
         case resume(ScratchSessionRecord)
         case shell

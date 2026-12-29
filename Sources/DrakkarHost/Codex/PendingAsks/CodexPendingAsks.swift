@@ -70,6 +70,12 @@ final class CodexPendingAsks: PendingAskSource {
         state.withLock { $0.tabs[pane]?.window }
     }
 
+    func courier(to seat: AgentSeat) -> CodexCourier? {
+        guard let session = seat.session else { return nil }
+        let tab = state.withLock { $0.tabs[seat.pane] }
+        return reach.courier(toPane: seat.pane, session: session) { tab?.isTurnBeingInterrupted ?? false }
+    }
+
     func forget(session: String) {
         for tab in state.withLock({ Array($0.tabs.values) }) { tab.forget(session: session) }
     }
@@ -111,10 +117,12 @@ struct CodexTabReach: Sendable {
         return false
     }
 
-    func courier(to seat: AgentSeat) -> CodexCourier? {
-        seat.session.map {
-            CodexCourier(processes: processes, sockets: sockets, pane: seat.pane, session: $0, log: log)
-        }
+    func courier(
+        toPane pane: String,
+        session: String,
+        isTurnBeingInterrupted: @escaping @Sendable () -> Bool
+    ) -> CodexCourier {
+        CodexCourier(reach: self, pane: pane, session: session, isTurnBeingInterrupted: isTurnBeingInterrupted)
     }
 
     func isThere(_ pane: String) -> Bool {

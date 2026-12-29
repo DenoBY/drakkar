@@ -2,6 +2,7 @@
 package enum ClaudeCommandLine {
     /// Adds a folder the agent may read and edit; takes several values.
     package static let addDirOption = "--add-dir"
+    package static let modelOption = "--model"
     /// The MCP config files; takes several values, so an option after them ends the list.
     package static let mcpConfigOption = "--mcp-config"
     /// A folder of a plugin.

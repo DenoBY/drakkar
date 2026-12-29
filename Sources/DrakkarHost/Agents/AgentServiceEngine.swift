@@ -11,6 +11,9 @@ protocol AgentServiceEngine: AreaEngine {
     func keepMacSettings(_ settings: MacAgentSettings)
     func settingsSaved(_ saved: AgentSettingsSaved, by origin: String)
     func hand(_ text: String, to agentID: String) async -> Bool
+    func say(_ text: String, to agentID: String, from device: HostEngine.DeviceID?, isStarting: Bool)
+        async throws(HostError) -> Bool
+    func interrupt(_ agentID: String) throws(HostError) -> Bool
     func stopSetup(at key: String)
     func countWorkNow() async
     nonisolated func queueView(_ view: AgentViewParams, from origin: String)
@@ -19,6 +22,7 @@ protocol AgentServiceEngine: AreaEngine {
     func wholeAsk(_ id: PendingAsk.ID, for origin: String, as peer: HostEngine.Peer) throws(HostError) -> PendingAsk
     func answerAsk(_ params: PendingAskAnswerParams, by origin: String, as peer: HostEngine.Peer)
         async throws(HostError) -> PendingAskOutcome
+    func windowApplied(_ applied: WorkspaceToolApplied, by origin: String)
     func returnAsk(_ id: PendingAsk.ID)
 }
 

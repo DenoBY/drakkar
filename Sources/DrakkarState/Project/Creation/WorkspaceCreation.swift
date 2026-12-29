@@ -233,6 +233,7 @@ package final class WorkspaceCreation {
         // The name the creator chose, which a fresh workspace's row also shows once its branch is read.
         agentTasks[PathKey.normalized(model.path)] = AgentTask(
             prompt: task,
+            model: request.model,
             title: request.branchName ?? model.name,
             workspace: model
         )

@@ -24,18 +24,25 @@ struct ClaudeAsk: Sendable {
         seat = AgentSeat(pane: pane, session: event.sessionID)
         self.tool = tool
         input = fields.input
-        suggestions = (fields.suggestions?.arrayValue ?? []).enumerated().compactMap { place, update in
-            ClaudeSuggestion(id: String(place), update)
-        }
+        suggestions = ClaudeSuggestion.all(
+            fields.suggestions?.arrayValue ?? [],
+            for: tool,
+            in: fields.folder,
+            mode: fields.mode
+        )
     }
 
     private struct Fields: Decodable {
         var input: [String: JSONValue]
         var suggestions: JSONValue?
+        var folder: String?
+        var mode: String?
 
         private enum CodingKeys: String, CodingKey {
             case input = "tool_input"
             case suggestions = "permission_suggestions"
+            case folder = "cwd"
+            case mode = "permission_mode"
         }
     }
 

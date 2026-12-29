@@ -28,6 +28,11 @@ struct ConversationLists: Sendable {
 
     static let most = 200
 
+    struct Kept: Sendable {
+        var summary: SessionSummary
+        var project: ToolProject?
+    }
+
     private struct Listed {
         var summaries: [SessionSummary]
         var project: ToolProject?
@@ -58,11 +63,20 @@ struct ConversationLists: Sendable {
             else { throw .notFound }
             return file
         }
-        let listed = try await sessions(in: scope).summaries
-        guard let found = listed.first(where: { $0.agent == session.agent && $0.id == session.id }) else {
+        return try await kept(session, in: scope).summary.transcript
+    }
+
+    func kept(_ session: AgentSession, in scope: ConversationScope) async throws(HostError) -> Kept {
+        guard AgentStart.resume(sessionID: session.id).namesOnlyUUIDs else { throw .notFound }
+        let listed = try await sessions(in: scope)
+        guard let found = listed.summaries.first(where: { $0.agent == session.agent && $0.id == session.id }) else {
             throw .notFound
         }
-        return found.transcript
+        return Kept(summary: found, project: listed.project)
+    }
+
+    func runningAgent(in session: AgentSession) async -> String? {
+        try? await running().first { $0.session == session }?.agentID
     }
 
     func knows(_ agentID: String) -> Bool { addresses.places.isPlaced(agentID) }

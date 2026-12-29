@@ -19,7 +19,7 @@ struct CodexAsk: Sendable {
         case .command(let decisions):
             (decisions.contains { $0.value == "accept" } ? [.allow] : [])
                 + (decisions.contains { $0.shown != nil } ? [.allowSuggested] : []) + [.deny]
-        case .edits: [.allow, .deny]
+        case .edits: [.allow, .allowSuggested, .deny]
         case .questions: [.replies]
         }
     }
@@ -31,6 +31,8 @@ struct CodexAsk: Sendable {
         case (.command, .deny), (.edits, .deny): return ["decision": "cancel"]
         case (.command(let decisions), .allowSuggested(let id)):
             return decisions.first { $0.shown?.id == id }.map { ["decision": $0.value] }
+        case (.edits, .allowSuggested(let id)) where id == CodexDecision.editsForSession.shown?.id:
+            return ["decision": CodexDecision.editsForSession.value]
         case (.questions(let forms), .replies(let replies)):
             guard forms.count == replies.count else { return nil }
             var answers: [String: JSONValue] = [:]
@@ -52,11 +54,29 @@ struct CodexDecision: Sendable, Hashable {
 
     init(id: String, _ value: JSONValue) {
         self.value = value
-        shown = Self.title(of: value).map { PendingAsk.Suggestion(id: id, title: VisibleText.of($0)) }
+        shown = Self.words(of: value).map { words in
+            PendingAsk.Suggestion(id: id, title: VisibleText.of(words.title), scope: words.scope)
+        }
     }
 
-    private static func title(of value: JSONValue) -> String? {
-        if value == "acceptForSession" { return "Allow this command in this session" }
+    static let editsForSession = CodexDecision(
+        value: "acceptForSession",
+        shown: PendingAsk.Suggestion(
+            id: "session",
+            title: "Yes, and don't ask again for these files",
+            scope: "For this session"
+        )
+    )
+
+    private init(value: JSONValue, shown: PendingAsk.Suggestion) {
+        self.value = value
+        self.shown = shown
+    }
+
+    private static func words(of value: JSONValue) -> (title: String, scope: String)? {
+        if value == "acceptForSession" {
+            return ("Yes, and don't ask again for this command in this session", "For this session")
+        }
         guard let fields = value.objectValue, fields.count == 1,
             let amendment = fields["acceptWithExecpolicyAmendment"]?.objectValue, amendment.count == 1,
             let prefix = amendment["execpolicy_amendment"]?.arrayValue, !prefix.isEmpty
@@ -67,7 +87,8 @@ struct CodexDecision: Sendable, Hashable {
         // for that line alone, as its shell gets it.
         let command = words.map(ShellQuote.word).joined(separator: " ")
         let line = CodexAsk.line(of: command)
-        if words.count == 3, line != command { return "Always allow \(line) in all projects" }
-        return "Always allow commands that start with \(command) in all projects"
+        let isOneLine = words.count == 3 && line != command
+        let what = isOneLine ? "`\(line)`" : "commands that start with `\(command)`"
+        return ("Yes, and don't ask again for \(what)", "In all projects")
     }
 }

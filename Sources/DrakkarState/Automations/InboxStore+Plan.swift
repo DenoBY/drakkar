@@ -186,7 +186,7 @@ extension InboxStore {
         title: String,
         prompt: String
     ) async throws(InboxActionError) -> StartedAgent {
-        switch await store.startTaskWorkspace(title: title, prompt: prompt, isUsersOwn: true) {
+        switch await store.startTaskWorkspace(TaskWorkspace(title: title, prompt: prompt), isUsersOwn: true) {
         case .success(let child):
             let taken = InboxPlanPoint.Taken(
                 project: store.project.name,
@@ -417,6 +417,14 @@ struct StartedAgent {
     var placeName: String
 }
 
+struct TaskWorkspace {
+    var title: String
+    var prompt: String
+    var backlogTask: Int?
+    var agent: AgentKind?
+    var model: String?
+}
+
 extension InboxProject {
     /// Opens a tab with an agent on `prompt` in the main checkout, behind what the user is looking at.
     ///
@@ -429,7 +437,8 @@ extension InboxProject {
             in: main.path,
             kind: inboxAgent,
             start: .request(prompt: prompt),
-            activating: false
+            activating: false,
+            model: nil
         )
         tab.rename(title)
         let branch = repository.isMultiRepo ? nil : main.branch
@@ -454,36 +463,43 @@ extension InboxProject {
 
     /// Makes a workspace from the main branch with an agent on `prompt`, with no agent's pane behind it.
     ///
-    /// Its name comes from `title`; a taken one gets a number, as nobody is there to pick another. In a folder of
+    /// Its name comes from the task's title; a taken one gets a number, as nobody is there to pick another. In a folder of
     /// several repositories it takes them all.
     ///
-    /// - Parameters:
-    ///   - title: What the task is called.
-    ///   - prompt: What the agent is told.
-    ///   - isUsersOwn: The user asked for it, so the setting for agents doesn't apply.
     /// - Returns: The workspace, or why none was made.
-    func startTaskWorkspace(title: String, prompt: String, isUsersOwn: Bool = false) async -> ChildWorkspaceResult {
-        let base = String(ChildWorkspaceNaming.name(title, task: prompt).prefix(ChildWorkspaceNaming.maxNameLength - 4))
+    func startTaskWorkspace(
+        _ task: TaskWorkspace,
+        isUsersOwn: Bool = false,
+        added: (@MainActor @Sendable (AddedChild) -> Void)? = nil
+    ) async -> ChildWorkspaceResult {
+        let named = ChildWorkspaceNaming.name(task.title, task: task.prompt)
+        let base = String(named.prefix(ChildWorkspaceNaming.maxNameLength - 4))
+        let observer = added.map { added in
+            ChildCreationObserver(added: { _, child in added(child) }, finished: { _, _ in })
+        }
         let projects = repository.projects.filter { !$0.isRoot }
             .map { ChildWorkspaceProject(name: $0.name, base: .main) }
         for attempt in 1...InboxStore.taskNameAttempts {
             let request = ChildWorkspaceRequest(
-                task: prompt,
+                task: task.prompt,
                 name: attempt == 1 ? base : "\(base)-\(attempt)",
                 base: .main,
                 projects: projects,
-                agent: inboxAgent
+                backlogTask: task.backlogTask,
+                agent: task.agent ?? inboxAgent,
+                model: task.model
             )
             let results = await creationsOfInbox.newChildWorkspacesOfInbox(
                 parent: main,
                 requests: [request],
-                checksAgentSetting: !isUsersOwn
+                checksAgentSetting: !isUsersOwn,
+                observer: observer
             )
             guard let result = results.first else { break }
             if case .failure(.nameTaken) = result { continue }
             return result
         }
-        return .failure(.creation(.unavailable("No free name for a workspace of “\(title)”.")))
+        return .failure(.creation(.unavailable("No free name for a workspace of “\(task.title)”.")))
     }
 }
 

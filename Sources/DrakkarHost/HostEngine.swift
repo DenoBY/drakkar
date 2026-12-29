@@ -83,6 +83,7 @@ package actor HostEngine {
     private let awayFromTabs: AwayFromTabs
     var pendingAsks: EnginePendingAsks { awayFromTabs.pendingAsks }
     var agentTerminals: EngineAgentTerminals { awayFromTabs.agentTerminals }
+    var agentActions: EngineAgentActions { awayFromTabs.agentActions }
     private let pairedDevices: PairedDevices
     var devices: DeviceRegistry? { pairedDevices.registry }
     var serverDevices: ServerDevices? { pairedDevices.ofServer }
@@ -262,7 +263,8 @@ package actor HostEngine {
     }
 
     private func forget(_ device: DeviceID) -> [Client] {
-        forget { $0.device == device }
+        agentActions.forget(device)
+        return forget { $0.device == device }
     }
 
     private func forget(_ isGone: (Peer) -> Bool) -> [Client] {
@@ -757,6 +759,10 @@ package actor HostEngine {
     /// The connections of the clients subscribed to `topic` now that do what the engine asks of a window.
     func subscribers(of topic: EventTopic) -> Set<String> {
         Set(clients.values.filter { $0.topics.contains(topic) && $0.peer.appliesWindowActions }.map(\.origin))
+    }
+
+    var windowClient: String? {
+        clients.values.first { $0.peer == .window && $0.topics.contains(.agentStarts) }?.origin
     }
 
     func appliesWindowActions(_ origin: String) -> Bool {

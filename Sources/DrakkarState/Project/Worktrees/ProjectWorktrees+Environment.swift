@@ -24,36 +24,22 @@ extension ProjectWorktrees {
     }
 
     private func environment(at folder: URL) -> [String: String] {
-        var own: [String: String] = [:]
-        let agentsName: String?
-        if folder == model.main.path {
-            agentsName = WorktreeLocation.mainAgentsName
-        } else if let workspace = model.workspaces.first(where: { $0.path == folder }) {
-            guard workspace.isWorkspace else { return [:] }
-            own = WorkspaceEnvironment.variables(for: workspace.path)
-            own.merge(WorkspaceEnvironment.variables(ports: workspace.record.ports)) { _, port in port }
-            if let group = groups.workspaceGroup(of: workspace) {
-                own[WorkspaceEnvironment.group] = WorkspaceEnvironment.path(of: group.folder)
-                own[WorkspaceEnvironment.groupProject] = WorkspaceEnvironment.path(of: model.project.root)
-                own.merge(WorkspaceEnvironment.variables(groupPorts: workspace.record.ports)) { _, port in port }
-                let projects = groups.groupProjectNames(at: group.folder)
-                own.merge(WorkspaceEnvironment.variables(projects: projects)) { _, names in names }
-            }
-            agentsName = own[WorkspaceEnvironment.workspace]
-        } else {
+        guard folder != model.main.path else {
+            return WorkspaceEnvironment.variables(ofAgentIn: nil, layout: watch.worktreeLayout)
+        }
+        guard let workspace = model.workspaces.first(where: { $0.path == folder }), workspace.isWorkspace else {
             return [:]
         }
-        if let agentsName, let folder = agentWorktreesFolder(workspace: agentsName) {
-            own[WorkspaceEnvironment.agentWorktrees] = WorkspaceEnvironment.path(of: folder)
+        let group = groups.workspaceGroup(of: workspace).map { group in
+            WorkspaceEnvironment.Place.Group(
+                root: model.project.root,
+                projects: groups.groupProjectNames(at: group.folder)
+            )
         }
-        return own
-    }
-
-    /// The folder the subagents' copies of the workspace `name` go to; `nil` while workspaces live
-    /// inside the repository, where the hook leaves them in the agent's own place.
-    func agentWorktreesFolder(workspace name: String) -> URL? {
-        guard let layout = watch.worktreeLayout, let root = layout.root else { return nil }
-        return WorktreeLocation.agentsPath(root: root, key: layout.repoKey, workspace: name)
+        return WorkspaceEnvironment.variables(
+            ofAgentIn: WorkspaceEnvironment.Place(folder: workspace.path, ports: workspace.record.ports, group: group),
+            layout: watch.worktreeLayout
+        )
     }
 
     // MARK: - Ports
@@ -94,6 +80,6 @@ extension ProjectWorktrees {
     /// The main checkouts of this folder's projects that `group` does not have: its agent reads them in
     /// place and edits none of them.
     private func projectsLeftOut(of group: WorkspaceGroup) -> [URL] {
-        model.repository.projects.filter { !$0.isRoot && group.member(of: $0.path) == nil }.map(\.path)
+        group.leftOut(of: model.repository.projects.filter { !$0.isRoot }.map(\.path))
     }
 }

@@ -40,6 +40,8 @@
 #
 # A line `args <file>` writes the arguments it was started with to <file>, one a line.
 #
+# The marks of a bracketed paste and ^S, which sets a text left at claude's prompt aside, are no part of a line.
+#
 # A line holding the Esc byte prints `Esc received.`: the terminal let the key through.
 #
 # A line `/exit` ends it with status 0, as claude's command does. A line `fail <status>` prints
@@ -294,8 +296,11 @@ leave() {
     deny) printf 'Refused: %s\n' "$message" ;;
     esac
 }
+# claude reads its keys raw: ^S would stop the terminal of a program that does not.
+/bin/stty -ixon 2>/dev/null
 printf '\033[38;5;173m*\033[0m Fake claude is ready\n> '
 while IFS= read -r line; do
+    line=$(printf '%s' "$line" | LC_ALL=C /usr/bin/sed "s/$(printf '\023')//g; s/$esc\\[20[01]~//g")
     case $line in
     *"$esc"*)
         printf 'Esc received.\nFake claude: done.\n> '

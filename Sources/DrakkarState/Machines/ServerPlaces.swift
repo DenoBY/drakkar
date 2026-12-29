@@ -21,6 +21,7 @@ protocol ServerPlacesDelegate: AnyObject {
 @MainActor
 protocol ServerPlacesAgentsDelegate: AnyObject {
     func followServerAgents(of host: HostID, client: HostClient)
+    func followServerStarts(of host: HostID, client: HostClient)
     func placeServerAgents()
     func moveServerPanesToCurrentClients()
 }
@@ -152,6 +153,13 @@ extension ServerPlaces {
             if let items = machines.caches[id]?.inbox { cached[id] = items }
         }
         inbox.syncServers(reached: reached, cached: cached)
+    }
+
+    private func syncServerStarts() {
+        for (name, reach) in machines.reached {
+            guard let link = machines.link(of: name) else { continue }
+            agentsDelegate?.followServerStarts(of: reach.hostId, client: link.client)
+        }
     }
 
     /// Follows the automations of each server whose host answers, and shows what was kept of the others'.
@@ -391,6 +399,7 @@ extension ServerPlaces: MachineStoreDelegate {
         hostNotices.sync()
         syncInboxMachines()
         syncAutomationMachines()
+        syncServerStarts()
         moveCleanup.reachChanged()
         sharedFiles.reachChanged()
         agentProxy?.reachChanged()

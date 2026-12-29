@@ -22,6 +22,8 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
     /// Make the child workspaces of `create_workspaces`, as the window makes them for its agents, each with its
     /// "creating…" row, its setup and its agent in a background tab.
     case createChildren(CreateChildren)
+    case beginAgent(BeginAgent)
+    case closeChat(CloseChat)
 
     /// What the window reports under.
     package var id: UUID {
@@ -30,6 +32,45 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
         case .addProject(let add): add.id
         case .createTrial(let trial): trial.id
         case .createChildren(let create): create.id
+        case .beginAgent(let begin): begin.id
+        case .closeChat(let close): close.id
+        }
+    }
+
+    package struct BeginAgent: Codable, Hashable, Sendable {
+        package enum Place: Codable, Hashable, Sendable {
+            /// A new workspace of the project at `project`, from its main branch.
+            case newWorkspace(project: URL, name: String, backlogTask: Int?)
+            case folder(URL, project: URL)
+            case scratch
+            /// `project` is `nil` for a session of Scratch.
+            case session(SessionSummary, project: URL?)
+            case inboxItem(UUID)
+        }
+
+        package var id: UUID
+        package var place: Place
+        package var agent: AgentKind?
+        package var model: String?
+        /// The first prompt; `nil` for a session, whose agent gets its text once it runs.
+        package var text: String?
+
+        package init(id: UUID, place: Place, agent: AgentKind?, model: String?, text: String?) {
+            self.id = id
+            self.place = place
+            self.agent = agent
+            self.model = model
+            self.text = text
+        }
+    }
+
+    package struct CloseChat: Codable, Hashable, Sendable {
+        package var id: UUID
+        package var agentID: String
+
+        package init(id: UUID, agentID: String) {
+            self.id = id
+            self.agentID = agentID
         }
     }
 
@@ -174,6 +215,26 @@ package struct WorkspaceToolApplied: Codable, Hashable, Sendable {
         case children([MadeChild])
         /// The creation of a child ``children(_:)`` told as added failed after, for `reason`; its folder is `path`.
         case childFailed(path: URL, reason: String)
+        case agentBegun(BegunInWindow)
+        case agentNotBegun(AgentBeginRefusal)
+        /// False when the window shows no such chat.
+        case chatClosed(Bool)
+    }
+
+    package struct BegunInWindow: Codable, Hashable, Sendable {
+        /// `nil` while a new workspace is made ready.
+        package var agentID: String?
+        /// `nil` in Scratch and in the Inbox.
+        package var folder: URL?
+        package var name: String?
+        package var waitsForSetup: Bool
+
+        package init(agentID: String?, folder: URL?, name: String?, waitsForSetup: Bool = false) {
+            self.agentID = agentID
+            self.folder = folder
+            self.name = name
+            self.waitsForSetup = waitsForSetup
+        }
     }
 
     /// One child workspace of `create_workspaces` as the window reports it.

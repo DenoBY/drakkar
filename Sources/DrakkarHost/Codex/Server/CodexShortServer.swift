@@ -46,6 +46,10 @@ struct CodexQuestion: Sendable {
         )
     }
 
+    static func startQueue(of thread: String) -> CodexQuestion {
+        CodexQuestion(method: "thread/queue/start", parameters: ["threadId": .string(thread)])
+    }
+
     static func config(in folder: String) -> CodexQuestion {
         CodexQuestion(method: "config/read", parameters: ["includeLayers": false, "cwd": .string(folder)])
     }

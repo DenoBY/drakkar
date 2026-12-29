@@ -51,6 +51,7 @@ package struct ClaudeLauncher: AgentLauncher {
                 addedFolders: place.additionalDirectories.map { $0.path(percentEncoded: false) },
                 profile: place.profile,
                 flowFolders: place.flowFolders.map { $0.path(percentEncoded: false) },
+                model: place.model,
                 files: AgentOwnValue(files),
                 agentID: agentID,
                 hookURL: endpoint.url.absoluteString,

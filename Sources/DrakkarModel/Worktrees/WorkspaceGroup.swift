@@ -79,6 +79,8 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
         return members.first { PathKey.standard($0.project) == key }
     }
 
+    package func leftOut(of nestedProjects: [URL]) -> [URL] { nestedProjects.filter { member(of: $0) == nil } }
+
     /// Returns the names of the workspace's projects in the order of the folder, `$DRAKKAR_PROJECTS`.
     ///
     /// - Parameter folderProjects: Every project of the folder in its order, the root's own first.

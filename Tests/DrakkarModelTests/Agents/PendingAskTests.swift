@@ -54,7 +54,9 @@ struct PendingAskTests {
                     tool: "Bash",
                     purpose: "Run the tests",
                     subject: .command(PendingAsk.Text("swift test")),
-                    suggestions: [PendingAsk.Suggestion(id: "0", title: "Allow for this session")]
+                    suggestions: [
+                        PendingAsk.Suggestion(id: "0", title: "Allow", items: ["swift *"], scope: "For this session")
+                    ]
                 )
             )
         ),
@@ -118,6 +120,15 @@ struct PendingAskTests {
             .questions([PendingAsk.Question(text: "?", options: (1...5000).map { PendingAsk.Option(title: "\($0)") })])
         ),
         ask(.plan(PendingAsk.Text(String(repeating: "step\n", count: 5000)))),
+        ask(
+            .permission(
+                PendingAsk.Permission(
+                    tool: "Bash",
+                    subject: .command(PendingAsk.Text("ls")),
+                    suggestions: [PendingAsk.Suggestion(id: "0", title: "All", items: (1...5000).map { "ls \($0)" })]
+                )
+            )
+        ),
     ])
     func everythingInAnAskSharesTheLimits(_ ask: PendingAsk) throws {
         let listed = ask.listed()

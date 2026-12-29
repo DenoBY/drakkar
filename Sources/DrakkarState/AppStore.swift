@@ -290,6 +290,8 @@ package final class AppStore {
         let ranBeforeThereWasAChoice = !knownProjects.all.isEmpty
         if ranBeforeThereWasAChoice { await agentPrograms.keepDefaultMainAgent() }
         tasks.append(Task { [weak self] in await self?.agentPrograms.refresh(.start) })
+        // Before the clients elsewhere hear of the open projects: what they begin there comes to this following.
+        tasks.append(WindowApplies(client: machines.thisMac.client, app: self).start())
         tasks.append(stateKeeper.tellProjects(agents: agentPrograms))
         serverPlaces.syncAllPlaces()
         serverPlaces.replicas.start()

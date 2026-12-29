@@ -68,7 +68,7 @@ package final class ScratchStore {
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored let servers: ScratchServers
     /// True once the saved tabs are read: they would replace one opened before that.
-    @ObservationIgnored private var isRestored = false
+    private(set) var isRestored = false
     /// True when the window was asked for before the saved tabs were read.
     @ObservationIgnored private var showsOnceRestored = false
     /// The tab a banner asked for before the saved tabs were read: only they tell whether it is one of the window's.
@@ -376,10 +376,7 @@ package final class ScratchStore {
         if kind == .agent { agentTabOpened(on: host) }
         let tab = ScratchTab(kind: kind, machine: host, store: self)
         if program.isAgent { tab.pickedAgent = program }
-        tabs.append(tab)
-        tab.begin(kind == .shell ? .shell : .newSession)
-        activate(tab)
-        app?.scheduleSave()
+        open(tab, on: kind == .shell ? .shell : .newSession)
         return tab
     }
 
@@ -409,9 +406,25 @@ package final class ScratchStore {
         let tab = ScratchTab(kind: .agent, machine: session.machine, store: self)
         tab.session = id
         tab.sessionTitle = title ?? session.known?.title
+        open(tab, on: .resume(session))
+    }
+
+    @discardableResult
+    func open(_ tab: ScratchTab, on request: ScratchTab.Request, activating: Bool = true) -> Task<Void, Never>? {
         tabs.append(tab)
-        tab.begin(.resume(session))
-        activate(tab)
+        let start = tab.begin(request)
+        noteOpened(tab, activating: activating)
+        return start
+    }
+
+    func adopt(_ tab: ScratchTab) {
+        if !tabs.contains(where: { $0 === tab }) { tabs.append(tab) }
+        noteOpened(tab, activating: false)
+    }
+
+    private func noteOpened(_ tab: ScratchTab, activating: Bool) {
+        // A window whose only tab is behind would come forward empty.
+        if activating || activeTab == nil { activate(tab) }
         app?.scheduleSave()
     }
 

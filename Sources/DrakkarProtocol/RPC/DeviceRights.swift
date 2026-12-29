@@ -12,8 +12,9 @@ package enum DeviceRights {
     )
 
     package static let changes: Set<String> = [
-        RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name, RPCMethod.agentHand.name,
-        RPCMethod.terminalSignal.name, RPCMethod.terminalPasteUpload.name,
+        RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name, RPCMethod.agentSay.name,
+        RPCMethod.agentBegin.name, RPCMethod.agentInterrupt.name, RPCMethod.terminalSignal.name,
+        RPCMethod.terminalPasteUpload.name,
         BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
         ReviewNotesCall.change(project: "", changes: ReviewNotesChanges(from: [:], to: [:])).method,
         InboxCall.delete(id: anyID).method, InboxCall.restore(id: anyID, trashed: "").method,
@@ -39,6 +40,11 @@ package enum DeviceRights {
     package static let mostConversations = 4
 
     package static let mostChangeReads = 4
+    package static let mostBeginnings = 8
+    package static let mostMessages = 16
+
+    /// Linux takes no argument of a program past 128 KiB, and an agent gets its first prompt as one.
+    package static let longestText = 100_000
 
     package static let mostKeptChanges = 2 * mostWork
     /// More than the relay lets through in one burst: only a device that floods the host gets here.
@@ -52,7 +58,8 @@ package enum DeviceRights {
 
     private static let agents = [
         RPCMethod.agentPendingAsk.name, RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name,
-        RPCMethod.agentHand.name, RPCMethod.agentModels.name, AgentSetupCall.authStatus.method,
+        RPCMethod.agentBegin.name, RPCMethod.agentSay.name, RPCMethod.agentInterrupt.name, RPCMethod.agentModels.name,
+        AgentSetupCall.authStatus.method,
     ]
 
     private static let terminals = [
@@ -115,7 +122,7 @@ package enum DeviceRights {
         // They carry the teardown's command, environment and output.
         case .delete, .trashPurged: false
         case .flowsSynced, .flowProposed, .flowProposalsTaken, .agentStarted, .agentForgotten, .setupWaiting,
-            .setupSettled, .setupRunning, .setupEnded, .settingsSave, .connectionCall, .connectionSignIn,
+            .setupSettled, .setupRunning, .setupEnded, .settingsSave, .windowApply, .connectionCall, .connectionSignIn,
             .connectionsChanged, .connectionDeleted, .connectionDeleteEnded, .devices, .unknown:
             false
         }

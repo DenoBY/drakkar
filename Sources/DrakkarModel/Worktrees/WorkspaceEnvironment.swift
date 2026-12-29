@@ -97,6 +97,48 @@ package enum WorkspaceEnvironment {
         return [groupPortBase: String(groupPorts.base)]
     }
 
+    package struct Place {
+        package var folder: URL
+        package var ports: PortBlock?
+        package var group: Group?
+
+        package struct Group {
+            package var root: URL
+            package var projects: [String]?
+
+            package init(root: URL, projects: [String]?) {
+                self.root = root
+                self.projects = projects
+            }
+        }
+
+        package init(folder: URL, ports: PortBlock?, group: Group?) {
+            self.folder = folder
+            self.ports = ports
+            self.group = group
+        }
+    }
+
+    package static func variables(ofAgentIn workspace: Place?, layout: WorktreeLayout?) -> [String: String] {
+        var variables: [String: String] = [:]
+        if let workspace {
+            variables = self.variables(for: workspace.folder)
+            variables.merge(self.variables(ports: workspace.ports)) { _, port in port }
+            if let group = workspace.group {
+                variables[self.group] = path(of: workspace.folder)
+                variables[groupProject] = path(of: group.root)
+                variables.merge(self.variables(groupPorts: workspace.ports)) { _, port in port }
+                variables.merge(self.variables(projects: group.projects)) { _, names in names }
+            }
+        }
+        if let layout, let root = layout.root {
+            let name = workspace?.folder.lastPathComponent ?? WorktreeLocation.mainAgentsName
+            let copies = WorktreeLocation.agentsPath(root: root, key: layout.repoKey, workspace: name)
+            variables[agentWorktrees] = path(of: copies)
+        }
+        return variables
+    }
+
     /// `name` lower-cased with everything but ASCII letters and digits turned into `_`.
     static func databaseKey(_ name: String) -> String {
         variableName(name).lowercased()

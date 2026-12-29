@@ -24,6 +24,8 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
     private let covered: CoveredTerminals
     private var pruning: ObservationLoop?
     private var covering: ObservationLoop?
+    private var starting: ObservationLoop?
+    private static let gridUnseen = TerminalGridSize(columns: 80, rows: 24)
     private static let log = DrakkarLog(.terminal)
     /// The shell reports its folder (OSC 7) just before it draws the prompt; its line editor takes
     /// the keyboard a moment later, and text that comes sooner is echoed once more above the prompt.
@@ -46,6 +48,7 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
         covered = CoveredTerminals(covers: store.terminalCovers)
         pruning = ObservationLoop { [weak self] in self?.prune() }
         covering = ObservationLoop { [weak self] in self?.cover() }
+        starting = ObservationLoop { [weak self] in self?.startUnseen() }
     }
 
     /// The terminal of `pane`, created for its current process; `nil` until there is something to run.
@@ -160,6 +163,16 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
             terminals[id] = nil
             pendingInput[id] = nil
             covered.forget(id)
+        }
+    }
+
+    /// Scratch and the Inbox have a view only for what they show: an agent begun behind it would wait for the user.
+    private func startUnseen() {
+        for pane in store.scratchTerminal.panes where pane.launch.startsUnseen && pane.exit == nil {
+            scratchTerminal(for: pane)?.start(grid: Self.gridUnseen)
+        }
+        for pane in store.inboxTerminals.allPanes where pane.launch.startsUnseen && pane.exit == nil {
+            inboxTerminal(for: pane)?.start(grid: Self.gridUnseen)
         }
     }
 

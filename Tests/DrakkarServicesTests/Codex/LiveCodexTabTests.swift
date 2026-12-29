@@ -112,6 +112,10 @@ struct LiveCodexTabTests {
             )
         }
 
+        var config: String {
+            get throws { try String(contentsOf: home.appending(path: "config.toml"), encoding: .utf8) }
+        }
+
         var requests: [String] {
             let names = (try? FileManager.default.contentsOfDirectory(atPath: PathKey.plain(requestsFolder))) ?? []
             return names.sorted().compactMap {
@@ -321,7 +325,6 @@ struct LiveCodexTabTests {
         #expect(await eventually { live.requests.last?.contains(#"\"answer\":\"Green\""#) == true })
         #expect(log.closed.dropFirst().allSatisfy { $0 == log.appeared[6].ask.id })
 
-        // Last: Codex keeps what is handed to it after an interrupted turn until the user writes.
         try await hand(Self.code(Self.command("echo no > no.txt")))
         let denied = try await log.ask(7)
         let (sent, told) = (live.requests.count, run.news.count)
@@ -329,6 +332,17 @@ struct LiveCodexTabTests {
         #expect(await eventually { run.news.dropFirst(told).contains { $0.presence?.status == .idle } })
         #expect(live.requests.count == sent)
         #expect(file("no.txt") == nil)
+
+        let config = try live.config
+        #expect(await courier("After a denial"))
+        #expect(await eventually { live.requests.last?.contains("After a denial") == true })
+        #expect(await eventually { run.news.last { $0.presence != nil }?.presence?.status == .idle })
+        try await hand(Self.code(Self.command("echo no > no.txt")))
+        let again = try await log.ask(8)
+        #expect(await again.delivery.answer(.deny))
+        #expect(await courier("At once"))
+        #expect(await eventually { live.requests.last?.contains("At once") == true })
+        #expect(try live.config == config && file("no.txt") == nil)
         await Self.close(run)
     }
 

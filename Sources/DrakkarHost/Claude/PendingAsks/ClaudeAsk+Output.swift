@@ -24,7 +24,7 @@ extension ClaudeAsk {
             return ["behavior": "allow"]
         case .allowSuggested(let id):
             guard let suggestion = suggestions.first(where: { $0.id == id }) else { return nil }
-            return ["behavior": "allow", "updatedPermissions": [suggestion.update]]
+            return ["behavior": "allow", "updatedPermissions": .array(suggestion.updates)]
         case .deny:
             return refusal
         case .denySaying(let text), .changePlan(let text):

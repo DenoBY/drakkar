@@ -80,7 +80,10 @@
             _ = project.startInMainCheckout(title: "Fix the 500", prompt: "Fix it")
             #expect(project.mainTabs.last?.agentPane?.kind == .fake)
 
-            let made = await project.startTaskWorkspace(title: "Fix the 404", prompt: "Fix it", isUsersOwn: true)
+            let made = await project.startTaskWorkspace(
+                TaskWorkspace(title: "Fix the 404", prompt: "Fix it"),
+                isUsersOwn: true
+            )
             guard case .success = made else {
                 Issue.record("No workspace was made: \(made)")
                 return

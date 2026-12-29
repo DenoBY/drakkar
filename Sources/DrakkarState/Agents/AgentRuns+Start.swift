@@ -127,7 +127,8 @@ extension AgentRuns {
                         directory: pane.directory,
                         profile: .clean(permissionMode: self.settings.scratch[permissionModeOf: pane.kind]),
                         asksTrust: true,
-                        secrets: secrets
+                        secrets: secrets,
+                        model: pane.launch.model
                     )
                 )
             }
@@ -159,7 +160,8 @@ extension AgentRuns {
                     additionalDirectories: project.worktrees.additionalDirectories(of: tab),
                     flowFolders: flowFolders,
                     asksTrust: project.workspace(of: tab).record.createdBy == .user,
-                    secrets: secrets
+                    secrets: secrets,
+                    model: pane.launch.model
                 ),
                 environment: project.worktrees.workspaceEnvironment(of: tab)
             )
@@ -229,6 +231,8 @@ extension AgentRuns {
                     in: startPlace.place
                 )
             else {
+                // Restart must not fail on a model the agent refuses.
+                pane.launch.model = nil
                 cannotLaunchAgent(in: pane, start: start)
                 return
             }
@@ -309,6 +313,7 @@ extension AgentRuns {
             directory: direct.cwd.map { URL(filePath: $0, directoryHint: .isDirectory) } ?? launch.workingDirectory,
             environment: direct.environment
         )
+        pane.launch.model = nil
         pane.generation += 1
     }
 

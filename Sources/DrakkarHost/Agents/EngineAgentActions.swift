@@ -1,0 +1,146 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+protocol AgentActionsEngine: AreaEngine {
+    var agentActions: EngineAgentActions { get }
+    var pendingAsks: EnginePendingAsks { get }
+    var agentTerminals: EngineAgentTerminals { get }
+
+    func turnEntry(of agentID: String) -> AgentTurns.Entry?
+    func hand(_ text: String, to agentID: String) async -> Bool
+    func pressed(_ presses: [TerminalPress], ofAgent agentID: String)
+}
+
+final class EngineAgentActions {
+    private enum Readiness {
+        case ready
+        case asks
+        case starts
+    }
+
+    private struct Sending {
+        let device: HostEngine.DeviceID?
+        let task: Task<Result<Bool, HostError>, Never>
+    }
+
+    private static let settlingLimit = Duration.seconds(10)
+    private static let startLimit = Duration.seconds(60)
+    private static let look = Duration.milliseconds(50)
+
+    private var last: [String: UUID] = [:]
+    private var sendings: [UUID: Sending] = [:]
+    private(set) var waiting = 0
+
+    func say(
+        _ text: String,
+        to agentID: String,
+        from device: HostEngine.DeviceID?,
+        isStarting: Bool,
+        on engine: isolated some AgentActionsEngine
+    ) async throws(HostError) -> Bool {
+        let messageItWouldMergeWith = last[agentID].flatMap { sendings[$0]?.task }
+        let id = UUID()
+        let task = Task { [weak engine] in
+            _ = await messageItWouldMergeWith?.value
+            guard let engine else { return Result<Bool, HostError>.failure(.cancelled) }
+            return await engine.isolated {
+                await $0.agentActions.deliver(text, to: agentID, isStarting: isStarting, on: $0)
+            }
+        }
+        last[agentID] = id
+        sendings[id] = Sending(device: device, task: task)
+        defer {
+            sendings[id] = nil
+            if last[agentID] == id { last[agentID] = nil }
+        }
+        return try await task.value.get()
+    }
+
+    func forget(_ device: HostEngine.DeviceID) {
+        for sending in sendings.values where sending.device == device { sending.task.cancel() }
+    }
+
+    private func deliver(
+        _ text: String,
+        to agentID: String,
+        isStarting: Bool,
+        on engine: isolated some AgentActionsEngine
+    ) async -> Result<Bool, HostError> {
+        do throws(HostError) {
+            let text = BracketedPaste.withoutKeys(text)
+            guard !text.trimming(.whitespacesAndNewlines).isEmpty else { return .success(false) }
+            try await waitUntilReady(agentID, isStarting: isStarting, on: engine)
+            guard !Task.isCancelled else { return .failure(.cancelled) }
+            return .success(await engine.hand(text, to: agentID))
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func waitUntilReady(
+        _ agentID: String,
+        isStarting: Bool,
+        on engine: isolated some AgentActionsEngine
+    ) async throws(HostError) {
+        waiting += 1
+        defer { waiting -= 1 }
+        let deadline = ContinuousClock.now + (isStarting ? Self.startLimit : Self.settlingLimit)
+        while true {
+            let isOver = ContinuousClock.now >= deadline
+            let isNotToldYet = isStarting && engine.turnEntry(of: agentID) == nil
+            switch isNotToldYet ? .starts : try readiness(of: agentID, on: engine) {
+            case .ready: return
+            case .asks where isOver || !engine.pendingAsks.wasJustAnswered(agentID, within: Self.settlingLimit):
+                throw .refused(.agentAsks)
+            case .starts where isOver: throw .refused(.agentStarts)
+            case .asks, .starts: break
+            }
+            do { try await Task.sleep(for: Self.look) } catch { throw .cancelled }
+        }
+    }
+
+    private func readiness(of agentID: String, on engine: isolated some AgentActionsEngine) throws(HostError)
+        -> Readiness
+    {
+        guard let turn = engine.turnEntry(of: agentID)?.turn, turn.exit == nil, !turn.isRetired else {
+            throw .notFound
+        }
+        if engine.pendingAsks.hasAsk(of: agentID) || turn.displayStatus == .needsYou { return .asks }
+        return turn.isStarting ? .starts : .ready
+    }
+
+    func type(_ bytes: [UInt8], toAgent agentID: String, on engine: isolated some AgentActionsEngine) -> Bool {
+        guard !Task.isCancelled, (try? readiness(of: agentID, on: engine)) == .ready else { return false }
+        return engine.agentTerminals.type(bytes, toAgent: agentID)
+    }
+
+    func interrupt(_ agentID: String, on engine: isolated some AgentActionsEngine) throws(HostError) -> Bool {
+        let isAsking = try readiness(of: agentID, on: engine) == .asks
+        guard isAsking || engine.turnEntry(of: agentID)?.turn.displayStatus == .working else { return false }
+        guard engine.agentTerminals.type([Self.escape], toAgent: agentID) else {
+            throw .refused(.notOnThisMachine)
+        }
+        engine.pressed([.key(.escape)], ofAgent: agentID)
+        return true
+    }
+
+    private static let escape: UInt8 = 0x1B
+}
+
+extension HostEngine: AgentActionsEngine {
+    func say(_ text: String, to agentID: String, from device: DeviceID?, isStarting: Bool) async throws(HostError)
+        -> Bool
+    {
+        try await agentActions.say(text, to: agentID, from: device, isStarting: isStarting, on: self)
+    }
+
+    func interrupt(_ agentID: String) throws(HostError) -> Bool {
+        try agentActions.interrupt(agentID, on: self)
+    }
+}

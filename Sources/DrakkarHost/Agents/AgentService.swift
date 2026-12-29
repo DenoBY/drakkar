@@ -47,6 +47,9 @@ struct AgentService: CallService {
     let work: AsyncStream<ToldWork>.Continuation
     /// Reaches the engine, which answers the agents' tools.
     let engine: EngineReach<any AgentServiceEngine>
+    let beginnings: AgentBeginnings
+    private let begun = CallsUnderWay<HostEngine.Peer>()
+    private let said = CallsUnderWay<HostEngine.Peer>()
 
     var group: String { "agent" }
 
@@ -119,7 +122,7 @@ struct AgentService: CallService {
     private static func check(_ params: AgentRunParams) throws {
         // Words of the client that go into the agent's argv and a path: session ids only as UUIDs, folders only as
         // absolute paths, never one an option could be read from.
-        guard params.session.sessionIDs.allSatisfy({ UUID(uuidString: $0) != nil }) else {
+        guard params.session.namesOnlyUUIDs else {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a session id is no UUID")
         }
         let folders = [params.cwd] + (params.placement.workspace?.addedFolders ?? [])
@@ -155,9 +158,6 @@ struct AgentService: CallService {
         case RPCMethod.agentModels.name:
             let agent = try call.params(AgentModelsParams.self).agent
             return .value(AgentModelsAnswer(await (try engine()).adapters[agent]?.modelsToldByProgram()))
-        case RPCMethod.agentHand.name:
-            let params = try call.params(AgentHandParams.self)
-            return .value(AgentHandAnswer(isTaken: await (try engine()).hand(params.text, to: params.agentID)))
         case RPCMethod.agentView.name:
             (try engine()).queueView(try call.params(AgentViewParams.self), from: call.origin)
             return .value(Empty())
@@ -168,8 +168,46 @@ struct AgentService: CallService {
             await (try engine()).stopSetup(at: try call.params(AgentSetupStopParams.self).workspace)
             return .value(Empty())
         default:
+            return try await answerAction(call)
+        }
+    }
+
+    private func answerAction(_ call: HostCall) async throws -> CallReply {
+        switch call.method {
+        case RPCMethod.agentHand.name:
+            let params = try call.params(AgentHandParams.self)
+            return .value(AgentHandAnswer(isTaken: await (try engine()).hand(params.text, to: params.agentID)))
+        case RPCMethod.agentSay.name:
+            let params = try call.params(AgentSayParams.self)
+            try Self.check([params.text], from: call.peer)
+            let place = try said.begin(of: call.peer, atMost: call.peer.mostMessages)
+            defer { place.end() }
+            let isTaken = try await (try engine()).say(
+                params.text,
+                to: params.agentID,
+                from: call.peer.device,
+                isStarting: false
+            )
+            return .value(AgentHandAnswer(isTaken: isTaken))
+        case RPCMethod.agentBegin.name:
+            let params = try call.params(AgentBeginParams.self)
+            try Self.check([params.text, params.name, params.model].compactMap(\.self), from: call.peer)
+            let place = try begun.begin(of: call.peer, atMost: call.peer.mostBeginnings)
+            defer { place.end() }
+            return .value(try await beginnings.begin(params, from: call.peer.device))
+        case RPCMethod.agentApplied.name:
+            await (try engine()).windowApplied(try call.params(WorkspaceToolApplied.self), by: call.origin)
+            return .value(Empty())
+        case RPCMethod.agentInterrupt.name:
+            let agentID = try call.params(AgentInterruptParams.self).agentID
+            return .value(AgentInterruptAnswer(wasWorking: try await (try engine()).interrupt(agentID)))
+        default:
             return try await answerAboutAsk(call)
         }
+    }
+
+    private static func check(_ texts: [String], from peer: HostEngine.Peer) throws(HostError) {
+        guard texts.reduce(0, { $0 + $1.utf8.count }) <= peer.longestText else { throw .refused(.tooLarge) }
     }
 
     private func answerAboutAsk(_ call: HostCall) async throws -> CallReply {

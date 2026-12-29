@@ -90,6 +90,7 @@ enum HostAgentLaunch {
             folder: cwd,
             flowFolders: parts.flowFolders,
             asksTrust: params.asksTrust ?? false,
+            model: params.model,
             files: parts.files.files,
             movedWorkspace: parts.sessionByWorkspaceID
                 ? params.placement.workspace?.id.flatMap(UUID.init(uuidString:)) : nil,
