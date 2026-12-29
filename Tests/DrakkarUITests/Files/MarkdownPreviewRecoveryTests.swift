@@ -46,6 +46,7 @@ struct MarkdownPreviewRecoveryTests {
 
         let new = try webView()
         #expect(new !== lost)
+        #expect(new.frame == lost.frame)
         #expect(await eventually { await abs(scrollTop() - top) < 20 })
         #expect(await preview.findText()?.contains("A paragraph.") == true)
         #expect(window.firstResponder === new)
