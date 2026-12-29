@@ -54,7 +54,7 @@ struct ConversationsTests {
                 at: file.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            FileManager.default.createFile(atPath: file.path(percentEncoded: false), contents: nil)
+            try Data().write(to: file)
             let written = Session(id: session, file: file, cwd: PathKey.plain(folder))
             try written.append(0..<answers + 1, bytes: bytes)
             return written

@@ -149,6 +149,33 @@ struct EngineProjectsTests {
         await #expect(throws: HostError.notFound) { try await device.workspaces(of: ProjectID()) }
     }
 
+    @Test func deviceHearsThatTheMainCheckoutChangedItsBranch() async throws {
+        let repository = try await TempRepository()
+        try repository.write("README.md", "readme")
+        _ = try await repository.commitAll("initial")
+        _ = try await repository.git("worktree", "add", "-q", "-b", "side", PathKey.plain(repository.sibling("side")))
+        let host = InProcessHost()
+        let window = try await Self.client(of: host, as: .window)
+        let layout = WorktreeLayout(root: nil, repoKey: "repo", inRepositoryFolder: ".worktrees")
+        _ = try await HostWorktrees(client: window).workspaces(of: repository.url, layout: layout)
+        let device = try await Self.client(of: host, as: Self.device)
+        var deliveries = await device.events([.workspaces]).makeAsyncIterator()
+        _ = try await deliveries.next()
+        // A stream of file events may begin a moment after it was asked for.
+        let switching = Task { [root = repository.url] in
+            for number in 0... {
+                _ = try await TempRepository.git(["checkout", "-q", "-B", "other-\(number)"], in: root)
+                try await Task.sleep(for: .seconds(1))
+            }
+        }
+        defer { switching.cancel() }
+        while case .event(let event) = try await deliveries.next() {
+            guard case .workspaceListed(.changed, let told) = event.body else { continue }
+            #expect(PathKey.normalized(told.workspace) == PathKey.normalized(repository.url))
+            break
+        }
+    }
+
     @Test func backlogOfAClosedProjectIsReadUnderItsPath() async throws {
         let folder = try TempFolder()
         let host = InProcessHost()
