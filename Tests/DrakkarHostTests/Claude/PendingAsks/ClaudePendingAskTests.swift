@@ -547,14 +547,39 @@ struct ClaudePendingAskTests {
         let ask = try #require(await pending(asked.tool, input, suggestions: given))
         guard case .permission(let permission) = ask.content else { return }
         let wider = permission.suggestions.filter { $0.id != "auto" }
-        #expect(wider == asked.title.map { [.init(id: "0", title: $0)] } ?? [])
+        #expect(wider.map(\.id) == asked.title.map { _ in ["0"] } ?? [] && wider.first?.title == asked.title)
         #expect(permission.suggestions.contains { $0.id == "auto" } == (asked.tool == "Bash"))
         guard asked.title != nil else { return }
         let updates = JSONValue.array(asked.placesGivenBack.map { $0.map { asked.given[$0] } } ?? asked.given)
-        #expect(
-            try await decision(.allowSuggested(id: "0"), to: asked.tool, input, suggestions: given)
-                == ["behavior": "allow", "updatedPermissions": updates]
-        )
+        let answer = try await decision(.allowSuggested(id: "0"), to: asked.tool, input, suggestions: given)
+        #expect(answer == ["behavior": "allow", "updatedPermissions": updates])
+        let allowed = answer?["updatedPermissions"]?.arrayValue ?? []
+        #expect(wider.first?.items == allowed.flatMap(Self.items))
+        let scopes = ["session": "For this session", "localSettings": "In this project"]
+        #expect(wider.first?.scope == allowed.first?["destination"]?.stringValue.flatMap { scopes[$0] })
+    }
+
+    private static func items(allowedBy update: JSONValue) -> [String] {
+        let modes = ["Accept edits (auto-approve file edits and common file commands)"]
+        let folders = (update["directories"]?.arrayValue ?? []).compactMap(\.stringValue).map { "Access to \($0)" }
+        let rules = (update["rules"]?.arrayValue ?? []).compactMap { rule -> String? in
+            guard let content = rule["ruleContent"]?.stringValue else { return rule["toolName"]?.stringValue }
+            guard rule["toolName"] == "Read" else { return content.replacing("domain:", with: "") }
+            return "Reading from " + content.dropFirst().dropLast("/**".count)
+        }
+        return (update["mode"] == "acceptEdits" ? modes : []) + folders + rules
+    }
+
+    @Test func aScopeIsToldOnlyWhenItIsOneForAll() async throws {
+        let given = JSONValue.array([
+            Self.rules([("WebFetch", "domain:a.dev")], in: "userSettings"),
+            Self.rules([("WebFetch", "domain:b.dev")], in: "session"),
+        ])
+        let ask = try #require(await pending("WebFetch", ["name": "x"], suggestions: given))
+        guard case .permission(let permission) = ask.content else { return }
+        #expect(permission.suggestions.map(\.items) == [["a.dev", "b.dev"]])
+        #expect(permission.suggestions.map(\.scope) == [nil])
+        #expect(permission.suggestions[0].title.contains("a.dev in all projects; Yes"))
     }
 
     private static let toAuto = PendingAsk.Suggestion(

@@ -54,12 +54,18 @@ struct CodexDecision: Sendable, Hashable {
 
     init(id: String, _ value: JSONValue) {
         self.value = value
-        shown = Self.title(of: value).map { PendingAsk.Suggestion(id: id, title: VisibleText.of($0)) }
+        shown = Self.words(of: value).map { words in
+            PendingAsk.Suggestion(id: id, title: VisibleText.of(words.title), scope: words.scope)
+        }
     }
 
     static let editsForSession = CodexDecision(
         value: "acceptForSession",
-        shown: PendingAsk.Suggestion(id: "session", title: "Yes, and don't ask again for these files")
+        shown: PendingAsk.Suggestion(
+            id: "session",
+            title: "Yes, and don't ask again for these files",
+            scope: "For this session"
+        )
     )
 
     private init(value: JSONValue, shown: PendingAsk.Suggestion) {
@@ -67,8 +73,10 @@ struct CodexDecision: Sendable, Hashable {
         self.shown = shown
     }
 
-    private static func title(of value: JSONValue) -> String? {
-        if value == "acceptForSession" { return "Yes, and don't ask again for this command in this session" }
+    private static func words(of value: JSONValue) -> (title: String, scope: String)? {
+        if value == "acceptForSession" {
+            return ("Yes, and don't ask again for this command in this session", "For this session")
+        }
         guard let fields = value.objectValue, fields.count == 1,
             let amendment = fields["acceptWithExecpolicyAmendment"]?.objectValue, amendment.count == 1,
             let prefix = amendment["execpolicy_amendment"]?.arrayValue, !prefix.isEmpty
@@ -81,6 +89,6 @@ struct CodexDecision: Sendable, Hashable {
         let line = CodexAsk.line(of: command)
         let isOneLine = words.count == 3 && line != command
         let what = isOneLine ? "`\(line)`" : "commands that start with `\(command)`"
-        return "Yes, and don't ask again for \(what)"
+        return ("Yes, and don't ask again for \(what)", "In all projects")
     }
 }

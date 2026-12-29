@@ -6,8 +6,8 @@ struct ClaudeSuggestion: Sendable, Hashable {
 
     var id: String { shown.id }
 
-    private init(id: String, title: String, updates: [JSONValue]) {
-        shown = PendingAsk.Suggestion(id: id, title: VisibleText.of(title))
+    private init(shown: PendingAsk.Suggestion, updates: [JSONValue]) {
+        self.shown = shown
         self.updates = updates
     }
 
@@ -28,8 +28,7 @@ struct ClaudeSuggestion: Sendable, Hashable {
     // Its hook never proposes auto mode; the window offers it for a command, and Claude Code ignores it where the
     // session has none (2.1.358).
     private static let toAuto = ClaudeSuggestion(
-        id: "auto",
-        title: "Yes, and switch to auto mode",
+        shown: PendingAsk.Suggestion(id: "auto", title: "Yes, and switch to auto mode"),
         updates: [["type": "setMode", "mode": "auto", "destination": "session"]]
     )
 
@@ -41,12 +40,25 @@ struct ClaudeSuggestion: Sendable, Hashable {
         let leaves = read.compactMap(\.self).flatMap(\.self)
         guard !leaves.isEmpty, read.allSatisfy({ $0 != nil }) else { return nil }
         let words = tool == bash ? ofCommand(leaves, in: folder) : sentences(leaves)
-        return words.map { ClaudeSuggestion(id: "0", title: $0, updates: updates) }
+        let scopes = Set(leaves.map(\.scope))
+        return words.map { title in
+            ClaudeSuggestion(
+                shown: PendingAsk.Suggestion(
+                    id: "0",
+                    title: VisibleText.of(title),
+                    items: leaves.map { VisibleText.of($0.item) },
+                    scope: scopes.count == 1 ? scopes.first?.item : nil
+                ),
+                updates: updates
+            )
+        }
     }
 
     private static func ofCommand(_ leaves: [ClaudeLeave], in folder: String?) -> String? {
         guard let scope = leaves.first?.scope, leaves.allSatisfy({ $0.scope == scope }) else { return nil }
-        let commands = leaves.compactMap { if case .command(let line) = $0.what { line } else { nil } }
+        let commands = leaves.compactMap {
+            if case .command(let line) = $0.what { ClaudeLeave.quoted(line) } else { nil }
+        }
         let folders = leaves.compactMap(\.folder)
         guard commands.count + folders.count == leaves.count else { return nil }
         let places = list(folders)
@@ -88,7 +100,7 @@ private struct ClaudeLeave: Hashable {
         case access(String)
         case reading(String)
         case command(String)
-        case tool
+        case tool(String)
         case rule(String)
     }
 
@@ -105,6 +117,8 @@ private struct ClaudeLeave: Hashable {
             case .userSettings: "in all projects"
             }
         }
+
+        var item: String { words.prefix(1).uppercased() + words.dropFirst() }
     }
 
     let what: What
@@ -124,6 +138,15 @@ private struct ClaudeLeave: Hashable {
         }
     }
 
+    var item: String {
+        switch what {
+        case .acceptEdits: "Accept edits (auto-approve file edits and common file commands)"
+        case .access(let folder): "Access to \(folder)"
+        case .reading(let folder): "Reading from \(folder)"
+        case .command(let rule), .tool(let rule), .rule(let rule): rule
+        }
+    }
+
     func sentence(of folders: String) -> String {
         switch what {
         case .acceptEdits:
@@ -131,7 +154,7 @@ private struct ClaudeLeave: Hashable {
         case .access: "Yes, and always allow access to \(folders) \(scope.words)"
         case .reading:
             "Yes, allow reading from \(folders) \(scope == .session ? "during this session" : scope.words)"
-        case .command(let line): "Yes, and don't ask again for: \(line) \(scope.words)"
+        case .command(let line): "Yes, and don't ask again for: \(Self.quoted(line)) \(scope.words)"
         case .tool: "Yes, and don't ask again for this tool \(scope.words)"
         case .rule(let rule): "Yes, and don't ask again for \(rule) \(scope.words)"
         }
@@ -158,10 +181,10 @@ private struct ClaudeLeave: Hashable {
 
     private static func of(rule: JSONValue) -> What? {
         guard let tool = rule["toolName"]?.stringValue, !tool.isEmpty else { return nil }
-        guard let content = rule["ruleContent"] else { return .tool }
+        guard let content = rule["ruleContent"] else { return .tool(tool) }
         guard let text = content.stringValue, !text.isEmpty else { return nil }
         switch tool {
-        case "Bash": return .command(text.contains("\"") ? quoted(text) : text)
+        case "Bash": return .command(text)
         case "WebFetch" where text.hasPrefix("domain:"): return .rule(String(text.dropFirst("domain:".count)))
         case "Read" where text.hasPrefix("//") && text.hasSuffix("/**"):
             return .reading(String(text.dropFirst().dropLast("/**".count)))
@@ -169,7 +192,8 @@ private struct ClaudeLeave: Hashable {
         }
     }
 
-    private static func quoted(_ line: String) -> String {
-        "\"" + line.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\""
+    static func quoted(_ line: String) -> String {
+        guard line.contains("\"") else { return line }
+        return "\"" + line.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\""
     }
 }
