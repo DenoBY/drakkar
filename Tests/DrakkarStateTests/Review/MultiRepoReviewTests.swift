@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation

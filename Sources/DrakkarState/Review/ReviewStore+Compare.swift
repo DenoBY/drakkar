@@ -96,17 +96,11 @@ extension ReviewStore {
         return lookup.base(remote: Self.remote)
     }
 
-    /// Reads origin's default branch in `root`, and whether it is a guess because origin has no HEAD.
-    ///
-    /// Whether origin has HEAD is read only for a `branch` that may be the default one itself, the only case
-    /// ``ReviewBaseLookup/base(remote:)`` needs it for.
+    /// Reads origin's default branch in `root` for ``ReviewBaseLookup``; none when git fails.
     func readDefaultBranch(in root: URL, branch: String?) async -> (name: String?, isGuessed: Bool) {
         guard let git = project?.services.git else { return (nil, false) }
         do {
-            let name = try await git.defaultBranch(remote: Self.remote, in: root)
-            guard let branch, ReviewBaseLookup.conventionalDefaults.contains(branch) else { return (name, false) }
-            let head = try await git.revision("refs/remotes/\(Self.remote)/HEAD", in: root)
-            return (name, head == nil)
+            return try await git.reviewDefaultBranch(remote: Self.remote, for: branch, in: root)
         } catch {
             Self.log.error("Reading origin/HEAD failed", error: error)
             return (nil, false)

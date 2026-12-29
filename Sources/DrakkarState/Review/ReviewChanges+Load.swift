@@ -174,14 +174,12 @@ extension ReviewChanges {
             delegate.memory.pickedBases[ReviewStore.branchKey(of: place, branch: status.branch)] ?? base?.name
         let diffBase = comparison == .sinceBase ? compared : nil
         let target: DiffTarget = diffBase.map { .sinceMergeBase(base: $0) } ?? .workingTree
-        let nested = places.map(\.prefix).filter { !$0.isEmpty }
-        var diffs = try await git.diff(target, paths: [], contextLines: ReviewStore.contextLines, in: place.folder)
-            .filter { row in !place.prefix.isEmpty || !nested.contains { PathKey.isWithin(row.change.path, $0) } }
-            .map { diff in
-                var diff = diff
-                diff.change = place.prefixed(diff.change)
-                return diff
-            }
+        let read = try await git.diff(target, paths: [], contextLines: ReviewStore.contextLines, in: place.folder)
+        var diffs = place.own(read, among: places, change: \.change).map { diff in
+            var diff = diff
+            diff.change = place.prefixed(diff.change)
+            return diff
+        }
         var ahead = 0
         if let diffBase { ahead = try await git.commitCount("\(diffBase)..HEAD", in: place.folder) }
         var lines: [String: [String]] = [:]
@@ -331,15 +329,13 @@ extension ReviewChanges {
         agentDiffs = read?.diffs ?? [:]
     }
 
-    /// The diff of a new file git does not track yet, every line added, and its lines.
-    private func untrackedDiff(_ path: String) async -> (diff: FileDiff, lines: [String]?) {
-        let change = FileChange(path: path, kind: .untracked)
+    private func untrackedDiff(_ path: String) async -> NewFileDiff {
         let file = copy.path.appending(path: path)
         let data: Data?
         do {
             // Sized first: a large file is listed without its lines and need not be read at all.
             if let size = try await delegate?.services?.fileSize(file), size > ReviewStore.largestUntrackedFile {
-                return (FileDiff(change: change, hunks: [], unreadable: .tooLarge(bytes: size)), nil)
+                return NewFileDiff(path: path, unreadable: .tooLarge(bytes: size))
             }
             data = try await delegate?.services?.readFile(file)
         } catch {
@@ -347,22 +343,6 @@ extension ReviewChanges {
             data = nil
         }
         // Gone or unreadable since git listed it: no lines, and no reason to give.
-        guard let data else { return (FileDiff(change: change, hunks: []), nil) }
-        let lines: [String]
-        do {
-            lines = ReviewStore.lines(of: try ReviewStore.text(of: data))
-        } catch {
-            return (FileDiff(change: change, hunks: [], unreadable: error), nil)
-        }
-        guard !lines.isEmpty else { return (FileDiff(change: change, hunks: []), lines) }
-        let hunk = Hunk(
-            oldStart: 0,
-            oldCount: 0,
-            newStart: 1,
-            newCount: lines.count,
-            header: "",
-            lines: lines.enumerated().map { DiffLine(kind: .added, text: $1, oldNumber: nil, newNumber: $0 + 1) }
-        )
-        return (FileDiff(change: change, hunks: [hunk]), lines)
+        return data.map { NewFileDiff(path: path, data: $0) } ?? NewFileDiff(path: path)
     }
 }
