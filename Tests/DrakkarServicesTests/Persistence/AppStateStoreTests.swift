@@ -163,6 +163,21 @@ struct AppStateStoreTests {
         #expect(try JSONDecoder().decode(ProjectPreferences.self, from: Data(wrongType.utf8)).flow == nil)
     }
 
+    @Test("The Sessions choice survives a save and load; old entries and unknown values show all sessions")
+    func sdkSessions() throws {
+        let entry = ProjectPreferences(root: Self.root, sdkSessions: .without)
+        #expect(!entry.isEmpty)
+        let decoded = try JSONDecoder().decode(ProjectPreferences.self, from: try JSONEncoder().encode(entry))
+        #expect(decoded == entry)
+
+        let old = #"{"root": "file:///Users/dev/Projects/sundial/", "favouritesOnly": true}"#
+        let migrated = try JSONDecoder().decode(ProjectPreferences.self, from: Data(old.utf8))
+        #expect(migrated.sdkSessions == nil && migrated.favouritesOnly)
+        let unknown = #"{"root": "file:///Users/dev/Projects/sundial/", "sdkSessions": "some", "favouritesOnly": true}"#
+        let unreadable = try JSONDecoder().decode(ProjectPreferences.self, from: Data(unknown.utf8))
+        #expect(unreadable.sdkSessions == nil && unreadable.favouritesOnly)
+    }
+
     @Test("Start for a project's language servers survives a save and load; entries without it are asked")
     func languageServersAllowed() throws {
         let entry = ProjectPreferences(root: Self.root, languageServersAllowed: true)

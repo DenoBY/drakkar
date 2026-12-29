@@ -37,13 +37,13 @@ struct SessionListViewBenchmarks {
         Bench.settle(window)
         print("BENCH Sessions ⌘2 first frame, before the list: \(clock.now - start)")
         let deadline = clock.now + .seconds(120)
-        while store.listed?.total != 2000, clock.now < deadline {
+        while store.listed?.searched != 2000, clock.now < deadline {
             try await Task.sleep(for: .milliseconds(1))
         }
         await Bench.drain()
         Bench.settle(window)
         print("BENCH Sessions ⌘2 until 2000 rows drawn, files read cold: \(clock.now - start)")
-        #expect(store.listed?.total == 2000)
+        #expect(store.listed?.searched == 2000)
 
         await Bench.measure("Sessions ⌘2 again, 2000 sessions read", steps: 10) { _ in
             made.isHidden = true

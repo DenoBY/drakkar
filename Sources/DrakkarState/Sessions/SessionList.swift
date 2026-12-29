@@ -40,8 +40,7 @@ package nonisolated struct SessionFilter: Sendable, Hashable {
     package var liveOnly = false
     /// Only starred sessions; it narrows like the others and never brings back a hidden one.
     package var favouritesOnly = false
-    /// Sessions started by tools through the SDK; hidden by default.
-    package var showsSDK = false
+    package var sdk = SDKSessionsFilter.all
 
     package init(
         text: String = "",
@@ -49,14 +48,14 @@ package nonisolated struct SessionFilter: Sendable, Hashable {
         agent: AgentKind? = nil,
         liveOnly: Bool = false,
         favouritesOnly: Bool = false,
-        showsSDK: Bool = false
+        sdk: SDKSessionsFilter = .all
     ) {
         self.text = text
         self.branch = branch
         self.agent = agent
         self.liveOnly = liveOnly
         self.favouritesOnly = favouritesOnly
-        self.showsSDK = showsSDK
+        self.sdk = sdk
     }
 
     /// The text without surrounding spaces, as it is matched.
@@ -64,9 +63,15 @@ package nonisolated struct SessionFilter: Sendable, Hashable {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// True when a filter that Clear filters resets narrows the list; the sdk toggle is not one.
+    /// True when a filter that Clear filters resets narrows the list.
+    ///
+    /// Without sdk is not one: every reset would bring back what the user hid.
     package var narrows: Bool {
-        !query.isEmpty || branch != .all || agent != nil || liveOnly || favouritesOnly
+        !query.isEmpty || branch != .all || agent != nil || liveOnly || favouritesOnly || sdk == .only
+    }
+
+    package var cleared: SessionFilter {
+        SessionFilter(sdk: sdk == .without ? .without : .all)
     }
 
     /// True when the lowercased text `query` is in the title or the branch of `row`.
@@ -88,6 +93,14 @@ package nonisolated struct SessionFilter: Sendable, Hashable {
         agent == nil || agent == row.summary.agent
     }
 
+    fileprivate func sdkMatches(_ row: SessionRow) -> Bool {
+        switch sdk {
+        case .all: true
+        case .without: !row.isSDK
+        case .only: row.isSDK
+        }
+    }
+
     /// This filter without what hides `row`; what leaves it in the list stays as the user set it.
     package func showing(_ row: SessionRow) -> SessionFilter {
         var shown = self
@@ -96,7 +109,7 @@ package nonisolated struct SessionFilter: Sendable, Hashable {
         if !agentMatches(row) { shown.agent = nil }
         if !row.liveness.isLive { shown.liveOnly = false }
         if !row.isFavourite { shown.favouritesOnly = false }
-        if row.isSDK { shown.showsSDK = true }
+        if !sdkMatches(row) { shown.sdk = .all }
         return shown
     }
 }
@@ -157,7 +170,7 @@ package nonisolated struct SessionRow: Sendable, Hashable, Identifiable {
 
     package var id: String { summary.id }
 
-    /// True for a session a tool started that the sdk toggle hides; a conversation about code shows without it.
+    /// True for a session a tool started that the Sessions filter tells apart; a conversation about code is not one.
     package var isSDK: Bool {
         summary.isHeadless && ask == nil
     }
@@ -227,15 +240,13 @@ package nonisolated enum SessionDay: Sendable, Hashable, CaseIterable {
 package nonisolated struct SessionListing: Sendable, Hashable {
     /// Rows that pass the filters, by day.
     package var groups: [SessionGroup]
-    /// Rows the filters looked at: every session, without sdk ones unless they are shown; conversations about code
-    /// always.
+    /// Sessions the filters looked at: every one, less the sdk ones hidden by Without sdk.
     package var searched: Int
-    /// Sessions that are not sdk ones, for the status bar.
-    package var total: Int
     /// Live sessions among them.
     package var live: Int
-    /// Sessions started through the SDK, conversations about code aside.
+    /// Sessions started through the SDK, conversations about code aside, hidden ones too.
     package var sdk: Int
+    package var withoutSDK: Int
     /// Favourites among the sessions the filters looked at, for the Favourites toggle.
     package var favourites: Int
     /// Git branches of the sessions the filters looked at, the one with the newest session first.
@@ -258,10 +269,11 @@ package nonisolated struct SessionListing: Sendable, Hashable {
     ///   - calendar: Calendar and time zone of the headings.
     package init(rows: [SessionRow], filter: SessionFilter, now: Date, calendar: Calendar) {
         let sorted = rows.sorted { $0.summary.updatedAt > $1.summary.updatedAt }
-        let pool = sorted.filter { filter.showsSDK || !$0.isSDK }
+        let pool = sorted.filter { filter.sdk != .without || !$0.isSDK }
         let query = filter.query.lowercased()
         let listed = pool.filter { row in
             SessionFilter.text(query, matches: row) && filter.branchMatches(row) && filter.agentMatches(row)
+                && filter.sdkMatches(row)
                 && (!filter.liveOnly || row.liveness.isLive) && (!filter.favouritesOnly || row.isFavourite)
         }
         branches = Self.branches(of: pool)
@@ -277,10 +289,9 @@ package nonisolated struct SessionListing: Sendable, Hashable {
         }
         groups = SessionDay.allCases.compactMap { day in byDay[day].map { SessionGroup(day: day, rows: $0) } }
         searched = pool.count
-        let interactive = sorted.filter { !$0.isSDK }
-        total = interactive.count
-        live = interactive.filter(\.liveness.isLive).count
-        sdk = sorted.count - interactive.count
+        live = pool.count(where: \.liveness.isLive)
+        sdk = sorted.count(where: \.isSDK)
+        withoutSDK = sorted.count - sdk
     }
 
     /// Branches of `rows`, newest first, in the order their newest sessions come.

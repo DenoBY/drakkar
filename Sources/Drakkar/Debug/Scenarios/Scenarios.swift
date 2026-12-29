@@ -84,6 +84,7 @@ enum Scenarios {
         ("files-git-ignore", FilesGitIgnoreScenario.scenario),
         ("find-in-files", FindInFilesScenario.scenario),
         ("sessions", SessionsScenario.scenario),
+        ("sessions-sdk", SessionsSDKScenario.scenario),
         ("settings", SettingsScenario.scenario),
         ("proxy-settings", ProxySettingsScenario.scenario),
         ("settings-devices", SettingsDevicesScenario.scenario),

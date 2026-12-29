@@ -23,6 +23,7 @@ enum SessionsScenario {
         let reply: String
         /// Minutes before the run the session started; it ends a minute later.
         let minutesAgo: Int
+        var entrypoint = "cli"
     }
 
     static let login = Session(
@@ -426,7 +427,7 @@ enum SessionsScenario {
             let started = Date.now.addingTimeInterval(-60 * Double(session.minutesAgo))
             let user: [String: Any] = [
                 "type": "user", "uuid": "u-\(session.id)", "parentUuid": NSNull(), "sessionId": session.id,
-                "timestamp": stamp(started), "cwd": path, "entrypoint": "cli",
+                "timestamp": stamp(started), "cwd": path, "entrypoint": session.entrypoint,
                 "gitBranch": "main", "message": ["role": "user", "content": session.prompt],
             ]
             var records = [user]

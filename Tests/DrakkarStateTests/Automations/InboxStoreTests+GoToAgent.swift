@@ -500,10 +500,12 @@ extension InboxStoreTests {
             SessionFilter(liveOnly: true).showing(row(liveness: .elsewhere(status: .idle)))
                 == SessionFilter(liveOnly: true)
         )
-        #expect(SessionFilter(showsSDK: true).showing(hidden) == SessionFilter(showsSDK: true))
+        #expect(SessionFilter(sdk: .without).showing(hidden) == SessionFilter(sdk: .without))
+        #expect(SessionFilter(sdk: .only).showing(hidden) == SessionFilter())
         var headless = hidden
         headless.summary.isHeadless = true
-        #expect(SessionFilter().showing(headless) == SessionFilter(showsSDK: true))
+        #expect(SessionFilter(sdk: .without).showing(headless) == SessionFilter())
+        #expect(SessionFilter(sdk: .only).showing(headless) == SessionFilter(sdk: .only))
     }
 
     @Test("Each filter that is taken off really lets the row into the listing")
@@ -514,6 +516,7 @@ extension InboxStoreTests {
             SessionFilter(branch: .workspaces),
             SessionFilter(liveOnly: true),
             SessionFilter(favouritesOnly: true),
+            SessionFilter(sdk: .only),
             SessionFilter(text: "nope", branch: .branch("other"), liveOnly: true, favouritesOnly: true),
         ]
         for filter in filters {

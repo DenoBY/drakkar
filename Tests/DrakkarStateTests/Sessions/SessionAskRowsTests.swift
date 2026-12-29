@@ -43,14 +43,19 @@ struct SessionAskRowsTests {
     func shownWithoutSDK() {
         let asked = Self.row("asked", title: "Who clears _attached?", isHeadless: true, ask: SessionAsk(places: []))
         let rows = [Self.row("agent", isHeadless: false), Self.row("tool", isHeadless: true), asked]
-        let listing = SessionListing(rows: rows, filter: SessionFilter(), now: Self.now, calendar: .current)
+        let listing = SessionListing(
+            rows: rows,
+            filter: SessionFilter(sdk: .without),
+            now: Self.now,
+            calendar: .current
+        )
         #expect(Set(listing.rows.map(\.id)) == ["agent", "asked"])
-        #expect((listing.total, listing.sdk, listing.searched) == (2, 1, 2))
+        #expect((listing.withoutSDK, listing.sdk, listing.searched) == (2, 1, 2))
         #expect(!asked.isSDK)
-        #expect(!SessionFilter().showing(asked).showsSDK)
+        #expect(SessionFilter(sdk: .without).showing(asked).sdk == .without)
         let found = SessionListing(
             rows: rows,
-            filter: SessionFilter(text: "_attached"),
+            filter: SessionFilter(text: "_attached", sdk: .without),
             now: Self.now,
             calendar: .current
         )
@@ -88,6 +93,7 @@ struct SessionAskRowsTests {
         }
 
         let store = SessionsStore(project: project)
+        store.filter.sdk = .without
         store.resume()
         #expect(await eventually { store.summaries.count == 2 })
         let rows = store.listing().rows
