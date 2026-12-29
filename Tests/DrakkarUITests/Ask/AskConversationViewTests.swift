@@ -70,11 +70,12 @@ struct AskConversationViewTests {
         let page = try page
         let before = try #require(await page.evaluate(scrolled, [:]) as? [Double])
         #expect(before[0] == 0)
-        page.scrollWheel(with: try swipeLeft(at: NSPoint(x: before[1], y: before[2])))
+        // WebKit scrolls a block only once a frame with it was drawn, which no script tells: a swipe before is lost.
         #expect(
             await eventually {
-                let now = await page.evaluate(scrolled, [:]) as? [Double]
-                return (now?.first ?? 0) > 0
+                guard let now = await page.evaluate(scrolled, [:]) as? [Double] else { return false }
+                if now[0] == 0 { page.scrollWheel(with: try swipeLeft(at: NSPoint(x: now[1], y: now[2]))) }
+                return now[0] > 0
             }
         )
     }
