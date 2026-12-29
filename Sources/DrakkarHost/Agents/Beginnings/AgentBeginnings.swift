@@ -159,6 +159,7 @@ struct AgentBeginnings: Sendable {
     }
 
     private func find(_ address: WorkspaceAddress) async throws(Stop) -> WorkspaceAddresses.Found {
+        if case .agentWorktree = address { throw .host(.notFound) }
         do throws(HostError) { return try await addresses.find(address) } catch { throw .host(error) }
     }
 

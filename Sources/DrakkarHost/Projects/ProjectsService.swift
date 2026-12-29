@@ -25,6 +25,7 @@ extension HostEngine: ProjectsEngine {}
 struct ProjectsService: CallService {
     let projects: EngineProjects
     let addresses: WorkspaceAddresses
+    let agentWorktrees: AgentWorktrees
     let preferences: PreferencesStore
     let notes: ProjectFileStore<ReviewNotesFile>
     let engine: EngineReach<any ProjectsEngine>
@@ -41,6 +42,8 @@ struct ProjectsService: CallService {
             return .streamed(await projects.list())
         case .workspaces(let project):
             return .streamed(try await workspaces(of: project))
+        case .agentWorktrees(let address):
+            return .streamed(try await agentWorktrees.worktrees(under: address))
         case .tell(let told):
             guard call.peer == .window else { throw HostError.unauthorized }
             if projects.changed(to: told) { call.changed(.workspaces, key: "") }
@@ -67,14 +70,19 @@ struct ProjectsService: CallService {
         case .renameWorkspace(let address, let name):
             try await rename(try await addresses.find(address), to: try GivenName(name), call)
             return .value(Empty())
-        case .list, .workspaces, .tell:
+        case .list, .workspaces, .agentWorktrees, .tell:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
     }
 
     private func workspaces(of id: ProjectID) async throws(HostError) -> [ProjectWorkspace] {
         let project = try await addresses.read(id)
-        return ([project.main] + project.workspaces).map { ProjectWorkspace($0, of: project) }
+        let counts = await agentWorktrees.counts(in: project)
+        return ([project.main] + project.workspaces).map { workspace in
+            var shown = ProjectWorkspace(workspace, of: project)
+            shown.agentWorktrees = counts[workspace.key]
+            return shown
+        }
     }
 
     private func unsentNotes(on found: WorkspaceAddresses.Found) async -> Int {

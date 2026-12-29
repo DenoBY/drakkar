@@ -14,6 +14,8 @@ package enum ProjectsCall: Codable, Hashable, Sendable {
     case list
     /// The main checkout of a project, then its workspaces: ``ProjectWorkspace``s, on a stream.
     case workspaces(project: ProjectID)
+    /// The worktrees agents made under a workspace or the main checkout: ``AgentWorktree``s, on a stream.
+    case agentWorktrees(under: WorkspaceAddress)
     /// Gives this Mac's host the projects its window lists, in place of those it told before. Only the window may.
     case tell(WindowProjects)
     /// ``WorkspaceDeleteFactsAnswer``, on a stream.
@@ -29,6 +31,7 @@ package enum ProjectsCall: Codable, Hashable, Sendable {
         switch self {
         case .list: "projects.list"
         case .workspaces: "projects.workspaces"
+        case .agentWorktrees: "projects.agentWorktrees"
         case .tell: "projects.tell"
         case .deleteFacts: "projects.deleteFacts"
         case .deleteWorkspace: "projects.deleteWorkspace"
@@ -40,7 +43,7 @@ package enum ProjectsCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .tell, .deleteWorkspace, .undoDelete, .renameWorkspace: true
-        case .list, .workspaces, .deleteFacts: false
+        case .list, .workspaces, .agentWorktrees, .deleteFacts: false
         }
     }
 }

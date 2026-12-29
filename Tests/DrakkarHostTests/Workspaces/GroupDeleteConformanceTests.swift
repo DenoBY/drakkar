@@ -154,9 +154,29 @@ extension HostSuites.HostConformanceTests {
         }
     }
 
+    private static func copy(_ group: WorkspaceGroup, to folder: URL, on host: any HostUnderTest) async throws {
+        for member in group.members {
+            let project = member.project.lastPathComponent
+            let copy = folder.appending(path: project, directoryHint: .isDirectory)
+            let path = copy.path(percentEncoded: false)
+            _ = try await host.disk.run(["git", "worktree", "add", "-b", "agent-1", path], in: member.worktree)
+            let marker = DrakkarWorktreeMarker(
+                id: UUID(),
+                projectRoot: PathKey.plain(member.project),
+                name: "agent-1",
+                branch: "agent-1",
+                base: "main",
+                root: PathKey.plain(member.worktree),
+                groupID: group.id,
+                createdBy: .subagent
+            )
+            try await TestMarkers(git: TempRepository.client).write(marker, in: copy)
+        }
+    }
+
     @Test(arguments: [HostEngine.Role.userMac, .server])
     func aDeviceDeletesAWorkspaceOfSeveralRepositoriesAndBringsItBack(role: HostEngine.Role) async throws {
-        let host = InProcessHost(role: role)
+        let host = InProcessHost(role: role, agents: AgentDefinitions.known.registry)
         let asker = client(of: host)
         let made = try await groupToDelete(on: host, with: asker)
         let group = made.group
@@ -195,6 +215,12 @@ extension HostSuites.HostConformanceTests {
         #expect(try await host.disk.size(of: group.folder.appending(path: "NOTES.md")) != nil)
         #expect(try await projects.workspaces(of: entry.id).last?.id == group.id)
         #expect(await HostWorkspaceGroups(client: asker).load()?.contains { $0.id == group.id } == true)
+
+        try await Self.copy(group, to: made.fixture.root.appending(path: "copies/agent-1"), on: host)
+        #expect(try await projects.workspaces(of: entry.id).map(\.agentWorktrees) == [0, 1])
+        let copies = try await projects.agentWorktrees(under: address)
+        #expect(copies.map(\.name) == ["agent-1"])
+        #expect(copies.allSatisfy { $0.isOfSeveralRepositories && $0.state == .clean })
         await asker.disconnect()
         withExtendedLifetime(made.fixture) {}
     }

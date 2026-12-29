@@ -81,6 +81,7 @@ package enum DeviceRights {
         PlaceCall.list.method,
         ProjectsCall.list.method,
         ProjectsCall.workspaces(project: ProjectID()).method,
+        ProjectsCall.agentWorktrees(under: .agent("")).method,
         ProjectsCall.deleteFacts(.agent("")).method,
         ProjectsCall.deleteWorkspace(.agent(""), agreed: WorkspaceDeleteAgreement(key: "")).method,
         ProjectsCall.undoDelete(id: anyID).method,

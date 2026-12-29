@@ -1,8 +1,5 @@
-import DrakkarModel
-import Foundation
-
 /// What an agent's copy holds that its parent does not.
-nonisolated package struct CopyWork: Sendable, Hashable {
+package struct CopyWork: Sendable, Hashable {
     /// Files with uncommitted changes; `nil` until read.
     package var uncommitted: Int?
     /// Commits no other branch has; `nil` until read or for a detached copy.
@@ -58,7 +55,7 @@ nonisolated package struct CopyWork: Sendable, Hashable {
 }
 
 /// The state of an agent's copy in the sidebar row `⑂ N agent worktrees`.
-nonisolated package enum AgentCopyState: Sendable, Hashable {
+package enum AgentCopyState: Sendable, Hashable {
     /// A process works inside, a Drakkar tab is open there, or the agent holds a live lock on it.
     case working
     /// The agent's lock names a process that is gone and work is left: the agent stopped half-way.

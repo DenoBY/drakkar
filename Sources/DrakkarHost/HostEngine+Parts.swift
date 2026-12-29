@@ -501,10 +501,24 @@ extension HostEngine {
         _ machine: SessionParts,
         _ serving: ServiceParts
     ) -> [any CallService] {
-        [
+        let confinedGit = CLIGitClient(
+            runner: ConfinedGitRunner(base: given.platform.processes),
+            log: given.platform.log
+        )
+        return [
             ProjectsService(
                 projects: serving.projects,
                 addresses: serving.addresses,
+                agentWorktrees: AgentWorktrees(
+                    addresses: serving.addresses,
+                    places: folders.places,
+                    git: confinedGit,
+                    occupancy: serving.processes,
+                    agentFiles: serving.agentFiles,
+                    copyNames: given.adapters.registry.copyMaker?.subagentCopies,
+                    engine: machine.engineLink.narrowed { $0 },
+                    log: given.platform.log
+                ),
                 preferences: folders.preferences,
                 notes: machine.reviewNotes,
                 engine: machine.engineLink.narrowed { $0 }
@@ -512,10 +526,7 @@ extension HostEngine {
             ChangesService(
                 reader: ChangesReader(
                     addresses: serving.addresses,
-                    git: CLIGitClient(
-                        runner: ConfinedGitRunner(base: given.platform.processes),
-                        log: given.platform.log
-                    ),
+                    git: confinedGit,
                     deleter: serving.deleter
                 ),
                 log: given.platform.log

@@ -154,7 +154,8 @@ struct DeviceCallsTests {
             .diff(address: .agent(""), path: ""), .content(address: .agent(""), path: ""),
         ] { changes[call.method] = call.changesState }
         for call in [
-            ProjectsCall.list, .workspaces(project: ProjectID()), .deleteFacts(.agent("")),
+            ProjectsCall.list, .workspaces(project: ProjectID()), .agentWorktrees(under: .agent("")),
+            .deleteFacts(.agent("")),
             .deleteWorkspace(.agent(""), agreed: WorkspaceDeleteAgreement(key: "")), .undoDelete(id: id),
             .renameWorkspace(.agent(""), name: ""),
         ] { changes[call.method] = call.changesState }
