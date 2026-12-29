@@ -36,11 +36,11 @@ struct ChangesReader: Sendable {
     }
 
     func summary(of address: WorkspaceAddress) async throws -> ChangeSummary {
-        ChangeSummary(of: try await compared(at: address).flatMap(\.files))
+        ChangeSummary(of: try await compared(at: address, countingNewFilesIn: nil).flatMap(\.files))
     }
 
     func list(of address: WorkspaceAddress) async throws -> ChangeList {
-        let projects = try await compared(at: address)
+        let projects = try await compared(at: address, countingNewFilesIn: NewFileRoom())
         let files = projects.flatMap(\.shownFiles)
         return ChangeList(
             repositories: projects.map { project in
@@ -120,10 +120,12 @@ struct ChangesReader: Sendable {
         throw HostError.notFound
     }
 
-    private func compared(at address: WorkspaceAddress) async throws -> [ComparedProject] {
+    private func compared(at address: WorkspaceAddress, countingNewFilesIn newFiles: NewFileRoom?) async throws
+        -> [ComparedProject]
+    {
         let found = try await addresses.find(address)
         let places = Self.places(of: found)
-        var room: NewFileRoom? = NewFileRoom()
+        var room = newFiles
         var projects: [ComparedProject] = []
         for place in places {
             try Task.checkCancellation()
