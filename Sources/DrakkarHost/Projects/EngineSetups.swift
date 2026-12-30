@@ -7,12 +7,11 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-protocol SetupsEngine: AreaEngine {
+protocol SetupsEngine: CreationsEngine, ToolAppliesEngine {
     var setups: EngineSetups { get }
-    var creations: WorkspaceCreations { get }
 
     func isOpen(_ connection: ObjectIdentifier) -> Bool
-    func publish(_ body: HostEventBody, key: String)
+    func workspaceID(at folder: URL) async -> UUID?
 }
 
 extension HostEngine: SetupsEngine {}
@@ -32,10 +31,40 @@ final class EngineSetups {
         return (try? JSONValue(encoding: listed)) ?? .null
     }
 
-    func take(_ setups: [SetupOfWorkspace], from connection: ObjectIdentifier, on engine: isolated some SetupsEngine) {
+    func take(_ setups: [ToldSetup], from connection: ObjectIdentifier, on engine: isolated some SetupsEngine) async {
+        var known: [SetupOfWorkspace] = []
+        for setup in setups {
+            var id = setup.id
+            if id == nil { id = await engine.workspaceID(at: setup.folder) }
+            guard let id else { continue }
+            known.append(SetupOfWorkspace(project: setup.project, id: id, setup: setup.setup))
+        }
         told.removeAll { $0.connection == connection }
-        if engine.isOpen(connection) { told.append((connection, setups)) }
+        if engine.isOpen(connection) { told.append((connection, known)) }
         changed(on: engine)
+    }
+
+    func act(
+        _ action: WorkspaceSetup.Action,
+        onSetupOf found: WorkspaceAddresses.Found,
+        on engine: isolated some SetupsEngine
+    ) async throws(HostError) {
+        guard found.workspace.isWorkspace, let id = found.workspace.id else { throw .notFound }
+        if engine.creations.starts.setups[found.workspace.key] != nil {
+            return try engine.creations.act(action, onSetupAt: found.workspace.key, on: engine)
+        }
+        guard shown[id]?.setup.actions.contains(action) == true else { throw .refused(.setupMovedOn) }
+        let act = WorkspaceToolApply.ActOnSetup(
+            id: UUID(),
+            project: found.project.root,
+            workspace: found.workspace.path,
+            action: action
+        )
+        switch await engine.toolApplies.ask(.actOnSetup(act), on: engine) {
+        case .told(.setupActedOn(true)): return
+        case .told: throw .refused(.setupMovedOn)
+        case .silent, .nobody: throw .refused(.windowGone)
+        }
     }
 
     func connectionGone(_ connection: ObjectIdentifier, on engine: isolated some SetupsEngine) {
@@ -74,32 +103,10 @@ extension HostEngine {
     func setupsChanged() { setups.changed(on: self) }
 
     func tellSetups(_ told: [ToldSetup], from connection: ObjectIdentifier) async {
-        var known: [SetupOfWorkspace] = []
-        for setup in told {
-            var id = setup.id
-            if id == nil { id = await workspaceID(at: setup.folder) }
-            guard let id else { continue }
-            known.append(SetupOfWorkspace(project: setup.project, id: id, setup: setup.setup))
-        }
-        setups.take(known, from: connection, on: self)
+        await setups.take(told, from: connection, on: self)
     }
 
     func act(_ action: WorkspaceSetup.Action, onSetupOf found: WorkspaceAddresses.Found) async throws(HostError) {
-        guard found.workspace.isWorkspace, let id = found.workspace.id else { throw .notFound }
-        if creations.starts.setups[found.workspace.key] != nil {
-            return try creations.act(action, onSetupAt: found.workspace.key, on: self)
-        }
-        guard setups.shown[id]?.setup.actions.contains(action) == true else { throw .refused(.setupMovedOn) }
-        let act = WorkspaceToolApply.ActOnSetup(
-            id: UUID(),
-            project: found.project.root,
-            workspace: found.workspace.path,
-            action: action
-        )
-        switch await toolApplies.ask(.actOnSetup(act), on: self) {
-        case .told(.setupActedOn(true)): return
-        case .told: throw .refused(.setupMovedOn)
-        case .silent, .nobody: throw .refused(.windowGone)
-        }
+        try await setups.act(action, onSetupOf: found, on: self)
     }
 }
