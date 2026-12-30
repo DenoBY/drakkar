@@ -456,21 +456,6 @@ struct CodexPendingAskTests {
         #expect(steps(of: tab).count == 4)
     }
 
-    @Test func theModelOfAChatIsOneCodexOffersWithAnEffortItKnows() async throws {
-        let tab = try CodexAskingTab()
-        let chat = try #require(tab.asks.modelOfChat(at: AgentSeat(pane: tab.pane, session: session)))
-        await #expect(throws: HostError.refused(.modelNotOffered)) { try await chat.set("gone") }
-        try await chat.set("gpt-6-sol")
-        try await chat.set("gpt-5.5")
-        #expect(
-            tab.server.calls(of: "thread/settings/update") == [
-                ["threadId": .string(session), "model": "gpt-6-sol"],
-                ["threadId": .string(session), "model": "gpt-5.5", "effort": "medium"],
-            ]
-        )
-        #expect(await eventually { tab.server.openConnections == 0 })
-    }
-
     @Test(arguments: [session, subagent])
     func aDenialClosesWhatItsThreadAskedBesides(_ thread: String) async throws {
         let tab = try CodexAskingTab()

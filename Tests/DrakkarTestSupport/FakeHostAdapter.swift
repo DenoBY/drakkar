@@ -55,11 +55,6 @@
             return { inbox.take($0, for: recipient.seat) }
         }
 
-        package func modelSetter(for seat: AgentSeat) -> AgentModelSetter? {
-            guard let inbox else { return nil }
-            return { model async throws(HostError) in _ = inbox.take("model \(model)", for: seat) }
-        }
-
         package func queueSender(for seat: AgentSeat) -> AgentQueueSender? {
             guard let inbox else { return nil }
             return { () async throws(HostError) in inbox.take("now", for: seat) }

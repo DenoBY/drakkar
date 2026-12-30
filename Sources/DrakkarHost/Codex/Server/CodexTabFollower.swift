@@ -294,8 +294,6 @@ struct CodexTabFollower {
         return tellUsage()
     }
 
-    func readSessionAgain() -> [Step] { session.map { [.ask(.thread($0.id))] } ?? [] }
-
     mutating func takeToldContext() -> [Step] {
         guard let session, let tokens = told.contextTokens(ofSession: session.id) else { return [] }
         noteContext(taking: tokens)

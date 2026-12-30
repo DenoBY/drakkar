@@ -178,14 +178,6 @@ package struct CodexHostAdapter: HostAgentAdapter {
         }
     }
 
-    package func modelSetter(for seat: AgentSeat) -> AgentModelSetter? {
-        guard let chat = asks.modelOfChat(at: seat) else { return nil }
-        return { [told] model async throws(HostError) in
-            try await chat.set(model)
-            told.tell(.settings, ofPane: seat.pane)
-        }
-    }
-
     package func queueSender(for seat: AgentSeat) -> AgentQueueSender? {
         guard let queue = asks.queue(at: seat) else { return nil }
         return { () async throws(HostError) in try await queue.sendNow() }

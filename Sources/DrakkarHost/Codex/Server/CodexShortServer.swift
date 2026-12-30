@@ -96,12 +96,6 @@ struct CodexQuestion: Sendable {
         CodexQuestion(method: "model/list", parameters: ["cursor": cursor.map(JSONValue.string) ?? .null])
     }
 
-    static func setModel(_ model: String, effort: String?, ofThread thread: String) -> CodexQuestion {
-        var settings: [String: JSONValue] = ["threadId": .string(thread), "model": .string(model)]
-        settings["effort"] = effort.map(JSONValue.string)
-        return CodexQuestion(method: "thread/settings/update", parameters: .object(settings))
-    }
-
     static func rename(_ id: String, to name: String) -> CodexQuestion {
         CodexQuestion(method: "thread/name/set", parameters: ["threadId": .string(id), "name": .string(name)])
     }

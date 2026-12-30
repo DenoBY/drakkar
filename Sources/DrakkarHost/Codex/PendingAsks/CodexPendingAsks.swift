@@ -76,10 +76,6 @@ final class CodexPendingAsks: PendingAskSource {
         return reach.courier(toPane: seat.pane, session: session) { tab?.isTurnBeingInterrupted ?? false }
     }
 
-    func modelOfChat(at seat: AgentSeat) -> CodexModelOfChat? {
-        seat.session.map { CodexModelOfChat(reach: reach, pane: seat.pane, session: $0) }
-    }
-
     func queue(at seat: AgentSeat) -> CodexHeldMessages? {
         seat.session.map { CodexHeldMessages(reach: reach, pane: seat.pane, session: $0) }
     }

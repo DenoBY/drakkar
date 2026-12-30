@@ -15,7 +15,7 @@ struct DeviceProtocolTests {
     private static let answers: [String: any (Codable & Sendable).Type] = [
         "agent.answerAsk": PendingAskOutcome.self, "agent.begin": AgentBeginAnswer.self, "agent.close": Empty.self,
         "agent.file.upload": AgentFileAnswer.self,
-        "agent.interrupt": AgentInterruptAnswer.self, "agent.model.set": Empty.self,
+        "agent.interrupt": AgentInterruptAnswer.self,
         "agent.models": AgentModelsAnswer.self,
         "agent.pendingAsk": PendingAsk.self, "agent.queue.send": AgentQueueSendAnswer.self,
         "agent.returnAsk": Empty.self, "agent.say": AgentHandAnswer.self,

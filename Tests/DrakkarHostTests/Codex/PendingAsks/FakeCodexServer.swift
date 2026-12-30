@@ -95,18 +95,6 @@ final class FakeCodexServer: CodexServerDialing {
 
     // MARK: - The server
 
-    private static let models: JSONValue = [
-        "data": [
-            [
-                "model": "gpt-6-sol", "defaultReasoningEffort": "medium",
-                "supportedReasoningEfforts": [["reasoningEffort": "medium"], ["reasoningEffort": "ultra"]],
-            ],
-            [
-                "model": "gpt-5.5", "defaultReasoningEffort": "medium",
-                "supportedReasoningEfforts": [["reasoningEffort": "medium"]],
-            ],
-        ]
-    ]
     static let idle: JSONValue = ["type": "idle"]
     private static let waiting: JSONValue = ["type": "active", "activeFlags": ["waitingOnApproval"]]
     static let active: JSONValue = ["type": "active", "activeFlags": []]
@@ -178,7 +166,7 @@ final class FakeCodexServer: CodexServerDialing {
     private func result(of method: String, _ thread: String, _ state: State) -> JSONValue {
         let told: JSONValue = [
             "id": .string(thread), "status": state.statuses[thread] ?? ["type": "idle"], "model": "gpt-6-luna",
-            "reasoningEffort": "ultra", "cwd": "/p",
+            "cwd": "/p",
         ]
         return switch method {
         case "thread/resume":
@@ -186,7 +174,6 @@ final class FakeCodexServer: CodexServerDialing {
                 "thread": told, "cwd": "/p",
                 "initialTurnsPage": ["data": [["id": "t1", "items": .array(state.unfinished)]]],
             ]
-        case "model/list": Self.models
         case "thread/read": ["thread": told]
         case "thread/loaded/list": ["data": .array(state.statuses.keys.map(JSONValue.string))]
         case "thread/turns/list": ["data": state.turn == .null ? [] : [state.turn]]
