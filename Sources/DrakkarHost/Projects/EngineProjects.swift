@@ -54,6 +54,12 @@ final class EngineProjects: Sendable {
         await project(at: URL(filePath: path, directoryHint: .isDirectory))?.name
     }
 
+    func shownName(ofProjectAt path: String) -> String {
+        let folder = PathKey.plain(path)
+        let told = told.withLock { $0?.projects.first { PathKey.plain($0.path) == folder }?.name }
+        return told ?? URL(filePath: folder).lastPathComponent
+    }
+
     static func obstacle(of project: WindowProjects.Entry) -> HostProject.Obstacle? {
         guard DiskFiles.kind(of: project.path) == .folder else { return .folderMissing }
         return project.isOpen ? nil : .closedOnMac

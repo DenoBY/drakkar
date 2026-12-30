@@ -25,10 +25,10 @@ extension CodexHookEvent {
     /// What the tool runs, on one line; `nil` for an event without a tool.
     var activity: String? {
         guard let toolName, !toolName.isEmpty else { return nil }
-        if let shownCommand { return AgentAsk.cut(shownCommand) }
+        if let told = shownCommand.flatMap({ ToolActivity.command($0, in: cwd) }) { return told }
         if let file = patchedFiles.first {
             let count = patchedFiles.count
-            return "Edit \(count == 1 ? URL(filePath: file).lastPathComponent : plural(count, "file"))"
+            return count == 1 ? ToolActivity.file("Edit", file) : "Edit \(plural(count, "file"))"
         }
         return CodexTools.shownTitle(toolName)
     }

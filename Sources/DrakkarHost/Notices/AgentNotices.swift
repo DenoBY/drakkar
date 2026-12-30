@@ -128,12 +128,14 @@ enum AgentNotices {
 
     /// What the agent said, or the detail of its failure.
     private static func words(of event: AgentEvent) -> String? {
-        switch event.kind {
-        case .turnEnded(let message, _): message
-        case .turnFailed(let error, let details, let message, _, _): details ?? error ?? message
-        case .limitReached(let message, _): message
-        default: nil
-        }
+        let told: String? =
+            switch event.kind {
+            case .turnEnded(let message, _): message
+            case .turnFailed(let error, let details, let message, _, _): details ?? error ?? message
+            case .limitReached(let message, _): message
+            default: nil
+            }
+        return told.map(PlainMarkdown.text)
     }
 
     private static func startAsk(of turn: AgentTurn) -> AgentAsk.Draft? {

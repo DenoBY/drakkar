@@ -17,6 +17,7 @@ struct PushLine: Sendable {
 final class EnginePushes {
     private let role: HostEngine.Role
     private let files: StateFiles
+    private let projects: EngineProjects
     private let seams: DeviceLinkSeams
     private let cryptography = SwiftCryptography()
     private(set) var desk: PushDesk
@@ -25,8 +26,9 @@ final class EnginePushes {
     private var timer: (moment: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var hasForgottenRemoved = false
 
-    init(_ given: HostEngine.Given, standing: [HostNotice]) {
+    init(_ given: HostEngine.Given, projects: EngineProjects, standing: [HostNotice]) {
         role = given.role
+        self.projects = projects
         seams = given.seams.devices
         var files = StateFiles(folder: given.storage.folder, log: given.platform.log)
         let file = files.read(PushesFile.self, from: PushesFile.name) ?? PushesFile()
@@ -163,7 +165,7 @@ final class EnginePushes {
             content = .news(
                 PushNews(
                     item,
-                    placeName: placeName(of: item, on: engine),
+                    named: names(of: item, on: engine),
                     limitReset: reset.map { UsageText.resetPhrase($0, now: date.date) }
                 )
             )
@@ -178,9 +180,20 @@ final class EnginePushes {
         engine.background.run { await line.push(act, text, push.number) }
     }
 
-    private func placeName(of item: PushDesk.Item, on engine: isolated some PushesEngine) -> String? {
-        if case .setup(let setup) = item.source { return engine.placeName(of: setup) }
-        return item.agentID.flatMap { engine.placeName(ofAgent: $0) }
+    private func names(of item: PushDesk.Item, on engine: isolated some PushesEngine) -> PushNews.Names {
+        if case .setup(let setup) = item.source {
+            return PushNews.Names(
+                place: engine.placeName(of: setup),
+                project: engine.setups.projectNames[setup.project]
+            )
+        }
+        if let id = item.agentID {
+            return PushNews.Names(
+                place: engine.placeName(ofAgent: id),
+                project: engine.projectName(ofAgent: id, in: projects)
+            )
+        }
+        return PushNews.Names(project: item.notice?.folder.map(projects.shownName))
     }
 
     private func save() {

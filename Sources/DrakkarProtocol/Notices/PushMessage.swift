@@ -38,7 +38,7 @@ package struct PushMessage: Hashable, Sendable {
         guard case .news(var news) = content else { return nil }
         news.isWhole = false
         var message = self
-        for text in [\PushNews.detail, \.purpose, \.headline, \.place] {
+        for text in [\PushNews.detail, \.purpose, \.headline, \.place, \.project] {
             guard let whole = news[keyPath: text] else { continue }
             func cut(to bytes: Int) -> [UInt8]? {
                 news[keyPath: text] = bytes > 0 ? whole.prefix(utf8: bytes) : nil
@@ -164,6 +164,7 @@ package struct PushNews: Hashable, Sendable {
     package var kind: Kind
     /// The name of the workspace, `Scratch` or the automation's name.
     package var place: String?
+    package var project: String?
     package var agent: AgentKind?
     package var headline: String?
     package var purpose: String?
@@ -172,6 +173,8 @@ package struct PushNews: Hashable, Sendable {
     package var lines: Int
     /// Whether nothing is left out of it: nobody may approve an ask by a part of it.
     package var isWhole: Bool
+    /// Taken out twice, Markdown loses what the agent meant to be read, as in `__init__`; an earlier host does not say.
+    package var isPlain: Bool?
     package var ask: Ask?
     package var target: Target?
 
@@ -179,24 +182,28 @@ package struct PushNews: Hashable, Sendable {
         key: String,
         kind: Kind,
         place: String? = nil,
+        project: String? = nil,
         agent: AgentKind? = nil,
         headline: String? = nil,
         purpose: String? = nil,
         detail: String? = nil,
         lines: Int = 0,
         isWhole: Bool = true,
+        isPlain: Bool? = nil,
         ask: Ask? = nil,
         target: Target? = nil
     ) {
         self.key = key
         self.kind = kind
         self.place = place
+        self.project = project
         self.agent = agent
         self.headline = headline
         self.purpose = purpose
         self.detail = detail
         self.lines = lines
         self.isWhole = isWhole
+        self.isPlain = isPlain
         self.ask = ask
         self.target = target
     }
@@ -206,9 +213,28 @@ package struct PushNews: Hashable, Sendable {
     package static func key(ofSetup workspace: UUID) -> String { "setup:\(workspace.uuidString.lowercased())" }
 }
 
+extension PushNews {
+    /// What the user may allow stays as it is, to the character.
+    package var inPlainText: PushNews {
+        guard isPlain != true, isProse, let detail else { return self }
+        let text = PlainMarkdown.text(detail)
+        let taken = PendingAsk.Text(detail).lineCount - PendingAsk.Text(text).lineCount
+        var news = self
+        news.detail = text
+        news.lines = max(lines - taken, 0)
+        news.isPlain = true
+        return news
+    }
+
+    private var isProse: Bool {
+        guard let ask else { return [.done, .failed, .limit, .automation].contains(kind) }
+        return [.questions, .plan].contains(ask.subject) && !ask.offers.contains(.allow)
+    }
+}
+
 extension PushNews: Codable {
     private enum CodingKeys: String, CodingKey {
-        case key, kind, place, agent, headline, purpose, detail, lines, isWhole, ask
+        case key, kind, place, project, agent, headline, purpose, detail, lines, isWhole, isPlain, ask
         case target = "to"
     }
 
@@ -217,12 +243,14 @@ extension PushNews: Codable {
         key = try container.decode(String.self, forKey: .key)
         kind = try container.decode(Kind.self, forKey: .kind)
         place = try container.decodeIfPresent(String.self, forKey: .place)
+        project = try container.decodeIfPresent(String.self, forKey: .project)
         agent = try? container.decodeIfPresent(AgentKind.self, forKey: .agent)
         headline = try container.decodeIfPresent(String.self, forKey: .headline)
         purpose = try container.decodeIfPresent(String.self, forKey: .purpose)
         detail = try container.decodeIfPresent(String.self, forKey: .detail)
         lines = try container.decodeIfPresent(Int.self, forKey: .lines) ?? 0
         isWhole = try container.decodeIfPresent(Bool.self, forKey: .isWhole) ?? false
+        isPlain = try container.decodeIfPresent(Bool.self, forKey: .isPlain)
         ask = try container.decodeIfPresent(Ask.self, forKey: .ask)
         target = try? container.decodeIfPresent(Target.self, forKey: .target)
     }

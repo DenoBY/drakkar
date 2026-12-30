@@ -53,7 +53,7 @@ struct HookServerTests {
         #expect(event.agent == .claude)
         #expect(event.sessionID == testSession)
         #expect(event.paneID == "pane-1")
-        #expect(event.kind == .needsUser(activity: "Bash", ask: AgentAsk.Draft(verb: .run, subject: .command("ls"))))
+        #expect(event.kind == .needsUser(activity: "ls", ask: AgentAsk.Draft(verb: .run, subject: .command("ls"))))
         #expect(event.status == .needsYou)
         #expect(event.receivedAt != nil)
         await server.stop()
@@ -469,7 +469,7 @@ struct HookServerTests {
         let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
         let output = try #require(json["hookSpecificOutput"] as? [String: String])
         #expect(output["permissionDecision"] == "deny")
-        #expect(await nextEvent(of: receiver)?.kind == .working(activity: "Edit"))
+        #expect(await nextEvent(of: receiver)?.kind == .working(activity: "Edit Package.swift"))
 
         #expect(try await post(outside, to: endpoint, token: "t0k", agent: "main-agent").1.isEmpty)
         let bash = edit("/projects/drakkar/Package.swift", tool: "Bash")

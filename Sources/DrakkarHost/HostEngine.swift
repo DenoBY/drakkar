@@ -191,7 +191,7 @@ package actor HostEngine {
         awayFromTabs = AwayFromTabs(
             pendingAsks: EnginePendingAsks(askSources),
             setups: EngineSetups(projects: serving.projects),
-            pushes: EnginePushes(given, standing: notices.standing)
+            pushes: EnginePushes(given, projects: serving.projects, standing: notices.standing)
         )
         pairedDevices = Self.pairedDevices(given, machine)
         runLog = machine.runLog

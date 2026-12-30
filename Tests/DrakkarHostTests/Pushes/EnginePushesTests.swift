@@ -80,14 +80,16 @@
                 )
             }
 
-            func ask(_ content: PendingAsk.Content, subagent: String? = nil) async -> PendingAsk {
+            func ask(
+                _ content: PendingAsk.Content,
+                offers: [PendingAskAnswer.Kind] = [.allow, .deny]
+            ) async -> PendingAsk {
                 let ask = PendingAsk(
                     agent: .fake,
                     seat: AgentSeat(pane: pane, session: session),
-                    subagentID: subagent,
                     receivedAt: Date(timeIntervalSince1970: 1_700_000_000),
                     content: content,
-                    offers: [.allow, .deny]
+                    offers: offers
                 )
                 source.tell(ask, to: FakeAskDelivery())
                 #expect(
@@ -147,7 +149,8 @@
             let news = try await stand.news()
             #expect(news.key == "ask:\(ask.id.uuidString.lowercased())")
             #expect(news.kind == .ask && news.place == "checkout-totals" && news.agent == .fake)
-            #expect(news.headline == ask.title && news.purpose == "Check the cart")
+            #expect(news.project == "shop")
+            #expect(news.headline == "Run a command?" && news.purpose == "Check the cart")
             #expect(news.detail == "npm test\nnpm run lint" && news.lines == 2 && news.isWhole)
             #expect(news.ask == PushNews.Ask(id: ask.id, offers: [.allow, .deny], subject: .command))
             #expect(news.target == .agent(stand.pane))
@@ -156,6 +159,69 @@
             let collapse = CollapseID(of: news.key, host: host, cryptography: SwiftCryptography())
             #expect(push.body.act == .show(lifetime: .seconds(43200), collapse: collapse))
             #expect(try stand.opened(push).host == host)
+        }
+
+        @Test func aCommandGoesToTheCharacterWhateverTheNames() async throws {
+            let stand = try await Stand()
+            let long = String(repeating: "очень-длинное-имя-", count: 100)
+            stand.host.engine.places.place(
+                AgentPlacement(
+                    agentID: stand.pane,
+                    workspace: AgentWorkspace(project: "/shop", folder: "/trees/\(long)", id: "w", projectName: long)
+                )
+            )
+            let command = "git commit -m '**Fix** _it_ [cart](https://a.b/c)' && echo `date`\n\n\n# end"
+            let purpose = "Commit the **fix**"
+            _ = await stand.command(command, purpose: purpose)
+            await stand.passSettling()
+            let news = try await stand.news()
+            #expect(news.detail == command && news.purpose == purpose && news.isWhole && news.isPlain == nil)
+            #expect(news.place?.count == 64 && news.project?.count == 64)
+        }
+
+        @Test func aPlanAndQuestionsGoWithoutMarkdown() async throws {
+            let stand = try await Stand()
+            let text = PendingAsk.Text("# Plan\n\n- **Look** at `Cart.swift`")
+            _ = await stand.ask(.plan(text), offers: [.startPlan, .changePlan])
+            await stand.passSettling()
+            let plan = try await stand.news()
+            #expect(
+                plan.detail == "Plan\n\nLook at Cart.swift"
+                    && plan.headline == "\(AgentKind.fake.displayName) has a plan"
+            )
+            let question = PendingAsk.Question(text: "Use **vat** per `line`?", options: [])
+            _ = await stand.ask(.questions([question]), offers: [.replies])
+            await stand.passSettling()
+            #expect(try await stand.news(1).detail == "Use vat per line?")
+        }
+
+        @Test func theAnswerGoesWithoutMarkdownAndNamesItsProject() async throws {
+            let stand = try await Stand()
+            stand.host.engine.places.place(
+                AgentPlacement(agentID: stand.pane, workspace: AgentWorkspace(project: "/shop", folder: "/shop"))
+            )
+            let address = "https://claude.ai/artifact/" + String(repeating: "u", count: 1200)
+            let answer = AgentEvent(
+                agent: .fake,
+                paneID: stand.pane,
+                sessionID: stand.session,
+                kind: .turnEnded(lastMessage: "**Done**, see [draft](\(address)). `__init__` stays.", work: nil)
+            )
+            var turn = AgentTurn()
+            turn.status = .done
+            let outcome = AgentNotices.outcome(
+                of: .notice(.done),
+                agent: (stand.pane, .fake),
+                turn: turn,
+                event: answer,
+                at: Date()
+            )
+            await stand.host.engine.post(try #require(outcome.posted.first))
+            await stand.passSettling()
+            let news = try await stand.news()
+            #expect(news.detail == "Done, see draft. __init__ stays." && news.isWhole && news.isPlain == true)
+            #expect(news.inPlainText == news)
+            #expect(news.place == "shop" && news.project == "shop")
         }
 
         @Test func theQuestionAndItsNoticeGoAsOne() async throws {
@@ -270,7 +336,7 @@
             func news(_ kind: HostNotice.Kind, _ body: String?) -> PushNews? {
                 let notice = HostNotice(at: Timestamp(rawValue: 1), kind: kind, subject: "agent:p", body: body)
                 return PushDesk.Item(notice, of: .server, date: notice.at, at: nil).map {
-                    PushNews($0, placeName: nil, limitReset: nil)
+                    PushNews($0, named: PushNews.Names(), limitReset: nil)
                 }
             }
             #expect(news(.limit, nil)?.headline == "Usage limit")
@@ -319,6 +385,7 @@
                     at: Timestamp(Date()),
                     kind: .automation,
                     subject: HostNotice.subject(ofInboxItem: item),
+                    folder: "/work/shop",
                     title: "Morning report",
                     body: "3 pull requests",
                     inboxItem: item
@@ -327,6 +394,7 @@
             await stand.passSettling()
             let news = try await stand.news()
             #expect(news.kind == .automation && news.place == "Morning report" && news.detail == "3 pull requests")
+            #expect(news.project == "shop")
             #expect(news.target == .inbox(item) && news.isWhole)
         }
 
