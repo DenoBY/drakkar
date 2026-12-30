@@ -310,6 +310,38 @@
             #expect(await eventually { relay.pushes.count == 2 })
         }
 
+        @Test func whatTheDeviceShowedIsToldToTheWindowsAlone() async throws {
+            let stand = try await Stand()
+            let window = try await stand.host.client(as: .socket)
+            let phone = try await stand.host.client(as: stand.peer)
+            var told = await window.events([.notices]).makeAsyncIterator()
+            var heard = await phone.events([.notices]).makeAsyncIterator()
+            _ = (try await told.next(), try await heard.next())
+            await stand.hook(.asksUser)
+            _ = await stand.command("ls")
+            await stand.passSettling()
+            _ = try await stand.news()
+            let relay = try stand.relay
+            relay.answer(try #require(relay.pushes.first), .shown)
+
+            guard case .event(let posted) = try await told.next(), case .notice(.posted(let notice)) = posted.body,
+                case .event(let shown) = try await told.next()
+            else {
+                Issue.record("not told")
+                return
+            }
+            #expect(shown.body == .noticeShown(NoticeShown(id: notice.id)))
+            await stand.host.engine.post(HostNotice(at: Timestamp(Date()), kind: .automation, subject: "inbox:1"))
+            for kind in [HostNotice.Kind.needsYou, .automation] {
+                guard case .event(let event) = try await heard.next(), case .notice(.posted(let notice)) = event.body
+                else {
+                    Issue.record("not told")
+                    return
+                }
+                #expect(notice.kind == kind)
+            }
+        }
+
         // MARK: - Rights
 
         @Test func onlyADeviceSaysWhatItWantsToHear() async throws {

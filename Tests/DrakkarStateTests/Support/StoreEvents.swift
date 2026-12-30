@@ -68,6 +68,7 @@ final class NoticeEffects: NoticeDomain {
         app.noticeCenter.domain = self
     }
 
+    var hasDevices = false
     var noticeProblems: [NoticeProblem] { app?.noticeProblems ?? [] }
     func canAct(on content: NoticeContent) -> Bool { app?.canAct(on: content) ?? true }
 

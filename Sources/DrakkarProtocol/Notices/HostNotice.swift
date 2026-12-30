@@ -171,6 +171,17 @@ package enum NoticeChange: Codable, Hashable, Sendable {
     }
 }
 
+/// A device put a notice before the user: a Mac they are away from need not ring for it.
+package struct NoticeShown: Codable, Hashable, Sendable {
+    package var id: UUID
+    package var inboxItem: UUID?
+
+    package init(id: UUID, inboxItem: UUID? = nil) {
+        self.id = id
+        self.inboxItem = inboxItem
+    }
+}
+
 /// What a client tells the user of the notices it was away for: one summary, not a banner each.
 package struct NoticeSummary: Codable, Hashable, Sendable {
     /// How many notices.

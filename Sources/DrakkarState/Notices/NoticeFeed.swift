@@ -32,6 +32,7 @@ final class NoticeFeed {
     let client: HostClient
     /// Gets each listing's change.
     private let onDelivery: (Delivery) -> Void
+    private let onShown: (NoticeShown) -> Void
     /// Gets the place listed up to after each listing that moved it.
     private let onPosition: (NoticePosition) -> Void
     private var ledger: NoticeLedger
@@ -49,6 +50,7 @@ final class NoticeFeed {
     ///   - position: The place listed up to in an earlier run; `nil` takes what stands as known.
     ///   - now: The current moment.
     ///   - onDelivery: Gets each listing's change.
+    ///   - onShown: Gets what a device put before the user, maybe before the listing with its notice.
     ///   - onPosition: Gets the place listed up to after each listing that moved it.
     init(
         host: HostID,
@@ -56,6 +58,7 @@ final class NoticeFeed {
         position: NoticePosition?,
         now: @escaping () -> Date = Date.init,
         onDelivery: @escaping (Delivery) -> Void,
+        onShown: @escaping (NoticeShown) -> Void,
         onPosition: @escaping (NoticePosition) -> Void
     ) {
         self.host = host
@@ -63,6 +66,7 @@ final class NoticeFeed {
         ledger = NoticeLedger(position: position)
         self.now = now
         self.onDelivery = onDelivery
+        self.onShown = onShown
         self.onPosition = onPosition
     }
 
@@ -84,7 +88,17 @@ final class NoticeFeed {
                 }
             }
         )
-        tasks.append(Task { [weak self] in for await _ in deliveries { self?.list() } })
+        tasks.append(
+            Task { [weak self] in
+                for await delivery in deliveries {
+                    if case .event(let event) = delivery, case .noticeShown(let shown) = event.body {
+                        self?.onShown(shown)
+                    } else {
+                        self?.list()
+                    }
+                }
+            }
+        )
         tasks.append(
             Task { [weak self] in
                 while !Task.isCancelled {

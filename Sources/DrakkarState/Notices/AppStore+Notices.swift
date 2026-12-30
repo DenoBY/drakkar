@@ -4,6 +4,8 @@ import DrakkarServices
 import Foundation
 
 extension AppStore: NoticeDomain {
+    package var hasDevices: Bool { devices.hasDevices }
+
     package var noticeProblems: [NoticeProblem] {
         var problems: [NoticeProblem] = []
         if hookListening.isHookServerDown {

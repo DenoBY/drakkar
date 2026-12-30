@@ -11,6 +11,7 @@ import Testing
 /// The app state a center reads, set by the test.
 private final class FakeDomain: NoticeDomain {
     var noticeProblems: [NoticeProblem] = []
+    var hasDevices = false
     var gone: Set<String> = []
     private(set) var effects: [NoticeEffect] = []
 

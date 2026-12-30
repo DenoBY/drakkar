@@ -11,6 +11,8 @@ package enum HostEventBody: Hashable, Sendable {
     case agentNotice(AgentNotice, source: String)
     /// `notices`: the host's journal of notices changed.
     case notice(NoticeChange)
+    /// `notices`, key the notice's id, not in the journal of notices.
+    case noticeShown(NoticeShown)
     /// `machine`, key ``AwakeStatus/eventKey``: what keeps the machine awake changed.
     case awake(AwakeStatus)
     /// `flows`: a client sent a copy of the flows of this version.
@@ -98,7 +100,7 @@ package enum HostEventBody: Hashable, Sendable {
     package var topic: EventTopic {
         switch self {
         case .agentNotice: .agents
-        case .notice: .notices
+        case .notice, .noticeShown: .notices
         case .awake: .machine
         case .flowsSynced, .flowProposed, .flowProposalsTaken: .flows
         case .agentStarted, .agentForgotten, .setupWaiting, .setupSettled, .setupRunning, .setupEnded, .settingsSave,
@@ -125,6 +127,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .agentNotice(_, let source): source
         case .notice(.posted): Kinds.posted
         case .notice(.dismissed): Kinds.dismissed
+        case .noticeShown: Kinds.noticeShown
         case .awake: PowerCall.status.method
         case .flowsSynced: Kinds.synced
         case .flowProposed: Kinds.proposed
@@ -177,6 +180,7 @@ package enum HostEventBody: Hashable, Sendable {
         switch self {
         case .agentNotice(let notice, _): notice
         case .notice(let change): change
+        case .noticeShown(let shown): shown
         case .awake(let status): status
         case .flowProposed(let proposal): proposal
         case .flowProposalsTaken(let taken): taken
@@ -219,7 +223,7 @@ package enum HostEventBody: Hashable, Sendable {
         case (.agents, _):
             return (try? payload.decode(AgentNotice.self)).map { .agentNotice($0, source: kind) }
         case (.notices, _):
-            return (try? payload.decode(NoticeChange.self)).map(Self.notice).flatMap { $0.kind == kind ? $0 : nil }
+            return notice(kind: kind, payload: payload)
         case (.machine, PowerCall.status.method):
             return (try? payload.decode(AwakeStatus.self)).map(Self.awake)
         case (.flows, _):
@@ -252,6 +256,11 @@ package enum HostEventBody: Hashable, Sendable {
         case (.setups, Kinds.gone): .setupGone
         default: nil
         }
+    }
+
+    private static func notice(kind: String, payload: JSONValue) -> Self? {
+        if kind == Kinds.noticeShown { return (try? payload.decode(NoticeShown.self)).map(Self.noticeShown) }
+        return (try? payload.decode(NoticeChange.self)).map(Self.notice).flatMap { $0.kind == kind ? $0 : nil }
     }
 
     private static func openTabs(kind: String, payload: JSONValue) -> Self? {
@@ -337,6 +346,7 @@ package enum HostEventBody: Hashable, Sendable {
     private enum Kinds {
         static let posted = "posted"
         static let dismissed = "dismissed"
+        static let noticeShown = "shown"
         static let synced = "synced"
         static let proposed = "proposed"
         static let taken = "taken"

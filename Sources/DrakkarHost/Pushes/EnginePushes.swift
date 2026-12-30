@@ -108,10 +108,20 @@ final class EnginePushes {
     func replied(_ reply: PushReply, from device: HostEngine.DeviceID, on engine: isolated some PushesEngine) {
         switch desk.replied(reply, to: device, at: seams.now()) {
         case .nothing: return
-        case .sent, .shown: break
+        case .sent: break
+        case .shown(let item): tellShown(item, on: engine)
         case .failed: engine.log.notice("A push did not go", detail: reply.result.rawValue)
         }
         look(on: engine)
+    }
+
+    private func tellShown(_ item: PushDesk.Item, on engine: isolated some PushesEngine) {
+        // One that came since under the same key is news the device has not shown yet.
+        guard desk.items[item.key]?.at == item.at else { return }
+        let agentsNotice = item.agentID.flatMap { desk.items[HostNotice.subject(ofAgent: $0)]?.notice }
+        guard let notice = item.notice ?? agentsNotice.flatMap({ $0.kind == .needsYou ? $0 : nil }) else { return }
+        let shown = NoticeShown(id: notice.id, inboxItem: notice.inboxItem)
+        engine.publish(.noticeShown(shown), key: notice.id.uuidString.lowercased())
     }
 
     // MARK: - What goes now
