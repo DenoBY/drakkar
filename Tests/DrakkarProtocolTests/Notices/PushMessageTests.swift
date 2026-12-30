@@ -54,6 +54,50 @@ struct PushMessageTests {
         #expect(news.purpose.map { !$0.isEmpty && long.hasPrefix($0) } == true)
     }
 
+    @Test func theLongestNamesLeaveTheWholeOfACommandThatMayBeAllowed() throws {
+        let name = PlainLine(String(repeating: "語", count: 300)).text
+        let command = String(repeating: "\"", count: 480)
+        let json = try #require(
+            message {
+                ($0.place, $0.project, $0.detail) = (name, name, command)
+                $0.purpose = String(repeating: "ю", count: 200)
+            }
+            .json(within: Self.limit)
+        )
+        let news = try read(json)
+        #expect(news.isWhole && news.detail == command && news.place == name && news.project == name)
+    }
+
+    private static let marked = "**bold** _it_ `rm` [x](https://a.b/c)\n\n\n# head"
+
+    @Test func whatMayBeAllowedIsNeverRewritten() {
+        for subject in [PushNews.Ask.Subject.command, .text, .edits, .plan, .questions, .init(rawValue: "new")] {
+            var news = PushNews(key: "ask:1", kind: .ask, purpose: Self.marked, detail: Self.marked, lines: 4)
+            news.ask = PushNews.Ask(id: UUID(), offers: [.allow, .deny], subject: subject)
+            #expect(news.inPlainText == news)
+        }
+        for subject in [PushNews.Ask.Subject.command, .text, .edits] {
+            var news = PushNews(key: "ask:1", kind: .ask, detail: Self.marked)
+            news.ask = PushNews.Ask(id: UUID(), offers: [.deny], subject: subject)
+            #expect(news.inPlainText == news)
+        }
+        let needsYou = PushNews(key: "agent:1", kind: .needsYou, detail: Self.marked)
+        #expect(needsYou.inPlainText == needsYou)
+    }
+
+    @Test func whatTheAgentSaidIsPlainOnce() {
+        for kind in [PushNews.Kind.done, .failed, .limit, .automation] {
+            let news = PushNews(key: "agent:1", kind: kind, detail: "Ran `__init__`\n\n\n**now**", lines: 4).inPlainText
+            #expect(news.detail == "Ran __init__\n\nnow" && news.lines == 3 && news.isPlain == true)
+            #expect(news.inPlainText == news)
+        }
+        for subject in [PushNews.Ask.Subject.plan, .questions] {
+            var news = PushNews(key: "ask:1", kind: .ask, detail: "## Plan\n1. **Look**", lines: 40)
+            news.ask = PushNews.Ask(id: UUID(), offers: [.startPlan, .replies], subject: subject)
+            #expect(news.inPlainText.detail == "Plan\n1. Look" && news.inPlainText.lines == 40)
+        }
+    }
+
     @Test func whatFitsStaysWhole() throws {
         let json = try #require(message { $0.detail = "npm test" }.json(within: Self.limit))
         let news = try read(json)

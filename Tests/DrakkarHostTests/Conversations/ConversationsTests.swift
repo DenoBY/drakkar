@@ -371,7 +371,7 @@ struct ConversationsTests {
         let running = try #require(try await Self.records(from: stand.device).first)
         #expect(running.statusSince == since)
         #expect(running.lastLine != nil && running.lastLine != working.lastLine)
-        await stand.hook("Stop", session: Self.first, more: #","last_assistant_message":"\n Totals add up.\nMore""#)
+        await stand.hook("Stop", session: Self.first, more: #","last_assistant_message":"\n **Totals** add up.\nMore""#)
         let done = try #require(try await Self.records(from: stand.device).first)
         #expect(done.lastLine == "Totals add up.")
         await stand.hook("UserPromptSubmit", session: Self.first, more: #","prompt":"Yes, go on""#)

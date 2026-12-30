@@ -468,19 +468,22 @@ extension ClaudeHookEvent {
         package var url: String?
         /// The query of `WebSearch`.
         package var query: String?
+        package var pattern: String?
 
         package init(
             questions: [String] = [],
             command: String? = nil,
             filePath: String? = nil,
             url: String? = nil,
-            query: String? = nil
+            query: String? = nil,
+            pattern: String? = nil
         ) {
             self.questions = questions
             self.command = command
             self.filePath = filePath
             self.url = url
             self.query = query
+            self.pattern = pattern
         }
 
         fileprivate init(_ input: KeyedDecodingContainer<AnyKey>) {
@@ -488,6 +491,7 @@ extension ClaudeHookEvent {
             filePath = input.lenient(String.self, "file_path") ?? input.lenient(String.self, "notebook_path")
             url = input.lenient(String.self, "url")
             query = input.lenient(String.self, "query")
+            pattern = input.lenient(String.self, "pattern")
             guard var list = try? input.nestedUnkeyedContainer(forKey: AnyKey("questions")) else { return }
             while !list.isAtEnd {
                 guard let entry = try? list.nestedContainer(keyedBy: AnyKey.self) else {

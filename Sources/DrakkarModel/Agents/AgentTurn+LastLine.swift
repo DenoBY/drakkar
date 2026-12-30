@@ -4,8 +4,8 @@ extension AgentTurn {
             switch displayStatus.category {
             case .needsYou: ask?.summary ?? statusDetail
             case .working, .waiting: statusDetail
-            case .done: lastTurnEnd?.message
-            case .failure: lastTurnEnd?.failure ?? lastTurnEnd?.message
+            case .done: lastTurnEnd?.message.map(PlainMarkdown.text)
+            case .failure: (lastTurnEnd?.failure ?? lastTurnEnd?.message).map(PlainMarkdown.text)
             case .limit, .idle: nil
             }
         return told.flatMap(Self.listedLine)

@@ -53,6 +53,7 @@ final class EngineSetups {
     private let projects: EngineProjects
     private var told: [(connection: ObjectIdentifier, setups: [SetupOfWorkspace])] = []
     private(set) var folderNames: [UUID: String] = [:]
+    private(set) var projectNames: [ProjectID: String] = [:]
     private(set) var shown: [UUID: SetupOfWorkspace] = [:]
     private var isLookQueued = false
 
@@ -73,6 +74,7 @@ final class EngineSetups {
             guard let id else { continue }
             known.append(SetupOfWorkspace(project: setup.project, id: id, setup: setup.setup))
             folderNames[id] = setup.folder.lastPathComponent
+            projectNames[setup.project] = (try? await projects.project(setup.project))?.name
         }
         told.removeAll { $0.connection == connection }
         if engine.isOpen(connection) { told.append((connection, known)) }
@@ -117,7 +119,9 @@ final class EngineSetups {
     private func look(on engine: isolated some SetupsEngine) async {
         var ids: [URL: ProjectID?] = [:]
         while let root = engine.childSetups.values.map(\.start.project).first(where: { ids[$0] == nil }) {
-            ids.updateValue(await projects.project(at: root)?.id, forKey: root)
+            let project = await projects.project(at: root)
+            ids.updateValue(project?.id, forKey: root)
+            if let project { projectNames[project.id] = project.name }
         }
         isLookQueued = false
         var now = Dictionary(told.flatMap(\.setups).map { ($0.id, $0) }) { _, last in last }

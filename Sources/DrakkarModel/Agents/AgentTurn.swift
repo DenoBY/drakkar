@@ -112,7 +112,7 @@ package struct AgentTurn: Sendable, Hashable {
     /// Set for a moment after the registry made the agent idle, until its next event: the end of its turn may
     /// come just after.
     package var idleSettle: UUID?
-    /// The tool the agent waits on or runs, such as `Bash`.
+    /// The tool the agent waits on or runs, such as `swift test`.
     package var statusDetail: String?
     /// What the agent asks of the user while it needs them, from the event that asked; `nil` when that event did
     /// not tell.

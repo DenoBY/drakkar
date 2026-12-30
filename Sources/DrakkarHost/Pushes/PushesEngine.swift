@@ -52,4 +52,8 @@ extension PushesEngine {
     func placeName(of setup: SetupOfWorkspace) -> String? {
         openTabs.shown?.places.first { $0.address == setup.address }?.name ?? setups.folderNames[setup.id]
     }
+
+    func projectName(ofAgent agentID: String, in projects: EngineProjects) -> String? {
+        places.workspace(of: agentID).map { $0.projectName ?? projects.shownName(ofProjectAt: $0.project) }
+    }
 }

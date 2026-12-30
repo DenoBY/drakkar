@@ -38,7 +38,7 @@ package enum AutomationNotice: Sendable, Hashable {
     package var words: (title: String, detail: String?) {
         switch self {
         case .changed(_, let name): ("\(name) changed", "It waits for Allow.")
-        case .inboxItem(_, let automation, let title, _): (automation, title)
+        case .inboxItem(_, let automation, let title, _): (automation, PlainMarkdown.text(title))
         case .archived(_, let title, _): ("Archived", title)
         case .inboxDeleted(let deletion): ("Deleted", deletion.title)
         case .archivedItems(let group): group.words("Archived")
