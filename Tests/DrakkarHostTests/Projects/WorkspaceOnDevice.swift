@@ -31,7 +31,7 @@ final class WorkspaceOnDevice: @unchecked Sendable {
             role: role,
             platform: RecordingPlatform(processes: processes, terminals: terminals),
             agent: .fake,
-            agents: AgentDefinitions.known.registry,
+            agents: AgentRegistry(AgentDefinitions.known.registry.all + [FakeAgent().profile]),
             liveSessions: { AsyncStream { _ in } }
         )
         window = try await host.client(as: .window)

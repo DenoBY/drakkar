@@ -140,6 +140,11 @@ actor AgentWorktrees {
                 return Copy(entry: entry, project: project, row: row)
             }
         }
+        let known = Set(copies.map { PathKey.normalized($0.entry.worktree.path) })
+        for entry in Self.copies(under: workspace.key, in: project)
+        where !known.contains(PathKey.normalized(entry.worktree.path)) {
+            copies.append(Copy(entry: entry, project: project, row: entry.worktree.path))
+        }
         return copies
     }
 
@@ -148,7 +153,13 @@ actor AgentWorktrees {
         let workspacesAndTheirProjects = Set(
             listed.entries.filter(\.kind.isWorkspace).map { PathKey.normalized($0.worktree.path) }
         )
+        let groups = Set(project.workspaces.filter { $0.group != nil }.map(\.key))
         return project.agentWorktrees.compactMap(\.entry).filter { entry in
+            if project.shownAsCopies[PathKey.normalized(entry.worktree.path)] != nil,
+                let key = entry.parent.map(PathKey.normalized), groups.contains(key)
+            {
+                return key == parent
+            }
             let made = listed.copyParent(of: entry, root: project.root, workspaces: workspacesAndTheirProjects)
             return made.map(PathKey.normalized) == parent
         }
@@ -306,6 +317,12 @@ extension AgentWorktree.State {
 extension ToolProject {
     /// The worktrees agents made in it.
     var agentWorktrees: [ToolWorkspace] {
-        others.filter { if case .agent = $0.entry?.kind { true } else { false } }
+        others.compactMap { other in
+            if case .agent = other.entry?.kind { return other }
+            guard let entry = shownAsCopies[other.key] else { return nil }
+            var copy = other
+            copy.entry = entry
+            return copy
+        }
     }
 }
