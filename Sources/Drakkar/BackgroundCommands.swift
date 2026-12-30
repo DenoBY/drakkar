@@ -105,7 +105,12 @@ enum BackgroundCommands {
             return 0
         }
         let settings: @Sendable () async -> Settings = { await FileSettingsStore(folder: folder).load() }
-        let platform = DarwinPlatform(processes: processes, sleepHold: PowerAssertionHold())
+        let keepAwake = await settings().keepAwake
+        let platform = DarwinPlatform(
+            processes: processes,
+            sleepHold: PowerAssertionHold(),
+            power: MacPowerSource()
+        )
         let engine = HostEngine.scheduler(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: HostBuildName.app()),
             platform: platform,
@@ -114,8 +119,9 @@ enum BackgroundCommands {
                     parts.hostAdapter(path: { await settings().agentPaths[kind] }, proxy: { nil })
                 }
             ),
-            keepAwake: await settings().keepAwakeWhileWorking
+            keepAwake: keepAwake
         )
+        engine.background.follow { await engine.followPower() }
         let sounds = BannerSounds()
         let parts = MacAutomationParts.make(
             folder: folder,
@@ -129,7 +135,7 @@ enum BackgroundCommands {
             agents: AgentAssembly.background(environment: environment)
         )
         let runner = AutomationRunner(parts: parts, news: engine.automationNews)
-        let following = followKeepAwake(of: engine, in: folder, settings: settings)
+        let following = followKeepAwake(of: engine, from: keepAwake, in: folder, settings: settings)
         let status = await AutomationBackgroundProgram.run(
             folder: folder,
             serve: { await runner.serve() },
@@ -145,6 +151,7 @@ enum BackgroundCommands {
     /// in the data folder changes: a run may last hours, and the app has no way to this copy's engine.
     private static func followKeepAwake(
         of engine: HostEngine,
+        from start: KeepAwake,
         in folder: AppSupportFolder,
         settings: @escaping @Sendable () async -> Settings
     ) -> Task<Void, Never> {
@@ -152,14 +159,14 @@ enum BackgroundCommands {
         let file = "/" + FileSettingsStore.fileName
         let changes = FSEventsWatcher().changes(under: folder.url, latency: .milliseconds(500), depth: .levels(1))
         return Task {
-            var told = await engine.awakeStatus.enabled
+            var told = start
             for await batch in changes {
                 let touched = batch.contains { $0.path.hasSuffix(file) || $0.flags.contains(.mustRescan) }
                 guard touched else { continue }
-                let enabled = await settings().keepAwakeWhileWorking
-                guard enabled != told else { continue }
-                told = enabled
-                await engine.keepAwake(enabled)
+                let setting = await settings().keepAwake
+                guard setting != told else { continue }
+                told = setting
+                await engine.keepAwake(setting)
             }
         }
     }

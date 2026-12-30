@@ -130,7 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             launch(
                 terminalApp: terminalApp,
                 settingsStore: settingsStore,
-                keepAwake: settings.keepAwakeWhileWorking,
+                keepAwake: settings.keepAwake,
                 environment: environment
             )
         }
@@ -205,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let app = launch(
                     terminalApp: terminalApp,
                     settingsStore: settingsStore,
-                    keepAwake: saved.keepAwakeWhileWorking,
+                    keepAwake: saved.keepAwake,
                     environment: environment
                 )
                 let played = environment.playedUpdates?.updater as? PlayedUpdater
@@ -243,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func launch(
         terminalApp: TerminalApp,
         settingsStore: FileSettingsStore,
-        keepAwake: Bool,
+        keepAwake: KeepAwake,
         environment: LaunchEnvironment
     ) -> LaunchedApp {
         let folder = environment.folder

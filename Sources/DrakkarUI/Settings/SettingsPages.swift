@@ -334,6 +334,23 @@ struct SettingsPageView: View {
         }
     }
 
+    private var onBattery: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            SettingsSwitch(
+                text: SettingsWords.onBattery,
+                isOn: settings.keepAwakeOnBattery,
+                isEnabled: settings.keepAwakeWhileWorking
+            ) {
+                let enable = !settings.keepAwakeOnBattery
+                model.update { $0.keepAwakeOnBattery = enable }
+            }
+            Text("Off: on battery this Mac sleeps as usual, and its agents stop.").font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, SettingsMetrics.switchHintIndent)
+        }
+    }
+
     private func menuBinding(_ id: String) -> Binding<Bool> {
         Binding(get: { model.openMenu == id }, set: { model.openMenu = $0 ? id : nil })
     }
@@ -393,6 +410,7 @@ struct SettingsPageView: View {
                                 .foregroundStyle(Theme.Color.textMuted.color)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: SettingsMetrics.hintWidth, alignment: .leading)
+                            if model.awake?.hasBattery == true { onBattery }
                             if settings.keepAwakeWhileWorking, let awake = model.awake { AwakeLine(awake: awake) }
                         }
                         .padding(.leading, SettingsMetrics.switchHintIndent)

@@ -40,6 +40,7 @@ extension EngineTurns {
         case .event(let event):
             engine.followWork(of: event)
             before = followTurn(of: event, on: engine)
+            if let agentID = event.paneID { engine.followQuestion(ofTurnOf: agentID) }
         case .usage(let agentID, let agent, let usage):
             note(usage, by: agent, of: agentID, on: engine)
         case .turn, .caution, .flowRefusals, .titled, .gone:
@@ -88,8 +89,10 @@ extension EngineTurns {
         switch notice {
         case .event(let event):
             engine.followWork(of: event)
+            let before = followTurn(of: event, on: engine)
+            if let agentID = event.paneID { engine.followQuestion(ofTurnOf: agentID) }
             // The client has the event, not its notice.
-            engine.notify(of: event, from: followTurn(of: event, on: engine))
+            engine.notify(of: event, from: before)
         case .usage(let agentID, let agent, let usage):
             note(usage, by: agent, of: agentID, on: engine)
         case .turn, .caution, .flowRefusals, .titled, .gone: break

@@ -4,7 +4,7 @@ import Foundation
 extension Settings {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case onStart, askBeforeQuitWhileWorking, askBeforeClosingRunningPane, askBeforeClosingWorkingAgent
-        case checkForUpdates, keepAwakeWhileWorking
+        case checkForUpdates, keepAwakeWhileWorking, keepAwakeOnBattery
         case interfaceFontSize, terminalFont, terminalFontSize
         case shell, scrollbackLines, cursor, optionKey, copyOnSelect
         case chosenMainAgent = "mainAgent"
@@ -39,6 +39,7 @@ extension Settings {
         values.update(&askBeforeClosingWorkingAgent, .askBeforeClosingWorkingAgent)
         values.update(&checkForUpdates, .checkForUpdates)
         values.update(&keepAwakeWhileWorking, .keepAwakeWhileWorking)
+        values.update(&keepAwakeOnBattery, .keepAwakeOnBattery)
         values.update(&interfaceFontSize, .interfaceFontSize)
         values.update(&terminalFont, .terminalFont)
         values.update(&terminalFontSize, .terminalFontSize)
@@ -88,6 +89,7 @@ extension Settings {
         try values.encode(askBeforeClosingWorkingAgent, forKey: .askBeforeClosingWorkingAgent)
         try values.encode(checkForUpdates, forKey: .checkForUpdates)
         try values.encode(keepAwakeWhileWorking, forKey: .keepAwakeWhileWorking)
+        try values.encode(keepAwakeOnBattery, forKey: .keepAwakeOnBattery)
         try values.encode(interfaceFontSize, forKey: .interfaceFontSize)
         try values.encode(terminalFont, forKey: .terminalFont)
         try values.encode(terminalFontSize, forKey: .terminalFontSize)

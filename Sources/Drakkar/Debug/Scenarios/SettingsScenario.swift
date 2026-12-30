@@ -24,7 +24,9 @@ enum SettingsScenario {
     static let closePane = "Ask before closing a pane or tab with a running program"
     /// General › SLEEP.
     static let keepAwake = "Keep this Mac awake while its agents work"
-    /// The line under it while no agent of this Mac works.
+    /// Under it on a Mac with a battery.
+    static let onBattery = "On battery too"
+    /// The line under them while no agent of this Mac works.
     static let nothingWorks = "Now: nothing works on this Mac."
     /// General › UPDATES.
     static let checkForUpdates = "Check for updates automatically"
@@ -54,6 +56,8 @@ enum SettingsScenario {
             "Sources/DrakkarMachineLink/SettingsAwake.swift",
             "Sources/DrakkarState/MachineScreens/AwakeNow.swift",
             "Sources/DrakkarHostDarwin/MacLidState.swift",
+            "Sources/DrakkarHostDarwin/MacPowerSource.swift",
+            "Sources/DrakkarModel/Power/",
             "Sources/DrakkarProtocol/Power/",
             "Sources/DrakkarHost/Power/",
         ),
@@ -156,6 +160,20 @@ enum SettingsScenario {
                 got: "\(String(describing: s.app.store.thisMacAwake.status))"
             )
             try s.check(s.ui.showsText(nothingWorks, in: window), "the line \(nothingWorks)", got: "none")
+        }
+
+        if s.app.store.thisMacAwake.status?.power?.hasBattery == true {
+            try await s.step("Click the On battery too switch") {
+                try s.user.press(try s.ui.accessibleSwitch(onBattery, in: window))
+            } expect: {
+                let saved = try saved("keepAwakeOnBattery", in: settingsFile)
+                try ScenarioCheckFailure.requireEqual(saved, false, "keepAwakeOnBattery in settings.json")
+                try ScenarioCheckFailure.requireEqual(
+                    s.app.store.thisMacAwake.status?.onBattery,
+                    false,
+                    "On battery too as this Mac's host has it"
+                )
+            }
         }
 
         try await s.step("Look at UPDATES: a build from source") {

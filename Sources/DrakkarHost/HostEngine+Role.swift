@@ -79,7 +79,7 @@ extension HostEngine {
         let adapters: HostAgentAdapters
         /// The user's home folder, for the agents' rules of where their copies live.
         let home: URL
-        let keepAwake: Bool
+        let keepAwake: KeepAwake
         let seams: TestSeams
         let background = TaskBag()
         let connections: MachineConnections
@@ -91,7 +91,7 @@ extension HostEngine {
             storage: HostStorage,
             adapters: HostAgentAdapters,
             home: URL,
-            keepAwake: Bool = false,
+            keepAwake: KeepAwake = KeepAwake(enabled: false),
             seams: TestSeams = TestSeams()
         ) {
             self.machine = machine
@@ -272,7 +272,7 @@ extension HostEngine {
         adapters: HostAgentAdapters,
         home: URL,
         parts: MacEngineParts,
-        keepAwake: Bool,
+        keepAwake: KeepAwake,
         turnTimings: AgentTurnTimings
     ) -> HostEngine {
         HostEngine(
@@ -331,7 +331,7 @@ extension HostEngine {
         identity: Identity,
         platform: any HostPlatform,
         adapters: HostAgentAdapters,
-        keepAwake: Bool
+        keepAwake: KeepAwake
     ) -> HostEngine {
         schedulerEngine(identity, platform, adapters, keepAwake: keepAwake, seams: TestSeams())
     }
@@ -340,7 +340,7 @@ extension HostEngine {
         _ identity: Identity,
         _ platform: any HostPlatform,
         _ adapters: HostAgentAdapters,
-        keepAwake: Bool,
+        keepAwake: KeepAwake,
         seams: TestSeams
     ) -> HostEngine {
         HostEngine(
@@ -366,7 +366,7 @@ extension HostEngine {
         adapters: HostAgentAdapters,
         home: URL,
         parts: MacEngineParts,
-        keepAwake: Bool,
+        keepAwake: KeepAwake,
         seams: TestSeams
     ) -> HostEngine {
         HostEngine(
@@ -409,7 +409,7 @@ extension HostEngine {
         identity: Identity,
         platform: any HostPlatform,
         adapters: HostAgentAdapters,
-        keepAwake: Bool = false,
+        keepAwake: KeepAwake = KeepAwake(enabled: false),
         seams: TestSeams = TestSeams()
     ) -> HostEngine {
         schedulerEngine(identity, platform, adapters, keepAwake: keepAwake, seams: seams)

@@ -124,7 +124,7 @@ enum SettingsKey: String, CaseIterable {
                 .sleep,
                 "Sleep",
                 "Keep this Mac awake while its agents work",
-                words: ["awake", "caffeinate", "power", "battery", "lid"]
+                words: ["awake", "caffeinate", "power", SettingsWords.onBattery, "lid"]
             )
         case .updates:
             row(

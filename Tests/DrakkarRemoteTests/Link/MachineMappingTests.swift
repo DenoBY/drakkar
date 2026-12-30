@@ -156,6 +156,8 @@ struct MachineMappingTests {
             serverAgents: [("dev-1", 3)]
         )
         #expect(awake.line == "Now: keeping this Mac awake — 2 agents working and 1 automation run going here.")
+        let asked = AwakeStatus(enabled: true, canHold: true, holding: true, agents: 0, runs: 0, waiting: 2)
+        #expect(AwakeNow(asked).line == "Now: keeping this Mac awake — 2 agents waiting for you here.")
         let idle = AwakeNow(
             AwakeStatus(enabled: false, canHold: true, holding: false, agents: 0, runs: 0),
             serverAgents: [("dev-1", 1)]
@@ -165,6 +167,18 @@ struct MachineMappingTests {
         func lid(_ lid: MachineLid) -> AwakeNow.Lid {
             AwakeNow(AwakeStatus(enabled: true, canHold: true, holding: false, agents: 0, runs: 0, lid: lid)).lid
         }
+        for (power, onBattery, enabled, sleeps) in [
+            (MachinePower.battery, false, true, true), (.battery, true, true, false), (.mains, false, true, false),
+            (.battery, false, false, false),
+        ] {
+            var status = AwakeStatus(enabled: enabled, canHold: true, holding: false, agents: 1, runs: 0)
+            (status.power, status.onBattery) = (power, onBattery)
+            #expect(AwakeNow(status).hasBattery && AwakeNow(status).sleepsOnBattery == sleeps)
+        }
+        var desktop = AwakeStatus(enabled: true, canHold: true, holding: false, agents: 0, runs: 0)
+        #expect(!AwakeNow(desktop).hasBattery)
+        desktop.power = .noBattery
+        #expect(!AwakeNow(desktop).hasBattery)
         #expect(lid(.sleeps) == .sleeps)
         #expect(lid(.staysAwake) == .staysAwake)
         #expect(lid(.noLid) == .noLid)

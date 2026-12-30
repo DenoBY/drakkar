@@ -18,6 +18,7 @@ package struct DarwinPlatform: HostPlatform {
     package let shell: String
     package let sleepHold: (any SleepHold)?
     package let lid: (any LidState)?
+    package let power: (any PowerSource)?
     package let relay: any RelayNetwork
     package let terminals: any HostTerminals
     private let moveToTrash: Trash
@@ -39,6 +40,7 @@ package struct DarwinPlatform: HostPlatform {
     ///   - shell: The login shell of setup and teardown: the one the app was started with, as its terminals use.
     ///   - sleepHold: Keeps the Mac awake while it works; a power assertion unless a test passes its own.
     ///   - lid: Tells what closing the lid does; none unless given, as the app's own host's ``MacLidState``.
+    ///   - power: Tells what powers the Mac; nothing unless given, as this Mac's own ``MacPowerSource``.
     ///   - networkChanges: Yields when another network came or the Mac woke; nothing unless given.
     ///   - relay: Where paired devices reach it; the relay's own address unless a scenario passes its own.
     ///   - removesWhatTrashRefuses: Whether what `trash` does not take is removed: for a test's trash that takes
@@ -52,6 +54,7 @@ package struct DarwinPlatform: HostPlatform {
         shell: String = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh",
         sleepHold: (any SleepHold)? = nil,
         lid: (any LidState)? = nil,
+        power: (any PowerSource)? = nil,
         networkChanges: @escaping @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } },
         relay: (any RelayNetwork)? = nil,
         removesWhatTrashRefuses: Bool = false,
@@ -66,6 +69,7 @@ package struct DarwinPlatform: HostPlatform {
         self.follower = follower ?? WatchedFileFollower(watcher: watcher)
         self.sleepHold = sleepHold ?? PowerAssertionHold(log: { log.error($0) })
         self.lid = lid
+        self.power = power
         self.relay = relay ?? DarwinRelayNetwork(networkChanges: networkChanges)
         moveToTrash = trash
         self.removesWhatTrashRefuses = removesWhatTrashRefuses

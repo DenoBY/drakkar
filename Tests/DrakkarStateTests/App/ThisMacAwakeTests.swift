@@ -62,6 +62,26 @@ struct ThisMacAwakeTests {
         #expect(harness.sleepHold.holds == 2)
     }
 
+    @Test("On battery with the setting off there a working agent holds nothing; the switch of the screen still does")
+    func onBattery() async throws {
+        let harness = Harness(power: TestPower(.battery))
+        let pane = try await idleAgent(harness)
+        prompt(pane, in: harness)
+        #expect(await eventually { harness.sleepHold.isHeld })
+        #expect(await eventually { harness.store.thisMacAwake.status?.onBattery == true })
+        harness.store.screenAwake.toggle()
+        var off = harness.store.settings
+        off.keepAwakeOnBattery = false
+        await harness.store.appSettings.save(off)
+        #expect(await eventually { !harness.sleepHold.isHeld })
+        #expect(await eventually { harness.store.thisMacAwake.status?.onBattery == false })
+        #expect(harness.store.thisMacAwake.status?.enabled == true)
+        #expect(harness.store.screenAwake.isOn && harness.screenHold.isHeld)
+        harness.store.screenAwake.toggle()
+        harness.store.screenAwake.toggle()
+        #expect(harness.screenHold.isHeld && !harness.sleepHold.isHeld)
+    }
+
     @Test("After the app's shutdown a changed setting goes to the host no more")
     func afterShutdown() async throws {
         let harness = Harness()

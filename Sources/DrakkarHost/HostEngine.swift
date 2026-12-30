@@ -121,7 +121,8 @@ package actor HostEngine {
         awake = AwakeKeeper(
             hold: platform.sleepHold,
             lid: platform.lid,
-            enabled: given.keepAwake,
+            power: platform.power,
+            setting: given.keepAwake,
             releaseDelay: seams.awakeReleaseDelay
         )
         let runId = UUID()
@@ -304,6 +305,7 @@ package actor HostEngine {
     func pairedDevicesChanged(_ hasPairs: Bool) {
         pairedDevices.areThere = hasPairs
         pendingAsks.respondersChanged(on: self)
+        awake.follow(hasPhone: hasPairs, on: self)
     }
 
     private func accept(

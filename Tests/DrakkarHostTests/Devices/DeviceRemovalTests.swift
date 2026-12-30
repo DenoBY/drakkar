@@ -32,6 +32,24 @@ struct DeviceRemovalTests {
         await #expect(throws: HostError.notFound) { try await mac.call(.remove(device: paired.id)) }
     }
 
+    @Test func agentThatWaitsKeepsTheMacAwakeOnlyForAPairedDevice() async throws {
+        let folder = try TempFolder()
+        let mac = try await MacWithDevices(folder: folder.url)
+        let session = "11111111-1111-4111-8111-111111111111"
+        let asks = TestHooks.request("PermissionRequest", agent: "pane-1", session: session, #","tool_name":"Bash""#)
+        _ = await mac.host.engine.receiveHook(asks)
+        #expect(await mac.host.engine.awakeStatus.waiting == nil)
+        let paired = try await mac.pair(try mac.phone())
+        #expect(await mac.host.engine.awakeStatus.waiting == 1)
+        await mac.host.engine.stop()
+
+        let again = try await mac.restarted(in: folder.url)
+        _ = await again.host.engine.receiveHook(asks)
+        #expect(await eventually { await again.host.engine.awakeStatus.waiting == 1 })
+        try await again.call(.remove(device: paired.id))
+        #expect(await again.host.engine.awakeStatus.waiting == nil)
+    }
+
     @Test func removalWaitsForTheNetwork() async throws {
         let folder = try TempFolder()
         let mac = try await MacWithDevices(folder: folder.url)

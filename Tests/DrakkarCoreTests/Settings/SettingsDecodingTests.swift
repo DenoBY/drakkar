@@ -35,6 +35,16 @@ struct SettingsDecodingTests {
         #expect(try JSONDecoder().decode(Settings.self, from: data).scratch == settings.scratch)
     }
 
+    @Test("Settings of a version without On battery too keep the Mac awake there as before; its value is saved")
+    func keepAwakeOnBattery() throws {
+        #expect(try decode(#"{"keepAwakeWhileWorking":true}"#).keepAwake == KeepAwake(enabled: true, onBattery: true))
+        var off = try decode(#"{"keepAwakeWhileWorking":false,"keepAwakeOnBattery":false}"#)
+        #expect(off.keepAwake == KeepAwake(enabled: false, onBattery: false))
+        off.keepAwakeWhileWorking = true
+        #expect(try JSONDecoder().decode(Settings.self, from: JSONEncoder().encode(off)) == off)
+        #expect(!off.keepAwake.onBattery)
+    }
+
     @Test("Saved settings decode back to the same value")
     func roundTrip() throws {
         var settings = Settings()

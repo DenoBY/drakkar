@@ -13,7 +13,7 @@ import Foundation
 /// Weekly prices, which uses connections, to dev-1, whose sync is off);
 /// settings-connections-sync (synced to dev-1, dev-2 and home-server offline), -syncfail, -sync-leftout (STRIPE_KEY of
 /// sundial not on dev-1), -sync-leftout2 (and SENTRY_DSN of backend not on dev-2), -syncfail-leftout;
-/// settings-general-awake (2 agents keep this Mac awake), -awake-idle (3 agents work on dev-1 only), -awake-off (the
+/// settings-general-awake (2 agents keep this Mac awake), -awake-idle (3 agents work on dev-1 only, no battery), -awake-battery (2 agents work, off on battery), -awake-off (the
 /// switch off).
 @MainActor
 enum RemoteSettingsHarness {
@@ -35,9 +35,13 @@ enum RemoteSettingsHarness {
         let machines = MachinesHarnessFixture.machines(for: "remote", projects: URL(filePath: "/"))
         if state.hasPrefix("settings-general-awake") {
             model.awake =
-                state == "settings-general-awake-idle"
-                ? AwakeNow(holding: false, agents: 0, serverAgents: [("dev-1", 3)])
-                : AwakeNow(holding: true, agents: 2)
+                switch state {
+                case "settings-general-awake-idle":
+                    AwakeNow(holding: false, agents: 0, serverAgents: [("dev-1", 3)])
+                case "settings-general-awake-battery":
+                    AwakeNow(holding: false, agents: 2, hasBattery: true, sleepsOnBattery: true)
+                default: AwakeNow(holding: true, agents: 2, hasBattery: true)
+                }
         }
         if state.hasPrefix("settings-connections-sync") {
             let leftOut: [ConnectionsSyncFacts.LeftOut] =
