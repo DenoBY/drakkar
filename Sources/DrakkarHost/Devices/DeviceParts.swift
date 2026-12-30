@@ -79,10 +79,17 @@ struct RefusedDevicesService: CallService {
 
 package struct DeviceLinkSeams: Sendable {
     package var address = RelayAddress.drakkar
+    private(set) var build: String?
     package var now: @Sendable () -> ContinuousClock.Instant = { .now }
     package var date: @Sendable () -> Date = { Date() }
     package var pause: @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     package var random: @Sendable () -> Double = { .random(in: 0...1) }
 
     package init() {}
+
+    func naming(_ build: String) -> Self {
+        var seams = self
+        seams.build = build
+        return seams
+    }
 }

@@ -121,6 +121,8 @@ package enum DevicesTrouble: Codable, Hashable, Sendable {
     case fileUnreadable
     /// The list did not read and was set aside: whoever was paired has to be paired anew.
     case listLost
+    /// The relay lets in no Mac of this build.
+    case updateRequired
 }
 
 package struct ServerOfMac: Codable, Hashable, Sendable {

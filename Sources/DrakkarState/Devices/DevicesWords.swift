@@ -94,7 +94,7 @@ package enum DevicesWords {
 
 package struct DevicesProblem: Hashable, Sendable {
     package let title: String
-    package let detail: String
+    package let detail: String?
     package let canRetry: Bool
     /// Nothing is held up: the page tells it and goes on.
     package let isPast: Bool
@@ -115,6 +115,9 @@ package struct DevicesProblem: Hashable, Sendable {
         case .listLost:
             title = "The list of devices was damaged, so Drakkar started a new one."
             detail = "Pair your devices again."
+        case .updateRequired:
+            title = ErrorText.of(HostError.refused(.drakkarTooOld))
+            detail = nil
         }
     }
 }

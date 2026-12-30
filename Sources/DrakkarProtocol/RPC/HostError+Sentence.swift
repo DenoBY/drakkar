@@ -55,6 +55,7 @@ extension HostError: UserFacingError {
         case .deviceKeysRefused: "Keychain did not give the keys for devices."
         case .deviceKeysLost: "The keys of the paired devices are gone. Remove the devices and pair them again."
         case .relayNotReached: "Drakkar can't reach its relay. Check the network and try again."
+        case .drakkarTooOld: "Update Drakkar to keep your devices connected."
         case .requestIsOver: "This code is over. Show a new one."
         case .devicesNotTaken: "The server did not take the list of devices."
         case .noDevicesFolder: "The server has no folder for the list of devices."

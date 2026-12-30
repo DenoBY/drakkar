@@ -99,7 +99,8 @@ private struct DevicesProblemBox: View {
 
     var body: some View {
         if problem.isPast {
-            KitWarning(text: AttributedString("\(problem.title) \(problem.detail)"))
+            let words = [problem.title, problem.detail].compactMap(\.self).joined(separator: " ")
+            KitWarning(text: AttributedString(words))
         } else if problem.canRetry {
             ProblemBox(reason: problem.title, detail: problem.detail) {
                 KitButton(title: "Retry", isEnabled: !devices.isUnlocking) { devices.unlock() }

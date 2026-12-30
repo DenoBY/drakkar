@@ -38,13 +38,15 @@ extension DeviceRegistry {
         let codeLink = DeviceCodeLink(
             room: room,
             address: seams.links.address.host,
+            build: seams.links.build,
             identity: entry,
             line: RelayLine(
                 to: .code(room),
                 over: seams.network,
                 proxy: seams.proxy,
                 seams: seams.links,
-                log: seams.log
+                log: seams.log,
+                engine: seams.engine
             )
         )
         let expires = Timestamp(seams.links.date().addingTimeInterval(MacPairing.lifetime / .seconds(1)))
@@ -60,7 +62,7 @@ extension DeviceRegistry {
             running?.cancel()
             guard self.code?.id == code.id else { throw .cancelled }
             self.code = nil
-            throw .refused(.relayNotReached)
+            throw .refused(isTooOldForRelay ? .drakkarTooOld : .relayNotReached)
         }
         guard self.code?.id == code.id else { throw .cancelled }
         self.code?.isShown = true

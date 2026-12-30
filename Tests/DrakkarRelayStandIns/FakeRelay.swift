@@ -1,5 +1,6 @@
 #if DEBUG
 import DrakkarLink
+import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Synchronization
@@ -32,6 +33,7 @@ package final class FakeRelay: Sendable {
         var bytesToMachines = 0
         var ignoresRemoval = false
         var hidesClosure = false
+        var leastBuild: String?
     }
 
     private struct Entrant {
@@ -93,6 +95,12 @@ package final class FakeRelay: Sendable {
     package var hidesClosure: Bool {
         get { state.withLock { $0.hidesClosure } }
         set { state.withLock { $0.hidesClosure = newValue } }
+    }
+
+    /// The smallest build of a Mac or a server it lets in, `nil` for any.
+    package var leastBuild: String? {
+        get { state.withLock { $0.leastBuild } }
+        set { state.withLock { $0.leastBuild = newValue } }
     }
 
     package var memberCount: Int { state.withLock { $0.members.count } }
@@ -274,12 +282,18 @@ package final class FakeRelay: Sendable {
             let byte: UInt8 = ["phone": 1, "mac": 2, "server": 3][role],
             let key = (auth["key"] as? String).flatMap({ SigningPublicKey(hex: $0) }),
             let signature = (auth["signature"] as? String).flatMap({ Signature(hex: $0) }),
-            (auth["app"] != nil) == (role == "phone"), auth["create"] == nil || role == "mac"
+            (auth["app"] != nil) == (role == "phone"), auth["build"] == nil || role != "phone",
+            auth["create"] == nil || role == "mac"
         else { throw Refusal(code: 4400) }
         let signed =
             Array("drakkar-relay-auth/1".utf8) + cryptography.sha256(Array(address.utf8)) + number.bytes
             + [byte] + socket.nonce
         guard cryptography.isValid(signature, of: signed, by: key) else { throw Refusal(code: 4401) }
+        if role != "phone", let least = state.leastBuild {
+            guard let build = auth["build"] as? String, !build.numericallyPrecedes(least) else {
+                throw Refusal(code: 4426)
+            }
+        }
         let entrant = Entrant(role: role, key: key, create: auth["create"])
         let isCreated =
             switch room {

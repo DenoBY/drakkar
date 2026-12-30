@@ -228,6 +228,17 @@ struct DevicesStoreTests {
         #expect(host.calls.last == "unlock")
     }
 
+    @Test func aDrakkarTooOldIsToldOnce() async {
+        let words = "Update Drakkar to keep your devices connected."
+        host.refuse("begin", with: .refused(.drakkarTooOld))
+        store.open()
+        await tell(DevicesState(trouble: .updateRequired)) { store.pairing == .over(why: words) }
+        #expect(store.problem == nil)
+        store.stopPairing()
+        await tell(DevicesState(devices: [paired()], trouble: .updateRequired)) { store.hasDevices }
+        #expect(store.problem?.title == words && store.problem?.detail == nil && store.problem?.canRetry == false)
+    }
+
     @Test func listThatIsNotReadTakesNoDevice() async {
         store.open()
         await tell(DevicesState(trouble: .fileUnreadable)) { store.problem != nil }

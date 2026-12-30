@@ -35,11 +35,12 @@ struct RelayEntryTests {
         challenge = #"{"type":"challenge","nonce":"\#(vectors.nonce.hex)"}"#
     }
 
-    private func entry(_ entrant: RelayEntrant = .phone(version: "1.2.0")) -> RelayEntry {
+    private func entry(_ entrant: RelayEntrant = .phone(version: "1.2.0"), build: String? = nil) -> RelayEntry {
         RelayEntry(
             address: vectors.address,
             room: vectors.room,
             entrant: entrant,
+            build: build,
             identity: identity,
             cryptography: cryptography,
             at: .zero
@@ -89,6 +90,19 @@ struct RelayEntryTests {
         #expect(try answer(&forCode)["create"] as? Bool == true)
         var server = entry(.machine(.server))
         #expect(try answer(&server)["role"] as? String == "server")
+    }
+
+    @Test(arguments: [
+        ("0.16.0", "0.16.0"), ("0.16.1+4f2a91c", "0.16.1"), ("1", "1"), ("0.0.0", "0.0.0"), (nil, nil), ("", nil),
+        ("dev", nil), ("1.2.3.4", nil), ("1..2", nil), ("123456", nil), ("1.2-beta", nil), ("\u{661}.0", nil),
+    ])
+    func machineNamesItsBuildAsTheRelayTakesIt(build: String?, named: String?) throws {
+        for machine in [RelayMachine.mac(creating: nil), .server] {
+            var entry = entry(.machine(machine), build: build)
+            #expect(try answer(&entry)["build"] as? String == named)
+        }
+        var phone = entry(build: build)
+        #expect(try answer(&phone)["build"] == nil)
     }
 
     @Test

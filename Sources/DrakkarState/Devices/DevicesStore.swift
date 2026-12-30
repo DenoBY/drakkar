@@ -111,7 +111,10 @@ package final class DevicesStore {
 
     /// `nil` too for one that the code asked for already tells.
     package var problem: DevicesProblem? {
-        if case .refused(let error) = attempt, keysRefusal(behind: error) != nil { return nil }
+        if case .refused(let error) = attempt {
+            if keysRefusal(behind: error) != nil { return nil }
+            if case .refused(.drakkarTooOld) = error, list?.trouble == .updateRequired { return nil }
+        }
         return list?.trouble.map(DevicesProblem.init)
     }
 
