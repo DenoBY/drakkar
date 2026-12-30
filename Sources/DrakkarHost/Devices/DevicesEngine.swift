@@ -31,4 +31,8 @@ protocol DevicesEngine: AreaEngine {
     func send(_ failure: RPCFailure, on connection: FrameConnection)
 }
 
-extension HostEngine: DevicesEngine {}
+extension HostEngine: DevicesEngine {
+    func sourceHasPairs(_ hasPairs: Bool) {
+        if devices == nil { pairedDevicesChanged(hasPairs) }
+    }
+}

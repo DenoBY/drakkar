@@ -214,11 +214,6 @@ package actor HostEngine {
     /// How long nothing has to work before the machine may sleep again: the gaps between an agent's turns.
     package static let awakeReleaseDelay = Duration.seconds(30)
 
-    /// The folders the list of `project` follows, by their real paths, and how deep.
-    func followedFolders(of project: URL) async -> [String: WatchDepth] {
-        await lists.followedFolders(of: project)
-    }
-
     /// How many connections the engine serves: one ends when either side closes it.
     package var connectionCount: Int { clients.count }
 
@@ -299,10 +294,6 @@ package actor HostEngine {
 
     var connectedDevices: Set<DeviceID> {
         Set(clients.values.filter(\.isIntroduced).compactMap(\.peer.device))
-    }
-
-    func sourceHasPairs(_ hasPairs: Bool) {
-        if devices == nil { pairedDevicesChanged(hasPairs) }
     }
 
     func pairedDevicesChanged(_ hasPairs: Bool) {
