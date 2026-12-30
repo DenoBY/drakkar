@@ -49,7 +49,7 @@ package struct HostBacklogStorage: BacklogStorage {
         await outbox.flush()
         await sent.sendUnconfirmed()
         let call = BacklogCall.load(project: project)
-        guard var backlog = await sent.load(call, call.method, as: Backlog.self) else { return nil }
+        guard var backlog = await sent.load(call, call.method, as: ReadBacklog.self)?.backlog else { return nil }
         for case .change(_, let changes) in sent.unconfirmed(of: project) {
             backlog = changes.applied(to: backlog).backlog
         }
@@ -112,6 +112,24 @@ package struct HostBacklogStorage: BacklogStorage {
                 projects[project] = nil
             }
         }
+    }
+}
+
+/// `Backlog` itself reads all or nothing: the host writes back the file it read and must not lose a task of a newer
+/// Drakkar there, while a client sends only the tasks it changed.
+private struct ReadBacklog: Decodable {
+    let backlog: Backlog
+
+    private enum CodingKeys: String, CodingKey {
+        case tasks, nextNumber
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        backlog = Backlog(
+            tasks: try container.decodeEach(BacklogTask.self, forKey: .tasks),
+            nextNumber: try container.decode(Int.self, forKey: .nextNumber)
+        )
     }
 }
 

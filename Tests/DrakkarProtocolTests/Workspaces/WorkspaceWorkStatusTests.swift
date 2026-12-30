@@ -15,7 +15,7 @@ struct WorkspaceWorkStatusTests {
         return Data(text.replacingOccurrences(of: old, with: new).utf8)
     }
 
-    @Test("A list with work round-trips, and one whose work a newer host words otherwise keeps its inventory")
+    @Test("A list with work round-trips, and work a newer host words otherwise is left out")
     func listReadsWithoutUnknownWork() throws {
         let status = WorkspaceWorkStatus(workspace: Self.folder, phase: .working, holding: "pane", report: .done)
         let list = WorkspaceList(inventory: Inventory(entries: []), work: [status])
@@ -23,7 +23,7 @@ struct WorkspaceWorkStatusTests {
 
         let read = try JSONDecoder().decode(WorkspaceList.self, from: newer(list, #""working""#, #""paused""#))
         #expect(read.inventory == list.inventory)
-        #expect(read.work == nil)
+        #expect(read.work == [])
         // From a host before the work was told.
         let older = try JSONDecoder().decode(WorkspaceList.self, from: newer(list, #""work""#, #""other""#))
         #expect(older.work == nil)

@@ -60,6 +60,9 @@ actor TestHost {
     /// The host's clock its handshake tells.
     var hostTime = Timestamp(rawValue: 0)
     private var results: [UUID: Echo] = [:]
+    private var streams: [String: [[UInt8]]] = [:]
+    private var answers: [String: JSONValue] = [:]
+    private var lastStream: UInt32 = 100
 
     init(hostId: HostID = HostID(rawValue: "host-1"), build: String = "100", journalCapacity: Int = 100) {
         self.hostId = hostId
@@ -83,6 +86,14 @@ actor TestHost {
 
     func setSnapshotPayload(_ payload: JSONValue) {
         snapshotPayload = payload
+    }
+
+    func answer(_ method: String, with answer: JSONValue) {
+        answers[method] = answer
+    }
+
+    func stream(_ bytes: [[UInt8]], for method: String) {
+        streams[method] = bytes
     }
 
     func setHostTime(_ time: Timestamp) {
@@ -186,8 +197,24 @@ actor TestHost {
             lateDownloads.append(id)
         case RPCMethod.slow.name:
             break
+        case _ where streams[method] != nil:
+            openStream(id, method)
+        case _ where answers[method] != nil:
+            reply(id, answers[method])
         default:
             answerProtocol(id, method, message)
+        }
+    }
+
+    private func openStream(_ id: RequestID, _ method: String) {
+        guard let bytes = streams[method]?.first else { return }
+        if let rest = streams[method]?.dropFirst(), !rest.isEmpty { streams[method] = Array(rest) }
+        lastStream += 1
+        let stream = lastStream
+        reply(id, StreamedAnswer(streamId: stream))
+        let connection = connection
+        Task {
+            for chunk in StreamedAnswer.chunks(of: bytes, on: stream) { try? await connection?.write(chunk) }
         }
     }
 

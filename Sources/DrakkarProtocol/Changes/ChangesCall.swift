@@ -70,6 +70,14 @@ package struct ChangeList: Codable, Hashable, Sendable {
         self.summary = summary
         self.isCut = isCut
     }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        repositories = try container.decodeEach(ChangedRepository.self, forKey: .repositories)
+        files = try container.decodeEach(FileChange.self, forKey: .files)
+        summary = try container.decode(ChangeSummary.self, forKey: .summary)
+        isCut = try container.decode(Bool.self, forKey: .isCut)
+    }
 }
 
 package struct ChangedRepository: Codable, Hashable, Sendable {

@@ -18,7 +18,7 @@ package struct HostProjects: Sendable {
     }
 
     package func workspaces(of project: ProjectID) async throws(HostError) -> [ProjectWorkspace] {
-        try await read(.workspaces(project: project))
+        try await readEach(.workspaces(project: project))
     }
 
     package func tell(_ projects: WindowProjects) async throws(HostError) {
@@ -42,7 +42,7 @@ package struct HostProjects: Sendable {
     }
 
     package func agentWorktrees(under workspace: WorkspaceAddress) async throws(HostError) -> [AgentWorktree] {
-        try await read(.agentWorktrees(under: workspace))
+        try await readEach(.agentWorktrees(under: workspace))
     }
 
     package func deleteFacts(of workspace: WorkspaceAddress) async throws(HostError) -> WorkspaceDeleteFactsAnswer {
@@ -62,6 +62,11 @@ package struct HostProjects: Sendable {
     package func rename(_ workspace: WorkspaceAddress, to name: String) async throws(HostError) {
         let call = ProjectsCall.renameWorkspace(workspace, name: name)
         let _: Empty = try await client.call(RPCMethod(call.method, changesState: call.changesState), call)
+    }
+
+    private func readEach<Entry: Decodable>(_ call: ProjectsCall) async throws(HostError) -> [Entry] {
+        let entries: [Lossy<Entry>] = try await read(call)
+        return entries.compactMap(\.value)
     }
 
     private func read<Value: Decodable>(_ call: ProjectsCall) async throws(HostError) -> Value {

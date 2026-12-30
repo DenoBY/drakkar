@@ -173,7 +173,7 @@ struct AgentNoticesTests {
         try await client.connect(over: clientEnd)
     }
 
-    @Test("A journal that lost the subscriber's place gives the last of each agent")
+    @Test("A journal that lost the subscriber's place gives the last of each agent this build knows")
     func snapshotAfterAGap() async throws {
         let host = TestHost(journalCapacity: 2)
         let records = [
@@ -185,7 +185,8 @@ struct AgentNoticesTests {
                 at: Date(timeIntervalSince1970: 1_800_000_000)
             )
         ]
-        await host.setSnapshotPayload(try JSONValue(encoding: records))
+        let known = try #require(try JSONValue(encoding: records).arrayValue)
+        await host.setSnapshotPayload(.array(known + [["planet": "Mars"]]))
         for number in 1...4 { try await host.publish(.agents, payload: try prompt(number)) }
         let client = try await connected(to: host)
         var deliveries = client.agentNotices(of: host.hostId).makeAsyncIterator()
