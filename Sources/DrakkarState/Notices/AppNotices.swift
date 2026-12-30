@@ -239,16 +239,10 @@ extension AppNotices {
         switch kind {
         case .needsYou: detail ?? AgentAsk.waitingLine
         case .finished: "Finished"
-        case .failed: "Failed" + (detail.flatMap(failureReason).map { " · \($0)" } ?? "")
-        case .limit: "Usage limit" + (detail.map { " · \($0)" } ?? "")
+        case .failed: "Failed" + (detail.flatMap(AgentTurnWords.failureReason).map { " · \($0)" } ?? "")
+        case .limit: AgentTurnWords.usageLimit(detail)
         case .workspacesCreated: detail ?? ""
         }
-    }
-
-    /// The error class of a failed turn in words: `server_error` → `server error`; `nil` for `unknown`.
-    package static func failureReason(_ error: String) -> String? {
-        let words = error.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
-        return words.isEmpty || words == "unknown" ? nil : words
     }
 
     /// Takes back the notification and the notices of a tab the user can no longer go to: it closed, or

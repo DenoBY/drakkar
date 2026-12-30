@@ -159,7 +159,14 @@ final class EnginePushes {
         case .show(let item):
             let collapse = CollapseID(of: item.key, host: host, cryptography: cryptography)
             act = .show(lifetime: PushDesk.lifetime, collapse: collapse)
-            content = .news(PushNews(item, placeName: placeName(of: item, on: engine)))
+            let reset = item.agentID.flatMap { engine.turnEntry(of: $0)?.turn.status.limitResetsAt }
+            content = .news(
+                PushNews(
+                    item,
+                    placeName: placeName(of: item, on: engine),
+                    limitReset: reset.map { UsageText.resetPhrase($0, now: date.date) }
+                )
+            )
         case .withdraw(let keys): (act, content) = (.withdraw, .over(keys))
         }
         let message = PushMessage(host: host, at: date, content)

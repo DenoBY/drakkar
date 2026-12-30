@@ -237,6 +237,40 @@
             #expect(news.detail == "Cart.swift\nREADME.md" && !news.isWhole && news.ask?.subject == .edits)
         }
 
+        @Test func aLimitSaysWhenItStartsOver() async throws {
+            let stand = try await Stand()
+            let resets = Date().addingTimeInterval(3 * 3600)
+            await stand.hook(.prompt("go"))
+            let isKnown = await stand.host.engine.isolated { [pane = stand.pane] engine in
+                engine.turns.update(pane) { $0.turn.status = .limit(resetsAt: resets) } != nil
+            }
+            #expect(isKnown)
+            let limit = HostNotice(
+                at: Timestamp(Date()),
+                kind: .limit,
+                subject: HostNotice.subject(ofAgent: stand.pane),
+                agent: .fake,
+                agentID: stand.pane
+            )
+            await stand.host.engine.post(limit)
+            await stand.passSettling()
+            #expect(
+                try await stand.news().headline == "Usage limit · resets at \(UsageText.resetTime(resets, now: Date()))"
+            )
+        }
+
+        @Test func aFailureAndALimitWithoutATimeAreInTheMacsWords() {
+            func news(_ kind: HostNotice.Kind, _ body: String?) -> PushNews? {
+                let notice = HostNotice(at: Timestamp(rawValue: 1), kind: kind, subject: "agent:p", body: body)
+                return PushDesk.Item(notice, of: .server, date: notice.at, at: nil).map {
+                    PushNews($0, placeName: nil, limitReset: nil)
+                }
+            }
+            #expect(news(.limit, nil)?.headline == "Usage limit")
+            #expect(news(.failed, "server_error")?.detail == "server error")
+            #expect(news(.failed, "unknown")?.detail == nil && news(.failed, nil)?.headline == nil)
+        }
+
         @Test func aLostSignInGoesInsteadOfTheFailure() async throws {
             let stand = try await Stand()
             let now = Timestamp(Date())

@@ -500,7 +500,7 @@ struct UnseenRingTests {
         #expect(notice.body == "Failed · server error")
         #expect(AppNotices.notificationBody(.failed, detail: "unknown") == "Failed")
         #expect(AppNotices.notificationBody(.failed, detail: nil) == "Failed")
-        #expect(AppNotices.failureReason("server_error") == "server error")
+        #expect(AgentTurnWords.failureReason("server_error") == "server error")
     }
 
     @Test("Turned off, “When an agent finishes” leaves a failure without a notice but rings it")

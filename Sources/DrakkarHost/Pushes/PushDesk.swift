@@ -329,8 +329,8 @@ struct PushDesk {
             guard reply.result == .shown else { return .sent }
             told[reply.channel] = nil
             return .shown(push.item)
+        // The push may have come all the same: the device's word of it is still waited for.
         case .later:
-            told[reply.channel] = nil
             if isCurrent { attemptFailed(key, on: device, at: now) }
         default:
             told[reply.channel] = nil

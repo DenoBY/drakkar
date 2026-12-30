@@ -334,6 +334,25 @@ struct PushDeskTests {
         #expect(stand.run(24 * 3600, answering: .later).isEmpty)
     }
 
+    @Test(arguments: [PushReply.Result.later, .sent])
+    func whatTheDeviceShowedCountsWhateverTheRelaySaid(result: PushReply.Result) {
+        var stand = DeskStand()
+        stand.come("ask:1")
+        #expect(stand.run(3, answering: result) == ["ask:1"])
+        stand.reply(.shown, to: "ask:1")
+        #expect(stand.run(3600).isEmpty)
+        #expect(stand.desk.devices[phone]?.sent.keys.sorted() == ["ask:1"])
+    }
+
+    @Test func theDevicesWordMayComeFirst() {
+        var stand = DeskStand()
+        stand.come("ask:1")
+        #expect(stand.run(3, answering: nil) == ["ask:1"])
+        stand.reply(.shown, to: "ask:1")
+        stand.reply(.sent, to: "ask:1")
+        #expect(stand.run(3600).isEmpty)
+    }
+
     @Test func silenceOfTheRelayIsAFailure() {
         var stand = DeskStand()
         stand.come("ask:1")

@@ -63,12 +63,12 @@ extension PushDesk.Item {
 }
 
 extension PushNews {
-    init(_ item: PushDesk.Item, placeName: String?) {
+    init(_ item: PushDesk.Item, placeName: String?, limitReset: String?) {
         switch item.source {
         case .ask(let ask): self.init(ask, key: item.key, place: placeName)
         case .setup(let setup):
             self.init(key: item.key, kind: .setup, place: placeName, target: .setup(setup.address))
-        case .notice(let notice): self.init(notice, place: placeName)
+        case .notice(let notice): self.init(notice, place: placeName, limitReset: limitReset)
         }
     }
 
@@ -91,8 +91,9 @@ extension PushNews {
         )
     }
 
-    private init(_ notice: HostNotice, place: String?) {
-        let detail = notice.body ?? notice.ask.map(Self.text)
+    private init(_ notice: HostNotice, place: String?, limitReset: String?) {
+        let body = notice.kind == .failed ? notice.body.flatMap(AgentTurnWords.failureReason) : notice.body
+        let detail = body ?? notice.ask.map(Self.text)
         let target: Target? =
             if let item = notice.inboxItem { .inbox(item) } else if let id = notice.agentID { .agent(id) } else {
                 notice.trouble == nil ? nil : .machine
@@ -102,6 +103,7 @@ extension PushNews {
             kind: notice.trouble == nil ? Kind(rawValue: notice.kind.rawValue) : .signIn,
             place: notice.title ?? place,
             agent: notice.agent,
+            headline: notice.kind == .limit ? AgentTurnWords.usageLimit(limitReset) : nil,
             detail: detail,
             lines: detail.map { PendingAsk.Text($0).lineCount } ?? 0,
             isWhole: (detail?.count ?? 0) < HostNotice.bodyLimit,
