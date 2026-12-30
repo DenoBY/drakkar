@@ -269,13 +269,14 @@ extension TerminalViewTapTests {
         let rig = try TerminalSurfaceRig()
         let taken = rig.folder.url.appendingPathComponent("taken")
         let view = try rig.terminal(
-            running: "stty raw -echo; printf '\\033[?1000h\\033[?1006h\\033[60;1H\\033]2;ready\\007'; "
+            running: "stty raw -echo; until [ \"$(stty size)\" = '60 40' ]; do sleep 0.01; done; "
+                + "printf '\\033[?1000h\\033[?1006h\\033[60;1H\\033]2;ready\\007'; "
                 + "exec cat > '\(taken.path)'"
         )
         view.start(grid: TerminalGridSize(columns: 40, rows: 60))
         #expect(await eventually { view.title == "ready" && view.cellSize.height > 0 })
-        let window = rig.window(around: view, size: NSSize(width: 900, height: 300))
         view.holdGrid(TerminalGridSize(columns: 40, rows: 60))
+        let window = rig.window(around: view, size: NSSize(width: 900, height: 300))
         #expect(await eventually { view.surfaceFrame.minY == 0 })
         let cell = view.cellSize
         let padding = TerminalConfiguration.padding
