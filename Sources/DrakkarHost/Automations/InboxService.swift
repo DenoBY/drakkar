@@ -128,8 +128,28 @@ struct InboxService: CallService {
         guard written != nil else { throw .notFound }
     }
 
+    private func replace(_ expected: InboxItem, with item: InboxItem) async throws(HostError) -> InboxReplacement {
+        let inbox = InboxFolder(places: parts.places)
+        // A file that changed meanwhile is not written again: the client changes what it holds now.
+        guard let current = inbox.item(item.id), current == expected else {
+            return InboxReplacement(replaced: false, current: inbox.item(item.id))
+        }
+        let written: InboxItem?
+        do throws(AutomationStoreError) {
+            written = try await inbox.update(item.id) { if $0 == expected { $0 = item } }
+        } catch {
+            throw .automation(error)
+        }
+        // The window marks an item as seen in this way.
+        if written == item, item.isSeen || item.archivedAt != nil { try await dismissNotice(of: item.id) }
+        return InboxReplacement(replaced: written == item, current: written)
+    }
+
     // swiftlint:disable cyclomatic_complexity
     private func stored(_ request: InboxCall) async throws -> CallReply {
+        if case .replace(let expected, let item) = request {
+            return .streamed(try await replace(expected, with: item))
+        }
         let inbox = InboxFolder(places: parts.places)
         do throws(AutomationStoreError) {
             switch request {
@@ -141,13 +161,6 @@ struct InboxService: CallService {
                     throw AutomationStoreError.refused(reason: "That item is there.")
                 }
                 try inbox.write(item)
-            case .replace(let expected, let item):
-                // A file that changed meanwhile is not written again: the client changes what it holds now.
-                guard let current = inbox.item(item.id), current == expected else {
-                    return .streamed(InboxReplacement(replaced: false, current: inbox.item(item.id)))
-                }
-                let written = try await inbox.update(item.id) { if $0 == expected { $0 = item } }
-                return .streamed(InboxReplacement(replaced: written == item, current: written))
             case .delete(let id):
                 let file = try await inbox.trash(id, with: parts.trash)
                 if let file { trashed.keep(file, as: "inbox/\(id.uuidString)") }
@@ -166,7 +179,7 @@ struct InboxService: CallService {
                     trashed.keep(file, as: key)
                     throw error
                 }
-            case .archive, .markSeen, .rows, .takePoint, .freePoint:
+            case .archive, .markSeen, .rows, .takePoint, .freePoint, .replace:
                 break
             }
         } catch {
