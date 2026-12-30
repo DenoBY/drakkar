@@ -29,14 +29,15 @@ struct SessionSupervisorTests {
             files = try temp.folder("f").path
         }
 
-        func supervisor(keepsFiles: Bool = true) -> SessionSupervisor {
-            SessionSupervisor(folder: sessions, files: keepsFiles ? files : nil, log: SessionSupervisorTests.quiet)
+        func supervisor() -> SessionSupervisor {
+            SessionSupervisor(folder: sessions, oldFiles: files, log: SessionSupervisorTests.quiet)
         }
 
-        func terminals(_ supervisor: SessionSupervisor) -> SessionTerminals {
+        func terminals(_ supervisor: SessionSupervisor, keepsFiles: Bool = true) -> SessionTerminals {
             SessionTerminals(
                 folder: HostFolder(home: temp.url.path),
                 sessions: supervisor,
+                pastes: keepsFiles ? PastedFiles(folder: temp.url.appending(path: "files")) : nil,
                 log: SessionSupervisorTests.quiet
             )
         }
@@ -187,7 +188,7 @@ struct SessionSupervisorTests {
         #expect(POSIX.names(in: folders.sessions).isEmpty)
     }
 
-    @Test func eachPasteKeepsAFolderOfItsOwnThatGoesWithTheSession() async throws {
+    @Test func aPasteOutlivesItsSession() async throws {
         let folders = try Folders()
         let session = try await FakeSession.start("s1", in: folders.sessions)
         let supervisor = folders.supervisor()
@@ -198,7 +199,7 @@ struct SessionSupervisorTests {
         let second = try await terminals.paste([4], named: "../image.png", into: id)
         #expect(first != second)
         for path in [first, second] {
-            #expect(path.hasPrefix(folders.files + "/s1/"))
+            #expect(path.contains("/files/chat_files/"))
             #expect(path.hasSuffix("/image.png"))
         }
         #expect(try POSIX.readAll(first) == [1, 2, 3])
@@ -208,13 +209,14 @@ struct SessionSupervisorTests {
         }
 
         await session.end()
-        #expect(await eventually { !folders.exists(folders.files + "/s1") })
+        #expect(await eventually { await supervisor.isEmpty })
+        #expect(folders.exists(first) && folders.exists(second))
     }
 
     @Test func aDaemonWithoutAFolderForPastesRefusesThem() async throws {
         let folders = try Folders()
         let session = try await FakeSession.start("s1", in: folders.sessions)
-        let terminals = folders.terminals(folders.supervisor(keepsFiles: false))
+        let terminals = folders.terminals(folders.supervisor(), keepsFiles: false)
 
         await #expect(throws: HostError.refused(.notOnThisMachine)) {
             try await terminals.paste([1], named: "image.png", into: TerminalSessionID(rawValue: "s1"))

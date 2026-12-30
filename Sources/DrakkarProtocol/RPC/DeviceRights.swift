@@ -74,7 +74,8 @@ package enum DeviceRights {
 
     private static let agents = [
         RPCMethod.agentPendingAsk.name, RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name,
-        RPCMethod.agentBegin.name, RPCMethod.agentFileUpload.name, RPCMethod.agentSay.name,
+        RPCMethod.agentBegin.name, RPCMethod.agentFileUpload.name, RPCMethod.agentFileRead.name,
+        RPCMethod.agentSay.name,
         RPCMethod.agentInterrupt.name, RPCMethod.agentClose.name,
         RPCMethod.agentModels.name, RPCMethod.agentModelSet.name,
         AgentSetupCall.authStatus.method,

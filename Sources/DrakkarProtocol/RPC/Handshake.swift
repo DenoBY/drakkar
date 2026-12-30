@@ -32,7 +32,7 @@ package struct Capability: RawRepresentable, Codable, Hashable, Sendable {
     package static let ofHost: Set<Capability> = [
         .pendingAsks, .terminalControl, .projects, .conversations, .changes, .agentActions, .limits,
         .pastedFiles, .inboxRows, .workspaceMenu, .agentWorktrees, .openTabs, .workspaceSetups, .push,
-        .terminalTail, .firstFiles, .modelOfChat,
+        .terminalTail, .firstFiles, .modelOfChat, .keptFiles,
     ]
 
     /// The host tells what its agents ask on the topic `pendingAsks` and takes answers.
@@ -57,6 +57,7 @@ package struct Capability: RawRepresentable, Codable, Hashable, Sendable {
     package static let terminalTail = Capability(rawValue: "terminalTail")
     package static let firstFiles = Capability(rawValue: "firstFiles")
     package static let modelOfChat = Capability(rawValue: "modelOfChat")
+    package static let keptFiles = Capability(rawValue: "keptFiles")
 }
 
 /// Wall-clock time on the wire: whole milliseconds since 1970, the same on every platform.

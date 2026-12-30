@@ -541,7 +541,13 @@ struct TranscriptParserTests {
             ),
             Fixture.user(
                 "m1",
-                [Fixture.text("[Image: source: /tmp/claude/images/3.png]")],
+                [
+                    Fixture.text("[Image: source: /tmp/claude/images/3.png]"),
+                    Fixture.text(
+                        "[Image: source: /tmp/files/photo.jpg, original 4032x3024, displayed at 2000x1500. "
+                            + "Multiply coordinates by 2.02 to map to original image.]"
+                    ),
+                ],
                 extra: ["isMeta": true]
             ),
             Fixture.user(
@@ -553,7 +559,8 @@ struct TranscriptParserTests {
         #expect(
             items == [
                 .prompt(text: "[Image #3] what is wrong here?", date: date("2026-10-12T14:00:00.000Z")),
-                .attachment(label: "[Image #3]"),
+                .attachment(label: "[Image #3]", path: "/tmp/claude/images/3.png"),
+                .attachment(label: "[Image #photo]", path: "/tmp/files/photo.jpg"),
             ]
         )
     }

@@ -34,6 +34,15 @@ package struct StreamedAnswer: Codable, Hashable, Sendable, OpensStream {
         from stream: InboundStream,
         byteLimit limit: Int = StreamedAnswer.byteLimit
     ) async throws(HostError) -> Result {
+        let bytes = try await readBytes(from: stream, byteLimit: limit)
+        do {
+            return try RPCCoding.decoder.decode(type, from: Data(bytes))
+        } catch {
+            throw .internal
+        }
+    }
+
+    package static func readBytes(from stream: InboundStream, byteLimit limit: Int) async throws(HostError) -> [UInt8] {
         var bytes: [UInt8] = []
         var ended = false
         var dropped = false
@@ -55,11 +64,7 @@ package struct StreamedAnswer: Codable, Hashable, Sendable, OpensStream {
         if tooLarge { throw .refused(.tooLarge) }
         // An iteration cancelled stops early without throwing: what came is not the whole result.
         guard ended else { throw dropped || !Task.isCancelled ? .offline : .cancelled }
-        do {
-            return try RPCCoding.decoder.decode(type, from: Data(bytes))
-        } catch {
-            throw .internal
-        }
+        return bytes
     }
 
     /// Reads the streamed outcome of a change, as ``read(_:from:)`` does a result.

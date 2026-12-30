@@ -18,6 +18,7 @@ import DrakkarProtocol
 struct SessionTerminals: HostTerminals {
     let folder: HostFolder
     let sessions: SessionSupervisor
+    let pastes: PastedFiles?
     let log: DrakkarLog
     var hostProgram = Spawn.ownProgram
 
@@ -106,18 +107,16 @@ struct SessionTerminals: HostTerminals {
         -> String
     {
         _ = try await link(session)
-        guard let id = SessionID(session.rawValue) else { throw .notFound }
-        // The folder the supervisor removes with the session: a file anywhere else would stay.
         guard let pastes else { throw .refused(.notOnThisMachine) }
         do {
-            return try pastes.keep(bytes, named: name, inFolderOfChecked: id.rawValue)
+            return try pastes.keep(bytes, named: name)
+        } catch let refusal as HostError {
+            throw refusal
         } catch {
-            log.error("A paste into session \(id) cannot be kept", error: error)
+            log.error("A paste into session \(session.rawValue) cannot be kept", error: error)
             throw .internal
         }
     }
-
-    var pastes: PastedFiles? { sessions.pastes }
 
     func source(of session: TerminalSessionID) -> (any TerminalSource)? {
         SessionID(session.rawValue).flatMap(sessions.source(of:))

@@ -66,7 +66,7 @@ struct ClaudeParts: AgentParts {
                 )
             },
             userSettings: { ClaudeSettingsEnvironment.variables(environment: $0) },
-            firstFiles: PastedFiles.ofThisMac.first
+            firstFiles: PastedFiles.ofMac(home: home).first
         )
     }
 

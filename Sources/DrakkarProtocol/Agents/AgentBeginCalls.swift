@@ -61,6 +61,14 @@ package struct AgentFileAnswer: Codable, Hashable, Sendable {
     }
 }
 
+package struct AgentFileReadParams: Codable, Hashable, Sendable {
+    package var path: String
+
+    package init(path: String) {
+        self.path = path
+    }
+}
+
 package enum AgentBeginAnswer: Codable, Hashable, Sendable {
     case begun(BegunAgent)
     case refused(AgentBeginRefusal)
@@ -146,6 +154,11 @@ extension RPCMethod where Params == AgentBeginParams, Result == AgentBeginAnswer
 
 extension RPCMethod where Params == AgentFileParams, Result == AgentFileAnswer {
     package static var agentFileUpload: Self { Self("agent.file.upload", changesState: true) }
+}
+
+extension RPCMethod where Params == AgentFileReadParams, Result == StreamedAnswer {
+    /// The stream has the bytes of the file as they are, not JSON.
+    package static var agentFileRead: Self { Self("agent.file.read", changesState: false) }
 }
 
 extension RPCMethod where Params == WorkspaceToolApplied, Result == Empty {

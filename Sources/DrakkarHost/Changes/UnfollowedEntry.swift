@@ -28,15 +28,20 @@ enum UnfollowedEntry {
         guard !names.contains(where: { ["", ".", ".."].contains($0) }), let name = names.popLast() else {
             return .missing
         }
+        guard let holder = self.folder(names, in: folder) else { return .missing }
+        return withExtendedLifetime(holder) { entry(name, in: holder.descriptor) }
+    }
+
+    static func folder(_ names: [String], in folder: URL) -> Descriptor? {
         let top = open(folder.path(percentEncoded: false), O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard top >= 0 else { return .missing }
+        guard top >= 0 else { return nil }
         var holder = Descriptor(top)
         for name in names {
             let next = openat(holder.descriptor, name, folderFlags)
-            guard next >= 0 else { return .missing }
+            guard next >= 0 else { return nil }
             holder = Descriptor(next)
         }
-        return withExtendedLifetime(holder) { entry(name, in: holder.descriptor) }
+        return holder
     }
 
     private static func entry(_ name: String, in folder: Int32) -> UnfollowedEntry {

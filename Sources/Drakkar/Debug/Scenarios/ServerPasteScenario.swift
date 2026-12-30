@@ -13,7 +13,7 @@ import Foundation
 /// are pasted.
 ///
 /// After Connect a server, sundial has a place on it. New shell tab of the server's main row opens a shell there.
-/// ⌘V with an image alone on the clipboard puts the image into the session's folder on the server and pastes its
+/// ⌘V with an image alone on the clipboard puts the image into the host's folder of given files and pastes its
 /// path, which `sha256sum` reads there: the same bytes. A file dropped from this Mac goes the same way and `cat`
 /// prints it; one over the host's limit stays here with a notice, and so does an image pasted while the server is
 /// offline.
@@ -130,7 +130,7 @@ enum ServerPasteScenario {
         await s.shot("offline", of: window)
         let pasted = try await s.prepare("Count the files pasted on \(server.name)") {
             try await server.comeBack()
-            return try await server.run("find .drakkar-host -path '*/sessions/*' -type f | wc -l")
+            return try await server.run("find .drakkar-host -path '*/files/*' -type f | wc -l")
         }
         try s.check(pasted.trimmingCharacters(in: .whitespaces) == "2", "the image and the file only", got: pasted)
     }

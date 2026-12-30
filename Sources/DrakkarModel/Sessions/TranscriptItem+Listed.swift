@@ -28,7 +28,7 @@ extension TranscriptItem {
     private func listedText(in room: inout ListRoom) -> TranscriptItem {
         switch self {
         case .answer(let markdown): .answer(markdown: room.take(markdown))
-        case .attachment(let label): .attachment(label: room.take(label))
+        case .attachment(let label, let path): .attachment(label: room.take(label), path: path.map { room.take($0) })
         case .notice(let text, let isError): .notice(text: room.take(text), isError: isError)
         case .peerMessage(let sender, let text): .peerMessage(sender: room.take(sender), text: room.take(text))
         case .recap(let text): .recap(room.take(text))

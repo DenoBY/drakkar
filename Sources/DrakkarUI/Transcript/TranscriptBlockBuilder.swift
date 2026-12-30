@@ -39,7 +39,7 @@ nonisolated struct TranscriptBlockBuilder {
             return prompt(text, date: date, pastes: pastes)
         case .answer(let markdown):
             return plain(answer(markdown))
-        case .attachment(let label):
+        case .attachment(let label, _):
             return plain([output([run(label, .muted)], gap: .none)])
         case .toolCall(let call):
             return plain(toolCall(call))

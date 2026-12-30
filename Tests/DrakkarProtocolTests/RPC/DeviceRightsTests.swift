@@ -7,8 +7,8 @@ struct DeviceRightsTests {
     @Test func openCallsAreExactlyThese() {
         #expect(
             DeviceRights.calls.sorted() == [
-                "agent.answerAsk", "agent.begin", "agent.close", "agent.file.upload", "agent.interrupt",
-                "agent.model.set", "agent.models", "agent.pendingAsk", "agent.returnAsk",
+                "agent.answerAsk", "agent.begin", "agent.close", "agent.file.read", "agent.file.upload",
+                "agent.interrupt", "agent.model.set", "agent.models", "agent.pendingAsk", "agent.returnAsk",
                 "agent.say",
                 "agentSetup.auth.status",
                 "automation.find", "automation.follow", "automation.list", "automation.output", "automation.read",

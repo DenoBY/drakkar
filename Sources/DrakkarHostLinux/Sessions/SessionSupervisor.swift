@@ -24,12 +24,7 @@ actor SessionSupervisor {
     }
 
     private let folder: String
-    /// The folder of what the sessions are given, a folder per session; `nil` when there is none.
-    nonisolated let files: String?
-    nonisolated var pastes: PastedFiles? {
-        files.map { PastedFiles(folder: URL(filePath: $0, directoryHint: .isDirectory)) }
-    }
-
+    private let oldFiles: String
     private let log: DrakkarLog
     private nonisolated let sources = Mutex<[SessionID: SessionTerminalSource]>([:])
     private var sessions: [SessionID: Session] = [:]
@@ -47,12 +42,11 @@ actor SessionSupervisor {
 
     /// - Parameters:
     ///   - folder: The sessions' folder, `<run folder>/sessions`.
-    ///   - files: The folder of what the sessions are given, a folder per session (`HostFolder.sessionFilesFolder`),
-    ///     which goes when the session does; `nil` when there is none.
+    ///   - oldFiles: `HostFolder.oldSessionFilesFolder`: a session's folder goes when it does.
     ///   - log: Where the sessions met and ended are told.
-    init(folder: String, files: String?, log: DrakkarLog) {
+    init(folder: String, oldFiles: String, log: DrakkarLog) {
         self.folder = folder
-        self.files = files
+        self.oldFiles = oldFiles
         self.log = log
     }
 
@@ -129,18 +123,15 @@ actor SessionSupervisor {
 
     /// Removes the files of the sessions whose sockets are gone: they ended while no daemon ran.
     private func removeFilesOfEndedSessions() {
-        guard let files else { return }
-        for name in POSIX.names(in: files) {
+        for name in POSIX.names(in: oldFiles) {
             guard let id = SessionID(name), sessions[id] == nil, access(folder + "/" + name + ".sock", F_OK) != 0
             else { continue }
             removeFiles(of: id)
         }
-        pastes?.removeUnreadFirst()
     }
 
     private func removeFiles(of id: SessionID) {
-        guard let files else { return }
-        let path = files + "/" + id.rawValue
+        let path = oldFiles + "/" + id.rawValue
         if !POSIX.removeTree(path), errno != ENOENT {
             log.error("The files of session \(id) cannot be removed", error: SystemError("rmdir", path: path))
         }

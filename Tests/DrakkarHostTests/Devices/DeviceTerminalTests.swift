@@ -239,11 +239,42 @@ struct DeviceTerminalTests {
         let attributes = try FileManager.default.attributesOfItem(atPath: second)
         #expect(attributes[.posixPermissions] as? Int == 0o600)
         #expect(terminal.typed.isEmpty)
+        #expect(try await read(second, by: device) == [1])
+        for path in ["/etc/hosts", "\(second)x", "\(second)/../../../../../etc/hosts"] {
+            await #expect(throws: HostError.notFound) { try await read(path, by: device) }
+        }
         await #expect(throws: HostError.refused(.tooLarge)) {
             try await device.call(uploading: [UInt8](repeating: 0, count: TerminalPaste.limit + 1)) { stream in
                 (.terminalPasteUpload, TerminalPasteParams(sessionId: session, name: "a", upload: stream))
             }
         }
         await isNoTerminal(shell, to: device)
+    }
+
+    @Test func aDeviceReadsOnlySoManyFilesAtOnce() async throws {
+        let folder = try TempFolder()
+        let pastes = PastedFiles(folder: folder.url.appending(path: "files"))
+        let bytes = (0..<3_000_000).map { UInt8(truncatingIfNeeded: $0) }
+        let path = try pastes.keep(bytes, named: "a")
+        let host = InProcessHost(platform: RecordingPlatform(terminals: DirectTerminals(pastes: pastes)))
+        let device = try await MacWithDevices.client(of: host, as: .device(Self.device))
+        var streams: [InboundStream] = []
+        for _ in 0..<DeviceRights.mostFilesOnTheirWay {
+            streams.append(try await device.open(.agentFileRead, AgentFileReadParams(path: path)).stream)
+        }
+        await #expect(throws: HostError.refused(.tooMuchAtOnce)) { try await read(path, by: device) }
+        // Together: what one stream has not taken holds the window of the connection.
+        try await withThrowingTaskGroup { group in
+            for stream in streams {
+                group.addTask { try await StreamedAnswer.readBytes(from: stream, byteLimit: TerminalPaste.limit) }
+            }
+            for try await read in group { #expect(read == bytes) }
+        }
+        #expect(await eventuallyRead { try? await read(path, by: device) } == bytes)
+    }
+
+    private func read(_ path: String, by device: HostClient) async throws -> [UInt8] {
+        let stream = try await device.open(.agentFileRead, AgentFileReadParams(path: path)).stream
+        return try await StreamedAnswer.readBytes(from: stream, byteLimit: TerminalPaste.limit)
     }
 }

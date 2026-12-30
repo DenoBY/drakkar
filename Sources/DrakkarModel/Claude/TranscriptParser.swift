@@ -468,10 +468,12 @@ private struct TranscriptBuilder: Sendable {
         text.hasPrefix("[Request interrupted by user") && text.hasSuffix("]") && !text.dropLast().contains("]")
     }
 
-    /// `[Image: source: …/12.png]` in a meta record is how Claude Code logs an image of the prompt above.
+    /// `[Image: source: …/12.png]` in a meta record is how Claude Code logs an image of the prompt above; the sizes of
+    /// a large one follow its path after a comma.
     private mutating func addImageAttachments(_ text: String) {
-        for match in text.matches(of: /\[Image: source: (.+?)\]/) {
-            items.append(.attachment(label: "[Image #\(TranscriptParser.imageName(String(match.output.1)))]"))
+        for match in text.matches(of: /\[Image: source: ([^,\]]+)[,\]]/) {
+            let path = String(match.output.1)
+            items.append(.attachment(label: "[Image #\(TranscriptParser.imageName(path))]", path: path))
         }
     }
 
