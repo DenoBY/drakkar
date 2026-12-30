@@ -31,10 +31,15 @@
                     let folder = HostFolder(home: home.path)
                     sessions = SessionSupervisor(
                         folder: try folder.runFolder() + "/sessions",
-                        files: nil,
+                        oldFiles: folder.oldSessionFilesFolder,
                         log: .silent
                     )
-                    var terminals = SessionTerminals(folder: folder, sessions: sessions, log: .silent)
+                    var terminals = SessionTerminals(
+                        folder: folder,
+                        sessions: sessions,
+                        pastes: nil,
+                        log: .silent
+                    )
                     terminals.hostProgram = try LinuxMachines.require("local").hostProgram
                     host = InProcessHost(
                         role: .server,

@@ -584,6 +584,11 @@ extension HostEngine {
         }
         machine.engineLink.follow { [weak self] in self }
         followDevices(given, machine)
+        if let pastes = given.platform.terminals.pastes {
+            background.follow {
+                repeat { pastes.removeUnused() } while (try? await Task.sleep(for: .seconds(24 * 3600))) != nil
+            }
+        }
     }
 
     private nonisolated func followDevices(_ given: Given, _ machine: SessionParts) {

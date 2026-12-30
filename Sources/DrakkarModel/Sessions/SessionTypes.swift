@@ -92,7 +92,7 @@ package enum TranscriptItem: Codable, Sendable, Hashable {
     /// Markdown text of an answer.
     case answer(markdown: String)
     /// An image or file attached to the prompt above, such as `[Image #2]`.
-    case attachment(label: String)
+    case attachment(label: String, path: String? = nil)
     /// A tool call such as `Bash(git status)` with its output under `⎿`.
     case toolCall(ToolCall)
     /// A file edit with its diff.

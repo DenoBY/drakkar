@@ -100,7 +100,8 @@ package enum CodexTranscript {
             case "text":
                 let text = part["text"]?.stringValue ?? ""
                 typed.append(CodexQuestionReply(text)?.words ?? text)
-            case "image", "localImage": attached.append(.attachment(label: "[Image]"))
+            case "image", "localImage":
+                attached.append(.attachment(label: "[Image]", path: part["path"]?.stringValue))
             case "audio", "localAudio": attached.append(.attachment(label: "[Audio]"))
             case "skill", "mention": attached.append(.attachment(label: part["name"]?.stringValue ?? ""))
             default: break

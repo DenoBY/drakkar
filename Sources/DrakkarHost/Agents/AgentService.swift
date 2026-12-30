@@ -51,6 +51,7 @@ struct AgentService: CallService {
     private let begun = CallsUnderWay<HostEngine.Peer>()
     private let said = CallsUnderWay<HostEngine.Peer>()
     private let files = CallsUnderWay<HostEngine.Peer>()
+    private let reads = CallsUnderWay<HostEngine.Peer>()
 
     var group: String { "agent" }
 
@@ -196,8 +197,8 @@ struct AgentService: CallService {
             let place = try begun.begin(of: call.peer, atMost: call.peer.mostBeginnings)
             defer { place.end() }
             return .value(try await beginnings.begin(params, from: call.peer.device))
-        case RPCMethod.agentFileUpload.name:
-            return .value(try await keepFile(try call.params(AgentFileParams.self), of: call))
+        case RPCMethod.agentFileUpload.name, RPCMethod.agentFileRead.name:
+            return try await answerAboutFile(call)
         case RPCMethod.agentApplied.name:
             await (try engine()).windowApplied(try call.params(WorkspaceToolApplied.self), by: call.origin)
             return .value(Empty())
@@ -219,6 +220,13 @@ struct AgentService: CallService {
         }
     }
 
+    private func answerAboutFile(_ call: HostCall) async throws -> CallReply {
+        if call.method == RPCMethod.agentFileRead.name {
+            return try readFile(try call.params(AgentFileReadParams.self).path, for: call.peer)
+        }
+        return .value(try await keepFile(try call.params(AgentFileParams.self), of: call))
+    }
+
     private func keepFile(_ params: AgentFileParams, of call: HostCall) async throws -> AgentFileAnswer {
         do {
             let place = try files.begin(of: call.peer, atMost: call.peer.mostFilesOnTheirWay)
@@ -229,6 +237,18 @@ struct AgentService: CallService {
         } catch {
             await call.connection.discard(params.upload)
             throw error
+        }
+    }
+
+    private func readFile(_ path: String, for peer: HostEngine.Peer) throws -> CallReply {
+        guard let pastes = terminals.pastes else { throw HostError.refused(.notOnThisMachine) }
+        let read = try reads.begin(of: peer, atMost: peer.mostFilesOnTheirWay)
+        let bytes = try pastes.read(path)
+        // Until the client took it all: files nobody takes would fill the memory.
+        return .live { stream in
+            try? await stream.write(bytes)
+            read.end()
+            stream.finish()
         }
     }
 

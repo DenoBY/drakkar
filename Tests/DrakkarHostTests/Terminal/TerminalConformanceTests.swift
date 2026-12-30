@@ -295,14 +295,16 @@ extension HostSuites {
         }
 
         @Test(arguments: HostKind.runningSessions)
-        func pastedFileLiesInTheSessionsFolderUntilTheSessionEnds(kind: HostKind) async throws {
+        func pastedFileOutlivesTheSession(kind: HostKind) async throws {
             let client = try await connectedClient(of: try kind.start())
             let id = try await open(["sh", "-c", "read path; cat \"$path\"; printf '\\n'; exec cat"], on: client)
             let screen = try await TerminalScreen.attach(id, resume: nil, size: Self.size, on: client)
             let first = try await paste(Array("pasted-bytes".utf8), "Screen Shot 1.png", id, on: client)
             let second = try await paste(Array("again".utf8), "Screen Shot 1.png", id, on: client)
-            #expect(first.hasSuffix("/sessions/\(id)/1/Screen_Shot_1.png"))
-            #expect(second.hasSuffix("/sessions/\(id)/2/Screen_Shot_1.png"))
+            #expect(first != second)
+            for path in [first, second] {
+                #expect(path.contains("/files/chat_files/") && path.hasSuffix("/Screen_Shot_1.png"))
+            }
             try screen.type(first + "\r")
             #expect(await eventually { screen.text.contains("pasted-bytes") })
 
@@ -312,14 +314,16 @@ extension HostSuites {
                     await (try? client.call(.terminalList, Empty()))?.contains { $0.sessionId == id } == false
                 }
             )
-            // The daemon removed the session's files as it saw the session end.
             let check = try await open(
                 ["sh", "-c", "test -e '\(first)' && echo kept || echo gone; exec cat"],
                 on: client
             )
             let after = try await TerminalScreen.attach(check, resume: nil, size: Self.size, on: client)
             #expect(await eventually { after.text.contains("gone") || after.text.contains("kept") })
-            #expect(after.text.contains("gone"))
+            #expect(after.text.contains("kept"))
+            let stream = try await client.open(.agentFileRead, AgentFileReadParams(path: second)).stream
+            let read = try await StreamedAnswer.readBytes(from: stream, byteLimit: TerminalPaste.limit)
+            #expect(read == Array("again".utf8))
             _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: check))
             await #expect(throws: HostError.notFound) { try await paste(Array("x".utf8), "a.png", id, on: client) }
         }

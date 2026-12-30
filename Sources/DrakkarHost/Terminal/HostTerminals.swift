@@ -42,7 +42,7 @@ package protocol HostTerminals: Sendable {
     /// - Throws: `HostError.notFound` for a session that does not run.
     func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground
 
-    /// Puts a file into the session's folder, for its program to read.
+    /// Keeps a file for the session's program to read.
     ///
     /// - Parameters:
     ///   - bytes: The file's contents.
@@ -97,7 +97,7 @@ package struct DirectTerminals: HostTerminals {
     private let sources: @Sendable (TerminalSessionID) -> (any TerminalSource)?
 
     package init(
-        pastes: PastedFiles = .ofThisMac,
+        pastes: PastedFiles? = nil,
         source: @escaping @Sendable (TerminalSessionID) -> (any TerminalSource)? = { _ in nil }
     ) {
         self.pastes = pastes
@@ -148,7 +148,9 @@ package struct DirectTerminals: HostTerminals {
     {
         guard sources(session) != nil, let pastes else { throw .notFound }
         do {
-            return try pastes.keep(bytes, named: name, inFolderOfChecked: session.rawValue)
+            return try pastes.keep(bytes, named: name)
+        } catch let refusal as HostError {
+            throw refusal
         } catch {
             DrakkarLog(.terminal).error("A file pasted into a terminal cannot be kept", error: error)
             throw .internal
