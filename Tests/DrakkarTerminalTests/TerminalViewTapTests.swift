@@ -163,6 +163,7 @@ extension TerminalViewTapTests {
             await Task.yield()
         }
         _ = try await original.settle()
+        #expect(await tap.next() == .gap)
         let first = try #require(await tap.next())
         guard case .snapshot(.screen, let bytes, _) = first else {
             Issue.record("the flood is still queued")

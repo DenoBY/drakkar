@@ -273,8 +273,7 @@ actor SessionAnswers {
             return try await session.copy(on: connection)
         case RPCMethod.sessionCopySnapshot.name:
             let asked = try params(SessionCopySnapshotParams.self, message)
-            let scope = asked.withScrollback ? TerminalSnapshotScope.scrollback : .screen
-            let epoch = try await session.requestSnapshot(scope, of: asked.streamId, on: connection)
+            let epoch = try await session.requestSnapshot(asked.scope, of: asked.streamId, on: connection)
             return SessionCopySnapshotAsked(epochBefore: epoch)
         case RPCMethod.sessionAgent.name:
             hello.agent = try params(SessionAgentParams.self, message).agent

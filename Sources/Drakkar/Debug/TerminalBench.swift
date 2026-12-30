@@ -135,7 +135,7 @@ final class TerminalBench {
             case .output(let taken):
                 output += Double(taken.count)
                 bytes = Double(taken.count)
-            case .resized: bytes = 0
+            case .resized, .gap: bytes = 0
             }
             if reader == .slow { try? await Task.sleep(for: .seconds(bytes / slowBytesPerSecond)) }
             if reader == .stuck { try? await Task.sleep(for: .seconds(3600)) }

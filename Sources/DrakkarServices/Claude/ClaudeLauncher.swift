@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarLocalFiles
 import DrakkarModel
 import Foundation
 
@@ -14,6 +15,7 @@ package struct ClaudeLauncher: AgentLauncher {
     private let agent = ClaudeAgent()
     private let endpoint: HookEndpoint
     private let files: ClaudeLaunchFiles
+    private let firstFiles: FirstFiles?
     /// The proxy exceptions panes inherit, by spelling.
     private let paneNoProxy: [String: String]
     /// What the environment panes inherit holds under names that read as secrets.
@@ -24,12 +26,15 @@ package struct ClaudeLauncher: AgentLauncher {
     /// - Parameters:
     ///   - endpoint: The running hook server.
     ///   - files: Without clean settings among them, clean starts fail.
+    ///   - firstFiles: The files of the first message, which `claude` reads without asking.
     ///   - environment: The environment panes inherit, for the user's proxy exceptions.
     package init(
         endpoint: HookEndpoint,
         files: ClaudeLaunchFiles,
+        firstFiles: FirstFiles? = nil,
         environment: [String: String] = SessionEnvironment.current
     ) {
+        self.firstFiles = firstFiles
         self.endpoint = endpoint
         self.files = files
         paneNoProxy = environment.filter { Self.noProxyNames.contains($0.key) }
@@ -49,6 +54,7 @@ package struct ClaudeLauncher: AgentLauncher {
             for: AgentCommandRequest(
                 session: start,
                 addedFolders: place.additionalDirectories.map { $0.path(percentEncoded: false) },
+                filesReadWithoutAsking: start.prompt.flatMap { firstFiles?.named(in: $0) } ?? [],
                 profile: place.profile,
                 flowFolders: place.flowFolders.map { $0.path(percentEncoded: false) },
                 model: place.model,

@@ -94,6 +94,19 @@ struct SessionHoldParams: Codable, Sendable {
 struct SessionCopySnapshotParams: Codable, Sendable {
     var streamId: UInt32
     var withScrollback: Bool
+    /// A session of an older build does not know it and answers with the whole scrollback.
+    var rowsOfTail: Int?
+
+    init(streamId: UInt32, _ scope: TerminalCopyScope) {
+        self.streamId = streamId
+        withScrollback = scope != .screen
+        if case .tail(let rows) = scope { rowsOfTail = rows }
+    }
+
+    var scope: TerminalCopyScope {
+        guard withScrollback else { return .screen }
+        return rowsOfTail.map { .tail(rows: $0) } ?? .scrollback
+    }
 }
 
 struct SessionCopySnapshotAsked: Codable, Sendable {

@@ -16,13 +16,14 @@ actor TerminalSession {
         let connection: FrameConnection
         let stream: UInt32
         var epoch: UInt32
-        /// The snapshot it waits for the stream to reach ground for; it gets no live bytes until then.
+        /// The snapshot it waits for the stream to reach ground for.
         var awaits: TerminalSnapshotScope?
         /// Passes the client's input on; it ends with the attachment.
         var input: Task<Void, Never>?
         var isCopy = false
 
         var awaitsSnapshot: Bool { awaits != nil }
+        var takesOutput: Bool { awaits == nil || isCopy && epoch > 0 }
     }
 
     private let terminal: HeadlessTerminal
@@ -176,7 +177,7 @@ actor TerminalSession {
         let key = AttachmentKey(connection: ObjectIdentifier(connection), stream: stream)
         guard let copy = attachments[key], copy.isCopy else { throw .notFound }
         let epochBefore = lastEpoch
-        attachments[key]?.awaits = copy.awaits == .scrollback ? .scrollback : scope
+        attachments[key]?.awaits = max(copy.awaits ?? scope, scope)
         if terminal.isAtGround { takeAwaitedSnapshots() }
         return epochBefore
     }
@@ -244,7 +245,7 @@ actor TerminalSession {
         guard size != terminal.size else { return }
         terminal.resize(size)
         pty.resize(size)
-        for copy in attachments.values where copy.isCopy && !copy.awaitsSnapshot {
+        for copy in attachments.values where copy.isCopy && copy.takesOutput {
             send([], from: ring.end, to: copy)
         }
     }
@@ -271,7 +272,7 @@ actor TerminalSession {
         guard !bytes.isEmpty else { return }
         let at = ring.end
         ring.append(bytes)
-        let live = attachments.values.filter { !$0.awaitsSnapshot }
+        let live = attachments.values.filter(\.takesOutput)
         guard !live.isEmpty else { return }
         let array = Array(bytes)
         for attachment in live {
@@ -325,11 +326,11 @@ actor TerminalSession {
     private func takeAwaitedSnapshots() {
         let waiting = attachments.filter(\.value.awaitsSnapshot)
         guard !waiting.isEmpty else { return }
-        var snapshots: [TerminalSnapshotScope: [UInt8]] = [:]
+        var snapshots: [TerminalSnapshotScope: (TerminalSnapshotScope, [UInt8])] = [:]
         for (key, var attachment) in waiting {
-            guard let scope = attachment.awaits else { continue }
-            let snapshot = snapshots[scope] ?? terminal.snapshot(scope)
-            snapshots[scope] = snapshot
+            guard let asked = attachment.awaits else { continue }
+            let (scope, snapshot) = snapshots[asked] ?? terminal.snapshot(answering: asked)
+            snapshots[asked] = (scope, snapshot)
             lastEpoch += 1
             attachment.epoch = lastEpoch
             attachment.awaits = nil

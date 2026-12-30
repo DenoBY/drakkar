@@ -24,19 +24,40 @@ package struct AgentBeginParams: Codable, Hashable, Sendable {
     /// What a new workspace is called, taken from `text` without it: a server cannot spell a name of another script in
     /// Latin letters, a client can.
     package var name: String?
+    package var files: [UUID]?
 
     package init(
         what: AgentBeginning,
         agent: AgentKind? = nil,
         model: String? = nil,
         text: String? = nil,
-        name: String? = nil
+        name: String? = nil,
+        files: [UUID]? = nil
     ) {
         self.what = what
         self.agent = agent
         self.model = model
         self.text = text
         self.name = name
+        self.files = files
+    }
+}
+
+package struct AgentFileParams: Codable, Hashable, Sendable {
+    package var name: String
+    package var upload: UInt32
+
+    package init(name: String, upload: UInt32) {
+        self.name = name
+        self.upload = upload
+    }
+}
+
+package struct AgentFileAnswer: Codable, Hashable, Sendable {
+    package var id: UUID
+
+    package init(id: UUID) {
+        self.id = id
     }
 }
 
@@ -86,6 +107,7 @@ package struct AgentBeginRefusal: Codable, Hashable, Sendable {
         package static let taskTaken = Reason(rawValue: "taskTaken")
         package static let nothingToDo = Reason(rawValue: "nothingToDo")
         package static let notStarted = Reason(rawValue: "notStarted")
+        package static let fileGone = Reason(rawValue: "fileGone")
     }
 
     package var reason: Reason
@@ -120,6 +142,10 @@ package struct WindowApply: Codable, Hashable, Sendable {
 
 extension RPCMethod where Params == AgentBeginParams, Result == AgentBeginAnswer {
     package static var agentBegin: Self { Self("agent.begin", changesState: true) }
+}
+
+extension RPCMethod where Params == AgentFileParams, Result == AgentFileAnswer {
+    package static var agentFileUpload: Self { Self("agent.file.upload", changesState: true) }
 }
 
 extension RPCMethod where Params == WorkspaceToolApplied, Result == Empty {

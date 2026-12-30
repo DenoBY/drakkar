@@ -10,7 +10,7 @@ extension ClaudeAgent {
     ///
     /// The order is fixed: the session, `--model`, `--add-dir` for each folder, then the tools (a regular start's
     /// `--plugin-dir` for each plugin and `--mcp-config`; a clean start's `--permission-mode` and the MCP config with Drakkar's tools
-    /// allowed; a session of an automation's own), then `--settings`, and last `-- <prompt>`.
+    /// allowed; a session of an automation's own), the files it reads without asking, then `--settings`, and last `-- <prompt>`.
     package func command(for request: AgentCommandRequest) throws(AgentLaunchError) -> AgentCommand {
         guard let written = request.files.read(as: ClaudeLaunchFiles.self),
             let settings = request.profile == .regular ? written.settings : written.cleanSettings
@@ -25,6 +25,9 @@ extension ClaudeAgent {
         var arguments = ClaudeCommandLine.sessionArguments(for: request.session)
         arguments += request.modelArgument.map { [ClaudeCommandLine.modelOption, $0] } ?? []
         arguments += folders.flatMap { [ClaudeCommandLine.addDirOption, $0] }
+        tools += request.filesReadWithoutAsking.compactMap(ClaudeCommandLine.rule(toRead:)).flatMap {
+            [ClaudeCommandLine.allowedToolsOption, $0]
+        }
         tools += [ClaudeCommandLine.settingsOption, settings.path(percentEncoded: false)]
         arguments += tools
         // The prompt goes last, after `--`: Claude Code starts interactive and sends it.

@@ -17,6 +17,31 @@ struct SnapshotReplayTests {
         #expect(replay.checks == 80 && replay.underAlternate > 0)
         #expect(replay.faults.isEmpty, "\(replay.faults.first ?? "")")
     }
+
+    @Test(arguments: [false, true])
+    func tailHoldsTheLastRowsAndSaysWhenItHoldsAll(isUnderAlternate: Bool) throws {
+        let size = TerminalSize(cols: 40, rows: 10)
+        let host = try HeadlessTerminal(size: size)
+        for number in 0..<300 {
+            let text = String(repeating: "x", count: number % 90)
+            host.feed(Array("\u{1B}[3\(number % 8)mrow \(number)\u{1B}[0m \(text)\r\n".utf8))
+        }
+        let whole = Grid(host)
+        if isUnderAlternate { host.feed(Array("\u{1B}[?1049hfullscreen".utf8)) }
+        let above = whole.totalRows - Int(size.rows)
+        for rows in [1, 100, above - 1, above, above + 1, 20_000] {
+            let (scope, bytes) = host.snapshot(answering: .tail(rows: rows))
+            #expect(scope == (rows < above ? .tail(rows: rows) : .scrollback))
+            let copy = try HeadlessTerminal(size: size)
+            copy.feed(bytes)
+            #expect(Grid(copy).screen == Grid(host).screen)
+            if isUnderAlternate { copy.feed(Array("\u{1B}[?1049l".utf8)) }
+            let grid = Grid(copy)
+            #expect(grid.totalRows == min(rows, above) + Int(size.rows))
+            #expect(whole.text.hasSuffix(grid.text))
+            #expect(grid.cursor == whole.cursor)
+        }
+    }
 }
 
 final class SnapshotReplay {

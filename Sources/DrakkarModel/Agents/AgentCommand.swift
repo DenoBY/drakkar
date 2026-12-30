@@ -32,6 +32,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
     ///
     /// The projects a workspace of a folder of several left out, or the project a session of an automation reads.
     package var addedFolders: [String]
+    package var filesReadWithoutAsking: [String]
     /// What Drakkar gives the agent.
     package var profile: AgentLaunchProfile
     package var folder: String?
@@ -56,6 +57,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
     package init(
         session: AgentStart,
         addedFolders: [String],
+        filesReadWithoutAsking: [String] = [],
         profile: AgentLaunchProfile,
         folder: String? = nil,
         flowFolders: [String],
@@ -70,6 +72,7 @@ package struct AgentCommandRequest: Sendable, Hashable {
         self.session = session
         self.model = model
         self.addedFolders = addedFolders
+        self.filesReadWithoutAsking = filesReadWithoutAsking
         self.profile = profile
         self.folder = folder
         self.flowFolders = flowFolders

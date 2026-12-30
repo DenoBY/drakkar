@@ -25,15 +25,12 @@ import Testing
                 }
             }
             #expect(await eventually { first.received > 1000 })
-            async let late = stand.look()
-            #expect(await eventually { stand.clock.sleeping == 1 })
-            stand.clock.advance(by: .seconds(1))
-            let second = try await late
+            let second = try await stand.look()
             await program.value
             #expect(await eventually { first.isUpToDate && second.isUpToDate })
             #expect(first.faults.isEmpty, "\(first.faults)")
             #expect(second.faults.isEmpty, "\(second.faults)")
-            #expect(second.snapshots.count == 1)
+            #expect(first.snapshots.count == 1 && second.snapshots.count == 1)
             #expect(stand.terminal.opened == 1)
         }
 
@@ -43,7 +40,8 @@ import Testing
             #expect(await eventually { slow.snapshots.count == 1 })
             stand.clock.advance(by: .seconds(1))
             let quick = try await stand.look()
-            #expect(await eventually { quick.snapshots.count == 1 && slow.snapshots.count == 2 })
+            #expect(await eventually { quick.snapshots.count == 1 })
+            #expect(slow.snapshots.count == 1)
             slow.reading.close()
             let line = [UInt8](repeating: 0x61, count: 10_000)
             for _ in 0..<300 {
@@ -56,7 +54,7 @@ import Testing
             stand.clock.advance(by: .seconds(1))
             slow.reading.open()
             #expect(await eventually { slow.isUpToDate })
-            #expect(slow.snapshots.count == 3)
+            #expect(slow.snapshots.count == 2)
             #expect(slow.received < TerminalCopyLimits.queuedOutput)
             #expect(slow.faults.isEmpty, "\(slow.faults)")
             stand.terminal.print("on")
@@ -77,20 +75,47 @@ import Testing
             #expect(screen.faults.isEmpty, "\(screen.faults)")
         }
 
-        @Test func snapshotsAreASecondApart() async throws {
+        @Test func whatTheTerminalDroppedComesAsAScreenToAllInAnotherPlace() async throws {
+            let stand = await Stand()
+            let screens = [try await stand.look(), try await stand.look()]
+            #expect(await eventually { screens.allSatisfy { $0.snapshots.count == 1 } })
+            stand.terminal.print("one")
+            #expect(await eventually { screens.allSatisfy(\.isUpToDate) })
+            stand.terminal.snapping.close()
+            stand.terminal.print("two")
+            stand.terminal.dropOutput()
+            stand.terminal.print("three")
+            stand.terminal.snapping.open()
+            #expect(await eventually { screens.allSatisfy(\.isUpToDate) })
+            stand.terminal.print("four")
+            #expect(await eventually { screens.allSatisfy(\.isUpToDate) })
+            for screen in screens {
+                #expect(screen.snapshots.count == 2)
+                let places = screen.snapshots.map(\.offset)
+                #expect(places[1] > places[0] + 3)
+                #expect(screen.faults.isEmpty, "\(screen.faults)")
+            }
+        }
+
+        @Test func snapshotsAreThreeASecond() async throws {
             let stand = await Stand()
             let screen = try await stand.look()
             #expect(await eventually { screen.snapshots.count == 1 })
+            for count in 2...3 {
+                await screen.feed.requestHistory()
+                #expect(await eventually { screen.snapshots.count == count })
+            }
             for _ in 0..<5 {
                 await screen.feed.requestHistory()
                 await screen.feed.resync()
             }
             #expect(await eventually { stand.clock.sleeping == 1 })
             stand.clock.advance(by: .milliseconds(999))
-            #expect(stand.terminal.copy?.requests.isEmpty == true)
+            #expect(stand.terminal.copy?.requests.count == 2)
             stand.clock.advance(by: .milliseconds(1))
-            #expect(await eventually { screen.snapshots.count == 2 })
+            #expect(await eventually { screen.snapshots.count == 4 })
             await screen.leave()
+            for _ in 1...2 { await (try await stand.look()).leave() }
             for _ in 0..<5 {
                 let attaching = Task { try await stand.look() }
                 #expect(await eventually { stand.clock.sleeping == 1 })
@@ -102,7 +127,7 @@ import Testing
             #expect(await eventually { stand.clock.sleeping == 1 })
             stand.clock.advance(by: .seconds(1))
             #expect(try await back.faults.isEmpty)
-            #expect(stand.terminal.opened == 2)
+            #expect(stand.terminal.opened == 4)
         }
 
         @Test func newSizeIsToldAndBringsANewScreen() async throws {
@@ -132,13 +157,48 @@ import Testing
             await reader.feed.requestHistory()
             #expect(await eventually { reader.snapshots.last?.scope == .scrollback })
             stand.terminal.print("on")
-            #expect(await eventually { reader.isUpToDate })
-            // The other missed what went into the history alone, and gets a screen.
-            #expect(await eventually { stand.clock.sleeping == 1 })
-            stand.clock.advance(by: .seconds(1))
-            #expect(await eventually { other.isUpToDate && other.snapshots.count == 2 })
-            #expect(other.snapshots.allSatisfy { $0.scope == .screen })
+            #expect(await eventually { reader.isUpToDate && other.isUpToDate })
+            #expect(other.snapshots.map(\.scope) == [.screen])
             for screen in [reader, other] { #expect(screen.faults.isEmpty, "\(screen.faults)") }
+        }
+
+        @Test func tailComesUnderTheFirstScreenAndLeavesTheOthersAlone() async throws {
+            let stand = await Stand()
+            for number in 0..<100 { stand.terminal.print("row \(number)\r\n") }
+            let screen = try await stand.look()
+            #expect(await eventually { screen.snapshots.count == 1 })
+            let printing = Task {
+                for number in 0..<500 {
+                    stand.terminal.print("more \(number)\r\n")
+                    if number.isMultiple(of: 20) { await Task.yield() }
+                }
+            }
+            let tail = try await stand.look(historyRows: 40)
+            await printing.value
+            #expect(await eventually { tail.isUpToDate && screen.isUpToDate })
+            #expect(tail.snapshots.map(\.scope) == [.tail(rows: 40)])
+            #expect(screen.snapshots.map(\.scope) == [.screen])
+            let whole = try await stand.look(historyRows: 600)
+            #expect(await eventually { whole.isUpToDate })
+            #expect(whole.snapshots.map(\.scope) == [.scrollback])
+            for one in [screen, tail, whole] { #expect(one.faults.isEmpty, "\(one.faults)") }
+        }
+
+        @Test func firstClientGetsTheTailToo() async throws {
+            let stand = await Stand()
+            for number in 0..<100 { stand.terminal.print("row \(number)\r\n") }
+            let first = try await stand.look(historyRows: 40)
+            #expect(await eventually { first.snapshots.last?.scope == .tail(rows: 40) })
+            #expect(first.faults.isEmpty, "\(first.faults)")
+        }
+
+        @Test func rowsOfATailHaveLimits() {
+            let limit = TerminalLimits.mostRowsOfTail
+            #expect(
+                [Int.min, 0, 1, limit, limit + 1, .max].map(TerminalLimits.history) == [
+                    .tail(rows: 1), .tail(rows: 1), .tail(rows: 1), .tail(rows: limit), .scrollback, .scrollback,
+                ]
+            )
         }
 
         enum Later: CaseIterable { case outputPastTheLimit, newSize }
@@ -638,18 +698,27 @@ import Testing
 
         func leave(_ caller: Caller) async { await engine.ended(caller.client.connection) }
 
-        func params(for session: TerminalSessionID, input: UInt32) -> TerminalAttachParams {
+        func params(
+            for session: TerminalSessionID,
+            input: UInt32,
+            historyRows: Int? = nil
+        ) -> TerminalAttachParams {
             TerminalAttachParams(
                 sessionId: session,
                 resume: TerminalPosition(epoch: 1, offset: 7),
                 size: TerminalSize(cols: 30, rows: 10),
-                inputStream: input
+                inputStream: input,
+                historyRows: historyRows
             )
         }
 
-        func look(as given: Caller? = nil, at session: TerminalSessionID? = nil) async throws -> CopyScreen {
+        func look(
+            as given: Caller? = nil,
+            at session: TerminalSessionID? = nil,
+            historyRows: Int? = nil
+        ) async throws -> CopyScreen {
             let caller = if let given { given } else { await caller() }
-            let params = params(for: session ?? self.session, input: caller.nextInput())
+            let params = params(for: session ?? self.session, input: caller.nextInput(), historyRows: historyRows)
             let input = await caller.host.inboundStream(params.inputStream)
             let feed = try await engine.attachTerminal(params, input: input, by: caller.client)
             return CopyScreen(try #require(feed as? TerminalCopyFeed), of: terminal, for: caller)
@@ -745,6 +814,7 @@ import Testing
         struct Snapshot {
             let scope: TerminalSnapshotScope
             let epoch: UInt32
+            let offset: UInt64
         }
 
         private struct State {
@@ -827,15 +897,23 @@ import Testing
             if state.missing != 0 { state.faults.append(Self.cutHistory) }
             let head = chunk.bytes.prefix { $0 != UInt8(ascii: ">") }
             let words = (String(validating: head.dropFirst(), as: UTF8.self) ?? "").split(separator: " ")
-            guard chunk.epoch > state.snapshots.last?.epoch ?? 0, words.count == 2, let position = Int(words[1]) else {
+            let numbers = words.dropFirst().compactMap { Int($0) }
+            guard chunk.epoch > state.snapshots.last?.epoch ?? 0, let position = numbers.first else {
                 state.faults.append("no start of a snapshot")
                 return
             }
-            let scope: TerminalSnapshotScope = words[0] == "screen" ? .screen : .scrollback
-            state.snapshots.append(Snapshot(scope: scope, epoch: chunk.epoch))
+            let held: Int
+            let scope: TerminalSnapshotScope
+            switch words[0] {
+            case "screen": (scope, held) = (.screen, 0)
+            case "tail": (scope, held) = (.tail(rows: 40), numbers.last ?? 0)
+            default: (scope, held) = (.scrollback, position)
+            }
+            if chunk.flags.contains(.hasEarlier) != (words[0] == "tail") { state.faults.append("a wrong flag") }
+            state.snapshots.append(Snapshot(scope: scope, epoch: chunk.epoch, offset: chunk.offset))
             state.position = position
             state.offset = chunk.offset
-            state.missing = head.count + 1 + (scope == .screen ? 0 : position) - chunk.bytes.count
+            state.missing = head.count + 1 + held - chunk.bytes.count
             if state.pausesIn == scope {
                 state.pausesIn = nil
                 reading.close()

@@ -390,12 +390,7 @@ extension HostEngine {
                 turns: machine.turnTold,
                 work: machine.workTold,
                 engine: machine.engineLink.narrowed { $0 },
-                beginnings: AgentBeginnings(
-                    lists: conversationLists(given, machine, serving),
-                    places: folders.places,
-                    machine: given.role.machine,
-                    engine: machine.engineLink.narrowed { $0 }
-                )
+                beginnings: AgentBeginnings(given, folders, machine, serving)
             ),
             ReviewService(
                 rollbacker: BlockRollbacker(git: folders.git, files: files),
@@ -485,21 +480,6 @@ extension HostEngine {
         return Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
     }
 
-    private static func conversationLists(
-        _ given: Given,
-        _ machine: SessionParts,
-        _ serving: ServiceParts
-    ) -> ConversationLists {
-        ConversationLists(
-            addresses: serving.addresses,
-            sessions: machine.sessions,
-            agents: given.adapters.registry,
-            scratch: given.adapters.scratch,
-            engine: machine.engineLink.narrowed { $0 },
-            log: given.platform.log
-        )
-    }
-
     private static func addressedServices(
         _ given: Given,
         _ folders: WorkspaceParts,
@@ -537,7 +517,7 @@ extension HostEngine {
                 log: given.platform.log
             ),
             ConversationsService(
-                lists: conversationLists(given, machine, serving),
+                lists: ConversationLists(given, machine, serving),
                 sessions: machine.sessions,
                 beats: machine.agentBeats,
                 watcher: given.platform.watcher
@@ -645,5 +625,36 @@ extension HostEngine {
         work.scheduleCount(on: self)
         let key = news.event.workspace.path(percentEncoded: false)
         publish(.workspaceListed(news.kind, news.event), key: key)
+    }
+}
+
+extension ConversationLists {
+    fileprivate init(_ given: HostEngine.Given, _ machine: HostEngine.SessionParts, _ serving: HostEngine.ServiceParts)
+    {
+        self.init(
+            addresses: serving.addresses,
+            sessions: machine.sessions,
+            agents: given.adapters.registry,
+            scratch: given.adapters.scratch,
+            engine: machine.engineLink.narrowed { $0 },
+            log: given.platform.log
+        )
+    }
+}
+
+extension AgentBeginnings {
+    fileprivate init(
+        _ given: HostEngine.Given,
+        _ folders: HostEngine.WorkspaceParts,
+        _ machine: HostEngine.SessionParts,
+        _ serving: HostEngine.ServiceParts
+    ) {
+        self.init(
+            lists: ConversationLists(given, machine, serving),
+            places: folders.places,
+            machine: given.role.machine,
+            files: given.platform.terminals.pastes,
+            engine: machine.engineLink.narrowed { $0 }
+        )
     }
 }

@@ -135,6 +135,8 @@ struct DeviceNumbersTests {
                 RPCMethod.agentBegin.name,
                 AgentBeginParams(what: .backlogTask(project: ProjectID(), number: 1), text: "t")
             ),
+            try call(RPCMethod.agentFileUpload.name, AgentFileParams(name: "a", upload: 1)),
+            try call(RPCMethod.agentModelSet.name, AgentModelParams(agentID: "gone", model: "m")),
             try call(RPCMethod.agentSay.name, AgentSayParams(agentID: "gone", text: "t")),
             try call(RPCMethod.agentInterrupt.name, AgentInterruptParams(agentID: "gone")),
             try call(RPCMethod.agentClose.name, AgentCloseParams(agentID: "gone", stopsWork: false)),
@@ -146,7 +148,8 @@ struct DeviceNumbersTests {
                     sessionId: session,
                     resume: TerminalPosition(epoch: 1, offset: 1),
                     size: size,
-                    inputStream: 1
+                    inputStream: 1,
+                    historyRows: 1
                 )
             ),
             try call(RPCMethod.terminalDetach.name, TerminalDetachParams(sessionId: session, streamId: 1)),

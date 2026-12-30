@@ -108,15 +108,16 @@ struct SessionTerminals: HostTerminals {
         _ = try await link(session)
         guard let id = SessionID(session.rawValue) else { throw .notFound }
         // The folder the supervisor removes with the session: a file anywhere else would stay.
-        guard let files = sessions.files else { throw .refused(.notOnThisMachine) }
+        guard let pastes else { throw .refused(.notOnThisMachine) }
         do {
-            return try PastedFiles(folder: URL(filePath: files, directoryHint: .isDirectory))
-                .keep(bytes, named: name, inFolderOfChecked: id.rawValue)
+            return try pastes.keep(bytes, named: name, inFolderOfChecked: id.rawValue)
         } catch {
             log.error("A paste into session \(id) cannot be kept", error: error)
             throw .internal
         }
     }
+
+    var pastes: PastedFiles? { sessions.pastes }
 
     func source(of session: TerminalSessionID) -> (any TerminalSource)? {
         SessionID(session.rawValue).flatMap(sessions.source(of:))

@@ -161,6 +161,8 @@ package struct DataFlags: OptionSet, Sendable, Hashable {
     /// It is for a client whose queue dropped DATA before the end: a send queue to a client sends it, this flag
     /// cleared, only after such a drop.
     package static let lastScreen = DataFlags(rawValue: 1 << 3)
+    /// The snapshot holds the last rows of the history alone: there are earlier ones.
+    package static let hasEarlier = DataFlags(rawValue: 1 << 4)
 }
 
 /// The payload of a `credit` frame.

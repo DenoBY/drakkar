@@ -20,26 +20,38 @@ struct TerminalCopyQueueTests {
         #expect(fitsNow)
     }
 
-    @Test(
-        "A snapshot owed takes the place of the queue; the screen never stands in for a scrollback still to come",
-        arguments: [TerminalCopyScope.screen, .scrollback]
-    )
-    mutating func owed(first: TerminalCopyScope) {
-        queue.add(snapshot: first, [1], 80)
-        add("after")
+    @Test("A snapshot asked for goes after what is queued, and only one of as much answers")
+    mutating func owed() {
+        add("before")
+        queue.owe(.tail(rows: 9))
         queue.owe(.screen)
-        #expect(queue.pieces.isEmpty)
-        #expect(queue.owed == first)
-        queue.owe(.screen)
-        #expect(queue.owed == first)
-        queue.owe(.scrollback)
-        #expect(queue.owed == .scrollback)
+        #expect(queue.owed == .tail(rows: 9) && !queue.awaitsSnapshot)
+        queue.add(snapshot: .tail(rows: 8), [1], 80)
+        #expect(queue.owed == .tail(rows: 9))
         queue.add(snapshot: .scrollback, [2], 80)
         #expect(queue.owed == nil)
-        let taken = queue.takeFirst()
-        #expect(taken == .snapshot(.scrollback, [2], 80))
-        queue.owe(.screen)
-        #expect(queue.owed == .screen)
+        #expect(
+            queue.pieces == [
+                .output(Array("before".utf8)), .snapshot(.tail(rows: 8), [1], 80), .snapshot(.scrollback, [2], 80),
+            ]
+        )
+    }
+
+    @Test(
+        "A reader behind loses the queue; the screen never stands in for a scrollback still to come",
+        arguments: [TerminalCopyScope.screen, .tail(rows: 9), .scrollback]
+    )
+    mutating func behind(first: TerminalCopyScope) {
+        queue.add(snapshot: first, [1], 80)
+        add("after")
+        queue.fallBehind()
+        #expect(queue.pieces == [.gap])
+        #expect(queue.owed == first && queue.awaitsSnapshot)
+        queue.add(snapshot: .screen, [2], 80)
+        #expect(queue.owed == (first == .screen ? nil : first) && !queue.awaitsSnapshot)
+        let half = String(repeating: "x", count: TerminalCopyLimits.queuedOutput / 2)
+        let fits = [add(half), add(half), add("x")]
+        #expect(fits == [true, true, false])
     }
 
     @Test("Of sizes one after another the last is enough for a reader that asks for it so")

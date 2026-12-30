@@ -71,6 +71,7 @@ private nonisolated final class PaneTerminalCopy: TerminalCopy {
         case .snapshot(let scope, let bytes, let grid): return .snapshot(scope, bytes, TerminalSize(grid))
         case .output(let bytes): return .output(bytes)
         case .resized(let grid): return .resized(TerminalSize(grid))
+        case .gap: return .gap
         }
     }
 

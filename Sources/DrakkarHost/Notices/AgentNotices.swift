@@ -135,7 +135,7 @@ enum AgentNotices {
             case .limitReached(let message, _): message
             default: nil
             }
-        return told.map(PlainMarkdown.text)
+        return told.map(PlainMarkdown.text).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private static func startAsk(of turn: AgentTurn) -> AgentAsk.Draft? {

@@ -22,6 +22,7 @@ package struct TerminalSourceContract: Sendable, CustomTestStringConvertible {
         Self(testDescription: "a held size outlasts the window's and gives way to its last", check: held),
         Self(testDescription: "a new size stands at its own place in the output", check: resized),
         Self(testDescription: "the scrollback comes when asked for, whatever else is asked", check: scrollback),
+        Self(testDescription: "a tail holds the last rows and drops no output", check: tail),
         Self(testDescription: "a copy opened later ends the one before and is not ended by it", check: reopened),
         Self(testDescription: "a terminal that ends gives all it wrote", check: finished),
     ]
@@ -105,6 +106,38 @@ package struct TerminalSourceContract: Sendable, CustomTestStringConvertible {
         }
         try await terminal.print("on")
         #expect(await copy.output(of: 2) == "on")
+    }
+
+    private static func tail(_ terminal: any PlayedTerminal) async throws {
+        for number in 0..<400 { try await terminal.print("row \(number)\r\n") }
+        let copy = try #require(await terminal.source.openCopy())
+        _ = await copy.next()
+        try await terminal.print("one ")
+        copy.requestSnapshot(.tail(rows: 50))
+        try await terminal.print("two")
+        var (output, tails) = ("", [String]())
+        while !output.contains("two") || tails.isEmpty, let piece = await copy.next() {
+            switch piece {
+            case .output(let bytes): output += String(validating: bytes, as: UTF8.self) ?? ""
+            case .snapshot(.tail(rows: 50), let bytes, _): tails.append(String(validating: bytes, as: UTF8.self) ?? "")
+            case .snapshot, .resized, .gap: Issue.record("neither the tail nor output: \(piece)")
+            }
+        }
+        #expect(output == "one two")
+        for asked in [5000, .max] {
+            copy.requestSnapshot(.tail(rows: asked))
+            guard case .snapshot(.scrollback, let bytes, _) = await copy.next() else {
+                Issue.record("a scrollback shorter than \(asked) rows is not whole")
+                return
+            }
+            let whole = String(validating: bytes, as: UTF8.self) ?? ""
+            let tail = try #require(tails.first)
+            let first = try #require(tail.firstRange(of: "row ")), last = try #require(tail.firstRange(of: "row 399"))
+            let rows = tail[first.lowerBound..<last.upperBound]
+            #expect(whole.contains(rows))
+            #expect((50...170).contains(rows.split(separator: "\r\n").count))
+        }
+        copy.close()
     }
 
     private static func reopened(_ terminal: any PlayedTerminal) async throws {

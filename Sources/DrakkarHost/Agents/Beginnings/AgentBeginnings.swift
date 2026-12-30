@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -35,6 +36,7 @@ struct AgentBeginnings: Sendable {
     let lists: ConversationLists
     let places: AgentPlaces
     let machine: AutomationToolMachine
+    let files: PastedFiles?
     let engine: EngineReach<any BeginningsEngine>
     private let conversations = TurnGates<AgentBeginning>()
 
@@ -65,6 +67,7 @@ struct AgentBeginnings: Sendable {
     {
         do throws(Stop) {
             try await requirePaired(device)
+            let params = try naming(params)
             if let running = await agentAlready(in: params.what) {
                 return .begun(try await goOn(running, with: params.text, from: device))
             }
@@ -80,6 +83,47 @@ struct AgentBeginnings: Sendable {
             case .refused(let refusal): return .refused(refusal)
             }
         }
+    }
+
+    // MARK: - Files
+
+    func keep(
+        _ params: AgentFileParams,
+        from device: HostEngine.DeviceID?,
+        reading upload: () async throws -> [UInt8]
+    ) async throws -> AgentFileAnswer {
+        guard let files else { throw HostError.refused(.notOnThisMachine) }
+        let bytes = try await upload()
+        guard let engine = try? engine(), await !engine.isolated({ $0.isRemoved(device) }) else {
+            throw HostError.cancelled
+        }
+        do {
+            return AgentFileAnswer(id: try files.keepFirst(bytes, named: params.name))
+        } catch let refusal as HostError {
+            throw refusal
+        } catch {
+            DrakkarLog(.agents).error("A file for an agent to start with cannot be kept", error: error)
+            throw HostError.internal
+        }
+    }
+
+    private func naming(_ params: AgentBeginParams) throws(Stop) -> AgentBeginParams {
+        guard let ids = params.files, !ids.isEmpty else { return params }
+        guard ids.count <= DeviceRights.mostFirstFiles else {
+            let most = "An agent starts with up to \(DeviceRights.mostFirstFiles) files."
+            throw .refused(AgentBeginRefusal(.notStarted, most))
+        }
+        let paths = ids.compactMap { files?.pathOfFirst($0) }
+        guard paths.count == ids.count else {
+            throw .refused(AgentBeginRefusal(.fileGone, "A file of this message is no longer there. Attach it again."))
+        }
+        var params = params
+        if case .newWorkspace = params.what, params.name == nil {
+            let isWritten = params.text?.trimming(.whitespacesAndNewlines).isEmpty == false
+            params.name = isWritten ? params.text : paths[0].split(separator: "/").last.map(String.init)
+        }
+        params.text = FirstFiles.text(params.text, naming: paths)
+        return params
     }
 
     private func requirePaired(_ device: HostEngine.DeviceID?) async throws(Stop) {
