@@ -25,6 +25,8 @@ package enum AgentNotice: Codable, Hashable, Sendable {
     case caution(agentID: String, AgentCaution?)
     /// The lines of its flow the agent in the pane `agentID` didn't take as it started; empty when it took them all.
     case flowRefusals(agentID: String, [FlowRefusal])
+    /// What the session of the agent in the pane `agentID` is called, as the host read or renamed it.
+    case titled(agentID: String, session: String, SessionTitle)
     /// The host follows the agent of the pane `agentID` no more: the pane closed, or its agent ended. The same pane may
     /// start one again.
     case gone(agentID: String)

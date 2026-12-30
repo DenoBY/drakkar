@@ -80,35 +80,17 @@ extension PaneModel {
     /// Reads the title of the pane's session after `event` from `sessions`, those of the pane's machine, while the
     /// session has none; `nil` when they cannot be read now.
     func readSessionTitle(after event: AgentEvent, from sessions: () -> (any SessionStore)?) {
-        guard event.subagentID == nil, event.endsTurn || event.resumesSession else { return }
+        guard event.mayHaveTitled else { return }
         // A title the agent writes after the turn's end is read at the next one.
-        guard kind.isAgent, names.title == nil, names.transcriptTitle == nil, hasTranscript,
+        guard kind.isAgent, !names.naming.hasTitle, hasTranscript,
             let session = sessionID, let sessions = sessions()
         else { return }
         let (directory, named) = (directory, AgentSession(agent: kind, id: session))
         Task { [weak self] in
             let title = await sessions.title(of: named, in: directory)
-            // Re-check after await: the pane may have closed or gone on in another session.
-            guard let self, sessionID == session else { return }
-            noteTitle(title)
+            // Re-check after await: the pane may have closed, gone on in another session or been renamed.
+            guard let self, sessionID == session, !names.naming.hasTitle else { return }
+            names.take(title)
         }
-    }
-
-    /// Takes what the session's transcript calls it: a title, or the first prompt the pane did not see.
-    func noteTitle(_ title: SessionTitle?) {
-        guard let title, !title.text.isEmpty else { return }
-        switch title.source {
-        case .custom, .generated: names.transcriptTitle = title.text
-        case .firstPrompt: if names.firstPrompt == nil { names.firstPrompt = title.text }
-        case .none: break
-        }
-    }
-}
-
-extension AgentEvent {
-    /// True for the start of a session the agent resumed: its transcript has what it is called.
-    var resumesSession: Bool {
-        if case .sessionStarted(.resume, _) = kind { return true }
-        return false
     }
 }

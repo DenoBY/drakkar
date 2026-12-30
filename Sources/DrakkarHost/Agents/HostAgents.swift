@@ -84,6 +84,7 @@ struct HostAgents {
     private var readers: [AgentKind: any AgentHookReader]
     private let adapters: HostAgentAdapters
     private(set) var records: [String: AgentRecord] = [:]
+    private var names: [String: SessionNaming] = [:]
 
     init(adapters: HostAgentAdapters) {
         self.adapters = adapters
@@ -164,7 +165,7 @@ struct HostAgents {
             return [notice]
         case .usage(let agentID, let kind, let usage):
             return read(.statusLine(usage, agent: kind), agentID: agentID, at: now).notices
-        case .turn, .caution, .flowRefusals, .gone:
+        case .turn, .caution, .flowRefusals, .titled, .gone:
             return [notice]
         }
     }
@@ -177,18 +178,44 @@ struct HostAgents {
     private mutating func keepRecord(of event: AgentEvent, at now: Date) -> [String] {
         var record = record(of: event.agent, agentID: event.paneID, sessionID: event.sessionID, at: now)
         if event.subagentID == nil, let status = event.status { record.status = status }
-        if event.subagentID == nil {
-            record.title = (event.sessionTitle ?? record.title ?? event.userPromptLine).flatMap(AgentTurn.listedLine)
-        }
+        if event.subagentID == nil { record.title = title(of: record, after: event) }
         // A claude started again in a shell pane may never have ended the last: its first status line is told even
         // when it reports what the last one did.
         if event.startsSession, event.subagentID == nil { record.usage = nil }
         if event.endsSession, event.subagentID == nil {
             // The agent's next session, after a `/clear` too, starts a record of its own.
-            records[record.key] = nil
+            drop(record.key)
             return [event.sessionID]
         }
         return [keep(record)?.sessionID].compactMap(\.self)
+    }
+
+    private mutating func title(of record: AgentRecord, after event: AgentEvent) -> String? {
+        var naming = names[record.key] ?? SessionNaming(missedStart: !event.startsConversation)
+        naming.take(event)
+        names[record.key] = naming
+        return naming.listed
+    }
+
+    func untitledSession(of key: String) -> AgentSession? {
+        guard let record = records[key], let agent = record.agent, names[key]?.hasTitle != true else { return nil }
+        return AgentSession(agent: agent, id: record.sessionID)
+    }
+
+    mutating func take(_ title: SessionTitle, of session: AgentSession, by key: String) -> Bool {
+        guard let record = records[key], record.sessionID == session.id, record.agent == session.agent else {
+            return false
+        }
+        var naming = names[key] ?? SessionNaming(missedStart: true)
+        naming.take(title)
+        names[key] = naming
+        records[key]?.title = naming.listed
+        return record.title != naming.listed
+    }
+
+    private mutating func drop(_ key: String) {
+        records[key] = nil
+        names[key] = nil
     }
 
     private mutating func readStatusLine(
@@ -216,10 +243,10 @@ struct HostAgents {
     /// Forgets `session` in every reader and drops the agent it was the session of.
     mutating func forget(session: String) {
         for kind in readers.keys { readers[kind]?.forget(session: session) }
-        for record in records.values where record.sessionID == session { records[record.key] = nil }
+        for record in records.values where record.sessionID == session { drop(record.key) }
     }
 
-    mutating func forget(pane agentID: String) { records[agentID] = nil }
+    mutating func forget(pane agentID: String) { drop(agentID) }
 
     /// Keeps `record`, dropping the agent heard of longest ago past ``limit``.
     ///
@@ -227,18 +254,26 @@ struct HostAgents {
     private mutating func keep(_ record: AgentRecord) -> AgentRecord? {
         records[record.key] = record
         guard records.count > Self.limit, let oldest = records.values.min(by: { $0.at < $1.at }) else { return nil }
-        records[oldest.key] = nil
+        drop(oldest.key)
         return oldest
     }
 
-    private func record(of agent: AgentKind, agentID: String?, sessionID: String, at now: Date) -> AgentRecord {
+    private mutating func record(of agent: AgentKind, agentID: String?, sessionID: String, at now: Date) -> AgentRecord
+    {
         var record =
             records[agentID ?? sessionID]
             ?? AgentRecord(agentID: agentID, sessionID: sessionID, status: nil, usage: nil, at: now)
         record.agent = agent
-        if record.sessionID != sessionID { record.title = nil }
+        if record.sessionID != sessionID {
+            record.title = nil
+            names[record.key] = nil
+        }
         record.sessionID = sessionID
         record.at = now
         return record
     }
+}
+
+extension SessionNaming {
+    fileprivate var listed: String? { shown.flatMap(AgentTurn.listedLine) }
 }

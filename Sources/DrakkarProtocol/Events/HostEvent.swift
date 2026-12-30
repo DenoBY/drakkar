@@ -53,6 +53,8 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     package static let servers = EventTopic(rawValue: "servers")
     package static let terminals = EventTopic(rawValue: "terminals")
     package static let limits = EventTopic(rawValue: "limits")
+    /// The tabs of agents the Mac's window has open on the machine (``OpenTabs``); `null` while no window tells them.
+    package static let openTabs = EventTopic(rawValue: "openTabs")
 }
 
 /// One entry of a host's event journal.

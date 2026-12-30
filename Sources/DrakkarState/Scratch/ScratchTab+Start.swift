@@ -249,6 +249,7 @@ extension ScratchTab {
         machine = server.host
         self.server = server
         folder = pane.directory
+        sessionTitle = self.pane?.names.shown ?? sessionTitle
         pane.names.saved = sessionTitle
         self.pane = pane
         guard let session else { return }

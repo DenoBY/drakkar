@@ -44,11 +44,13 @@ package struct ChangeSummary: Codable, Hashable, Sendable {
         self.removed = removed
     }
 
+    /// Leaves out the files git does not track, as the counts of the sidebar and of Review do.
     package init(of files: [FileChange]) {
+        let tracked = files.filter { $0.kind != .untracked }
         self.init(
-            files: files.count,
-            added: files.reduce(0) { $0 + ($1.additions ?? 0) },
-            removed: files.reduce(0) { $0 + ($1.deletions ?? 0) }
+            files: tracked.count,
+            added: tracked.reduce(0) { $0 + ($1.additions ?? 0) },
+            removed: tracked.reduce(0) { $0 + ($1.deletions ?? 0) }
         )
     }
 }

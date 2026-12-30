@@ -71,6 +71,7 @@ extension HostEngine: AgentTerminalsEngine {
             places.place(AgentPlacement(agentID: agent.agentID, workspace: agent.workspace))
         }
         turns.agents.resume(agent, at: turnNow())
+        turns.readTitle(of: agent.agentID, on: self)
         followAgentsLeft([agent.agentID])
     }
 

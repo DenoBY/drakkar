@@ -235,6 +235,7 @@ enum TabsScenario {
                 let title = try s.found(project.activeTab.map(project.tabState.title), "the new tab")
                 try ScenarioCheckFailure.requireEqual(title, count == 2 ? "shell" : "shell \(count - 1)", "its title")
                 let new = try s.found(strip.tabs.last, "the new tab in the strip")
+                try s.check(new.frame.width > 0, "the new tab laid out", got: "no width")
                 widths[title] = new.frame.width
                 full = strip.overflows
             }

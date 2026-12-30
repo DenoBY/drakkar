@@ -100,6 +100,17 @@ extension ServerAgents {
         let key = PathKey.normalized(started.workspace.folder)
         guard let workspace = ([store.main] + store.workspaces).first(where: { PathKey.normalized($0.path) == key })
         else { return nil }
+        if let session = started.sessionID.map({ AgentSession(agent: started.agent, id: $0) }),
+            let (tab, ended) = store.model.openPane(in: session), !ended.isUp
+        {
+            let pane = PaneModel(id: id, kind: started.agent, directory: ended.directory)
+            pane.names.saved = ended.names.shown
+            endServerSessions(of: [ended])
+            tab.replace(ended.id, with: pane)
+            reattachServerAgent(in: pane, to: started.session, or: Self.start(goingOnWith: started), of: store)
+            delegate?.scheduleSave()
+            return workspace
+        }
         let tab = TabModel(workspacePath: workspace.path)
         let pane = PaneModel(id: id, kind: started.agent, directory: workspace.path)
         tab.add(pane, beside: nil, axis: .sideBySide)
@@ -133,7 +144,10 @@ extension ServerAgents {
             let savedTab = started.sessionID.flatMap { session in
                 scratch.tabs.first { $0.machine == host && $0.session == session }
             }
-            guard savedTab?.pane == nil else { return true }
+            if let shown = savedTab?.pane {
+                guard !shown.isUp else { return true }
+                endServerSessions(of: [shown])
+            }
             let tab = savedTab ?? ScratchTab(kind: .agent, machine: host, store: scratch)
             tab.goOn(in: pane, session: started.sessionID, on: (host, client))
             scratch.adopt(tab)

@@ -156,6 +156,9 @@ extension AgentRuns {
         case .turn: break
         case .caution(let agentID, let caution): runningAgent(agentID)?.pane.launch.caution = caution
         case .flowRefusals(let agentID, let refusals): noteFlowRefusals(refusals, ofAgent: agentID)
+        case .titled(let agentID, let session, let title):
+            guard let pane = runningAgent(agentID)?.pane, pane.sessionID == session else { return }
+            pane.names.take(title)
         case .gone: break
         }
     }
@@ -434,13 +437,10 @@ extension PaneModel {
             // `/clear` and `/resume` go on in another conversation; a compaction or a fork in the same one.
             let otherConversation = [.startup, .clear, .resume].contains(reason)
             if otherConversation, sessionBefore != nil, sessionID != sessionBefore { names.forget() }
-        case .promptSubmitted(by: .user, _, let line):
-            hasTranscript = true
-            if names.firstPrompt == nil { names.firstPrompt = line }
         case .promptSubmitted: hasTranscript = true
         default: break
         }
-        if let title = event.sessionTitle, !title.isEmpty { names.title = title }
+        names.take(event)
     }
 }
 
@@ -458,7 +458,8 @@ extension AgentNotice {
         switch self {
         case .event(let event): event.paneID
         case .usage(let agentID, _, _): agentID
-        case .turn(let agentID, _, _), .caution(let agentID, _), .flowRefusals(let agentID, _), .gone(let agentID):
+        case .turn(let agentID, _, _), .caution(let agentID, _), .flowRefusals(let agentID, _),
+            .titled(let agentID, _, _), .gone(let agentID):
             agentID
         }
     }

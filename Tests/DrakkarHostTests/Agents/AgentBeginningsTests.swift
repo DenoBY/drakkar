@@ -380,6 +380,31 @@ import Testing
             await server.finish()
         }
 
+        @Test func aServerOffersAndStartsTheMainAgentFirstWhileItIsReady() async throws {
+            let server = try await ToolServer(otherAgents: { [FakeHostAdapter(setup: $0)] })
+            let (phone, project) = try await device(of: server)
+            let support = server.root.appending(path: "support", directoryHint: .isDirectory)
+            let folders = ServerAgentFolders(support: support, home: PathKey.plain(server.root), environment: [:])
+            let files = try FakeHostAdapter().writeServerFiles(
+                hookURL: "http://127.0.0.1:4100/hook",
+                token: "t",
+                in: folders,
+                env: [:]
+            )
+            await server.engine.useAgentFiles(files.files, for: .fake)
+            let cases: [(main: AgentKind?, offered: [AgentKind])] = [
+                (.fake, [.fake, .claude]), (.codex, [.claude, .fake]), (nil, [.claude, .fake]),
+            ]
+            for (main, offered) in cases {
+                try await server.tell(mainAgent: main)
+                #expect(try await HostProjects(client: phone).list().agents == offered)
+                let chat = try await begin(.chat(in: .main(project: project)), "Hi", by: phone)
+                let started = await server.engine.isolated { $0.creations.starts.started }
+                #expect(started[chat.agentID ?? ""]?.agent == offered.first)
+            }
+            await server.finish()
+        }
+
         @Test func aServerStartsChatsInItsFoldersAndInScratch() async throws {
             let server = try await ToolServer()
             let (phone, project) = try await device(of: server)

@@ -20,6 +20,16 @@ package enum WorkspaceSetupStatus: Sendable, Hashable {
     case fullSetupFailed(SetupFailure)
     /// The user stopped the full setup; the agent runs on.
     case fullSetupStopped(SetupFailure)
+
+    package var rowNote: String? {
+        switch self {
+        case .failed(let failure) where !failure.isRunning:
+            (["setup failed"] + (failure.projects.isEmpty ? [] : [failure.projects.joined(separator: ", ")]))
+                .joined(separator: " · ")
+        case .stopped(let stop) where !stop.isRunning: "setup stopped"
+        default: nil
+        }
+    }
 }
 
 /// A repository setup the user skipped.

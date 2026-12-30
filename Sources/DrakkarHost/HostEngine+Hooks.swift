@@ -117,6 +117,7 @@ extension HostEngine {
         case .pendingAsks: pendingAsks.snapshot
         case .terminals: agentTerminals.snapshot
         case .limits: (try? JSONValue(encoding: turns.accountLimits)) ?? .null
+        case .openTabs: openTabs.snapshot
         default: .null
         }
     }

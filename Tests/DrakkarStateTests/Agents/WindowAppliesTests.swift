@@ -288,6 +288,25 @@ struct WindowAppliesTests {
         #expect(inMain.name == "main")
     }
 
+    @Test("A session whose agent ended goes on in the tab it was left in, named as before")
+    func sessionOfEndedAgent() async throws {
+        let mac = try await Mac()
+        let id = UUID().uuidString.lowercased()
+        let session = Begin.Place.session(Self.summary(id, in: mac.harness.root), project: mac.harness.root)
+        let pane = try mac.pane(try await mac.begin(session).agentID)
+        #expect(await eventually { pane.command != nil })
+        let shown = mac.project.tabState.newTab(.shell)
+        mac.project.panePrograms.paneExited(pane, code: 0)
+        let (generation, tabs) = (pane.generation, mac.project.tabs.count)
+
+        let again = try await mac.begin(session, model: "opus")
+        #expect(again.agentID == pane.agentID)
+        #expect(mac.project.tabs.count == tabs && mac.project.activeTabID == shown.id)
+        #expect(await eventually { pane.generation > generation && pane.exit == nil })
+        let command = try #require(pane.command?.command)
+        #expect(command.contains("--resume \(id)") && command.contains("--model opus"), "\(command)")
+    }
+
     @Test("An Inbox item's chat goes on behind its card, which the user goes on reading")
     func inboxItem() async throws {
         let fixture = try AutomationsFixture()

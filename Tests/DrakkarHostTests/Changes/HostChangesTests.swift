@@ -37,6 +37,29 @@ struct HostChangesTests {
             return client
         }
 
+        func expectTheWindowsCounts(
+            of address: WorkspaceAddress,
+            files: Int,
+            in repositories: [(folder: URL, target: DiffTarget)]
+        ) async throws {
+            var stats: [DiffStat] = []
+            for repository in repositories {
+                stats += try await HostGitClient(client: window).numstat(
+                    repository.target,
+                    paths: [],
+                    in: repository.folder
+                )
+            }
+            let counted = ChangeSummary(
+                files: stats.count,
+                added: stats.reduce(0) { $0 + ($1.additions ?? 0) },
+                removed: stats.reduce(0) { $0 + ($1.deletions ?? 0) }
+            )
+            #expect(counted.files == files)
+            #expect(try await changes.summary(of: address) == counted)
+            #expect(try await changes.list(of: address).summary == counted)
+        }
+
         func workspace(_ branch: String, base: String, in root: URL) async throws -> (URL, WorkspaceAddress) {
             let maker = HostWorkspaceMaker(client: window)
             let layout = try await maker.layout(
@@ -88,7 +111,7 @@ struct HostChangesTests {
         #expect(files["a.txt"]?.additions == 2 && files["a.txt"]?.deletions == 1)
         #expect(files["new.txt"]?.kind == .renamed && files["new.txt"]?.oldPath == "old.txt")
         #expect(files["notes.md"]?.kind == .untracked && files["notes.md"]?.additions == 2)
-        #expect(list.summary == ChangeSummary(files: 3, added: 4, removed: 1))
+        #expect(list.summary == ChangeSummary(files: 2, added: 2, removed: 1))
         #expect(try await machine.changes.summary(of: machine.main) == list.summary)
     }
 
@@ -111,6 +134,18 @@ struct HostChangesTests {
         let place = AgentWorkspace(project: PathKey.plain(repository.url), folder: PathKey.plain(folder))
         machine.host.engine.places.place(AgentPlacement(agentID: "pane", workspace: place))
         #expect(try await machine.changes.list(of: .agent("pane")) == list)
+    }
+
+    @Test func aNewFileIsListedButNotCountedAsInTheWindow() async throws {
+        let repository = try await Self.repository()
+        let machine = try await Machine(root: repository.url)
+        let (folder, address) = try await machine.workspace("login", base: "main", in: repository.url)
+        try repository.write("b.txt", "committed\n", in: folder)
+        _ = try await repository.commitAll("work", in: folder)
+        try repository.write("a.txt", "one\ntwo\n", in: folder)
+        try repository.write("notes.md", "x\ny\n", in: folder)
+        #expect(Set(try await machine.changes.list(of: address).files.map(\.path)) == ["a.txt", "b.txt", "notes.md"])
+        try await machine.expectTheWindowsCounts(of: address, files: 2, in: [(folder, .sinceMergeBase(base: "main"))])
     }
 
     @Test func folderOfSeveralRepositoriesListsEachUnderItsFolder() async throws {
@@ -159,6 +194,18 @@ struct HostChangesTests {
         let workspace = try await machine.changes.list(of: .workspace(project: machine.project, id: group.id))
         #expect(workspace.files.map(\.path) == ["api/c.txt"])
         #expect(workspace.repositories.map(\.comparedWith) == ["main"])
+
+        try temp.write("one\ntwo\nthree\n", to: "made/ws-1/api/a.txt")
+        try await machine.expectTheWindowsCounts(
+            of: .workspace(project: machine.project, id: group.id),
+            files: 1,
+            in: [(member, .sinceMergeBase(base: "main"))]
+        )
+        try await machine.expectTheWindowsCounts(
+            of: machine.main,
+            files: 1,
+            in: ["api", "web"].map { (root.appending(path: $0), .workingTree) }
+        )
     }
 
     @Test func folderWithoutGitHasNoChanges() async throws {
@@ -387,6 +434,7 @@ struct HostChangesTests {
         let repository = try await Self.repository()
         let count = ChangeLimits.mostFiles + 5
         for number in 0..<count { try repository.write("many/\(number).txt", "") }
+        _ = try await repository.git("add", "many")
         let machine = try await Machine(root: repository.url)
         let list = try await machine.changes.list(of: machine.main)
         #expect(list.isCut && list.files.count == ChangeLimits.mostFiles)

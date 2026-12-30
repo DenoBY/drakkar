@@ -217,9 +217,7 @@ struct AgentBeginnings: Sendable {
         guard let first = ready.first else {
             throw .refused(AgentBeginRefusal(.agentNotReady, "No agent is set up on \(machine.name)."))
         }
-        guard machine == .server, let engine = try? engine() else { return nil }
-        let main = await engine.isolated { $0.mainAgentOfMac }
-        return main.flatMap { ready.contains($0) ? $0 : nil } ?? first
+        return machine == .server ? first : nil
     }
 
     private func begin(_ plan: Plan) async throws(Stop) -> BegunAgent {

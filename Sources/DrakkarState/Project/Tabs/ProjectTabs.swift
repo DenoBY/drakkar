@@ -85,7 +85,7 @@ package final class ProjectTabs {
     /// Tabs of agents that removals closed, by trash batch: what the batch's Undo, or its stop, opens again.
     @ObservationIgnored private(set) var retired: [UUID: [RetiredTab]] = [:]
     /// The saved layout while the project still loads, kept so a save in the meantime does not lose it.
-    @ObservationIgnored var layoutToRestore: ProjectLayout?
+    var layoutToRestore: ProjectLayout?
     /// Saved tabs of copies git did not list when they were restored, such as while git failed or an external disk was
     /// not mounted: they are saved again as they were and open once the copy shows up.
     @ObservationIgnored var unplacedLayouts: [WorkspaceLayout] = []

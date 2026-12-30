@@ -211,6 +211,24 @@ struct ServerStartsTests {
         await shown.server.client.disconnect()
     }
 
+    @Test("An agent the server started on the session of a tab whose agent ended goes on in that tab")
+    func startedOnTheSessionOfAnEndedAgent() async throws {
+        let shown = try await Shown()
+        let place = try #require(shown.project.places.stores.first)
+        let left = PaneModel(kind: .claude, directory: place.main.path)
+        left.sessionID = shown.sessionID
+        left.names.saved = "Fix the totals"
+        left.noteExit(code: 0)
+        let tab = TabModel(workspacePath: place.main.path)
+        tab.add(left, beside: nil, axis: .sideBySide)
+        place.tabs.append(tab)
+
+        try shown.tell(shown.started(in: PathKey.plain(place.main.path)))
+        #expect(place.tabs.count == 1 && tab.orderedPanes.map(\.agentID) == [shown.agentID])
+        #expect(place.tabState.title(of: tab) == "Fix the totals")
+        await shown.server.client.disconnect()
+    }
+
     @Test("A Scratch tab saved with the agent's session takes it back; with the agent gone it waits to be opened")
     func startedInSavedScratch() async throws {
         let session = UUID().uuidString.lowercased()

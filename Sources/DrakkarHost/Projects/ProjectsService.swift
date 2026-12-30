@@ -18,6 +18,7 @@ protocol ProjectsEngine: AreaEngine {
     ) async throws(HostError) -> WorkspaceDeleteAnswer
     func undoDelete(_ id: UUID) async throws(HostError) -> WorkspaceUndoAnswer
     func countWorkNow() async
+    func tellOpenTabs(_ tabs: OpenTabs?, from connection: ObjectIdentifier)
 }
 
 extension HostEngine: ProjectsEngine {}
@@ -48,6 +49,10 @@ struct ProjectsService: CallService {
             guard call.peer == .window else { throw HostError.unauthorized }
             if projects.changed(to: told) { call.changed(.workspaces, key: "") }
             return .value(Empty())
+        case .tellTabs(let tabs):
+            guard call.peer.appliesWindowActions else { throw HostError.unauthorized }
+            await (try engine()).tellOpenTabs(tabs, from: ObjectIdentifier(call.connection))
+            return .value(Empty())
         case .deleteFacts, .deleteWorkspace, .undoDelete, .renameWorkspace:
             return try await answerMenu(request, call)
         }
@@ -70,7 +75,7 @@ struct ProjectsService: CallService {
         case .renameWorkspace(let address, let name):
             try await rename(try await addresses.find(address), to: try GivenName(name), call)
             return .value(Empty())
-        case .list, .workspaces, .agentWorktrees, .tell:
+        case .list, .workspaces, .agentWorktrees, .tell, .tellTabs:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
     }

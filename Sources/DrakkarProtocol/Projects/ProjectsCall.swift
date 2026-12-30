@@ -18,6 +18,9 @@ package enum ProjectsCall: Codable, Hashable, Sendable {
     case agentWorktrees(under: WorkspaceAddress)
     /// Gives this Mac's host the projects its window lists, in place of those it told before. Only the window may.
     case tell(WindowProjects)
+    /// Gives the host the tabs the client's window has open on its machine, in place of those it told before; `nil`
+    /// once it has none to tell. The host keeps them while the connection lasts.
+    case tellTabs(OpenTabs?)
     /// ``WorkspaceDeleteFactsAnswer``, on a stream.
     case deleteFacts(WorkspaceAddress)
     /// ``WorkspaceDeleteAnswer``, on a stream; answered once the workspace is gone.
@@ -33,6 +36,7 @@ package enum ProjectsCall: Codable, Hashable, Sendable {
         case .workspaces: "projects.workspaces"
         case .agentWorktrees: "projects.agentWorktrees"
         case .tell: "projects.tell"
+        case .tellTabs: "projects.tellTabs"
         case .deleteFacts: "projects.deleteFacts"
         case .deleteWorkspace: "projects.deleteWorkspace"
         case .undoDelete: "projects.undoDelete"
@@ -43,7 +47,8 @@ package enum ProjectsCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .tell, .deleteWorkspace, .undoDelete, .renameWorkspace: true
-        case .list, .workspaces, .agentWorktrees, .deleteFacts: false
+        // The host keeps the tabs for the connection that told them: a repeat on the next one has to run again.
+        case .list, .workspaces, .agentWorktrees, .deleteFacts, .tellTabs: false
         }
     }
 }
