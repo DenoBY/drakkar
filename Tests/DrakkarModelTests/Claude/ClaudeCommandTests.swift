@@ -27,7 +27,8 @@ import Testing
     func itReadsWithoutAskingOnlyFilesWhosePathsAreNothingElseInARule(_ profile: AgentLaunchProfile) throws {
         let files = ["/private/tmp/My Pastes/1/photo.jpg", "/tmp/фото.jpg"]
         let bad = [
-            "/a),Bash(*),Read(/x", "/a/*", "/a/?", "/a/[b]", "/a/{b,c}", "/!a", "/a\\b", "/a\"b", "/a'b", "/a`b", "/a\tb",
+            "/a),Bash(*),Read(/x", "/a/*", "/a/?", "/a/[b]", "/a/{b,c}", "/!a", "/a\\b", "/a\"b", "/a'b", "/a`b",
+            "/a\tb",
             "/a\u{1B}b", "/a\u{202E}b", "/a\u{A0}b", "a", "",
         ]
         let settings = URL(filePath: "/files/settings.json")

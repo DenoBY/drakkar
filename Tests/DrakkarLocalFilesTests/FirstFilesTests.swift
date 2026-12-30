@@ -45,8 +45,9 @@ import Testing
         try FileManager.default.createDirectory(atPath: "\(folder)/inner", withIntermediateDirectories: true)
         let lines = [
             "/a),Bash(*),Read(/first_files/\(UUID().uuidString)/x", "\(own)),Bash(*)", "\(folder)/*",
-            "\(root)/*/photo.jpg", foreign, "\(folder)/../\(UUID().uuidString)/x", "\(folder)/./photo.jpg", "\(root)/../../etc/hosts",
-            link, "\(linkedFolder)/a", "\(folder)/inner", folder, root, "\(folder)/gone", " \(own)", "\(own) ",
+            "\(root)/*/photo.jpg", foreign, "\(folder)/../\(UUID().uuidString)/x", "\(folder)/./photo.jpg",
+            "\(root)/../../etc/hosts", link, "\(linkedFolder)/a", "\(folder)/inner", folder, root, "\(folder)/gone",
+            " \(own)", "\(own) ",
             "See \(own)", "\(folder)//photo.jpg", "\(own)\r",
         ]
         #expect(files.named(in: lines.joined(separator: "\n")).isEmpty)
