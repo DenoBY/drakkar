@@ -133,6 +133,22 @@ struct HostClientTests {
         #expect(await host.executions == 1)
     }
 
+    @Test func aCallForThisMomentNeverGoesOutAgain() async throws {
+        let host = TestHost()
+        let client = try await connected(to: host)
+        await host.setLosesChangeAnswers(true)
+        let call = Task { try await client.callOnce(.change, Echo(text: "key")) }
+        #expect(await eventually { await host.executions == 1 })
+        await host.drop()
+        await #expect(throws: HostError.outcomeUnknown) { try await call.value }
+        await #expect(throws: HostError.offline) { try await client.callOnce(.change, Echo(text: "key")) }
+        await host.setLosesChangeAnswers(false)
+        try await reconnect(client, to: host)
+        #expect(try await client.callOnce(.change, Echo(text: "key")) == Echo(text: "key #2"))
+        #expect(await host.executions == 2)
+        #expect(await host.requestKeys.count == 2)
+    }
+
     @Test func cancellingAChangeThatWentOutLeavesItsOutcomeUnknown() async throws {
         let host = TestHost()
         let client = try await connected(to: host)

@@ -49,7 +49,7 @@ enum StoreAssembly {
             keepAwake: keepAwake,
             connections: connections,
             agents: agents,
-            terminals: DirectTerminals(source: paneTerminals.source)
+            terminals: DirectTerminals(pastes: .ofMac(home: environment.home), source: paneTerminals.source)
         )
         var services = services(
             environment: environment,

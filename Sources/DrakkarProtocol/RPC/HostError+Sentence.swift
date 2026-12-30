@@ -67,7 +67,7 @@ extension HostError: UserFacingError {
         switch reason {
         case .tooMuchAtOnce: "Too many requests at once. Try again in a moment."
         case .noRoom: "There is no room for more files. Try again in a few days."
-        case .modelNotOffered: "The agent doesn't offer this model any more."
+        case .notSentNow: "The agent can't take it now. It reads it once it finishes."
         case .uploadStalled: "The connection stalled. Try again."
         case .tooManyDevices: "This Mac has \(DeviceLimits.devices) devices already. Remove one to pair another."
         default: nil

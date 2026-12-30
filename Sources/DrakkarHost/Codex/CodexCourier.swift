@@ -11,7 +11,6 @@ import DrakkarModel
 /// Nothing is typed into the terminal: while Codex asks something there, a letter is an answer.
 struct CodexCourier: Sendable {
     private static let timeout = Duration.seconds(20)
-    private static let endingLimit = Duration.seconds(5)
 
     let reach: CodexTabReach
     let pane: String
@@ -19,7 +18,7 @@ struct CodexCourier: Sendable {
     let isTurnBeingInterrupted: @Sendable () -> Bool
 
     func hand(_ text: String) async -> Bool {
-        guard await queue(text) else { return false }
+        guard await put(text) else { return false }
         await startWhatAnInterruptedTurnHolds()
         return true
     }
@@ -28,34 +27,17 @@ struct CodexCourier: Sendable {
         do throws(CodexQuestionError) {
             let link = try await reach.link(toPane: pane)
             defer { link.close() }
-            guard try await !starts(over: link), isTurnBeingInterrupted() else { return }
-            await rest(over: link)
-            _ = try await starts(over: link)
+            guard try await queue.start(over: link) == .refused, isTurnBeingInterrupted() else { return }
+            await queue.rest(over: link)
+            _ = try await queue.start(over: link)
         } catch {
             reach.log?.error("Codex was not told to go on with its queue", error: error)
         }
     }
 
-    private func starts(over link: CodexTabLink) async throws(CodexQuestionError) -> Bool {
-        do throws(CodexQuestionError) {
-            _ = try await link.ask(.startQueue(of: session))
-            return true
-        } catch .refused(let reason) {
-            reach.log?.debug("Codex goes on with its queue itself", detail: reason)
-            return false
-        }
-    }
+    private var queue: CodexHeldMessages { CodexHeldMessages(reach: reach, pane: pane, session: session) }
 
-    private func rest(over link: CodexTabLink) async {
-        _ = await TimeLimit.run(within: Self.endingLimit) { [session] in
-            await link.told.contains {
-                $0["method"] == "thread/status/changed" && $0["params"]?["threadId"]?.stringValue == session
-                    && CodexThreadStatus($0["params"]?["status"])?.isActive == false
-            }
-        }
-    }
-
-    private func queue(_ text: String) async -> Bool {
+    private func put(_ text: String) async -> Bool {
         guard
             let program = try? String(
                 contentsOf: URL(filePath: reach.sockets.path(of: .program, ofPane: pane)),

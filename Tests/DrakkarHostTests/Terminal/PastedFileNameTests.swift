@@ -8,6 +8,8 @@ struct PastedFileNameTests {
         ("/Users/me/Desktop/plan v2.pdf", "plan_v2.pdf"),
         ("скриншот 截图.png", "скриншот_截图.png"),
         ("it's $(rm -rf ~).png", "it_s___rm_-rf___.png"),
+        ("cafe\u{301} 1.png", "cafe\u{301}_1.png"),
+        ("a\u{D4E} b\u{D4E};c.png", "a_b_c.png"),
         ("..", "paste"),
         (".hidden.png", "hidden.png"),
         ("", "paste"),
@@ -23,5 +25,12 @@ struct PastedFileNameTests {
         let cleaned = PastedFileName.clean(name)
         #expect(cleaned.count == 100)
         #expect(cleaned.hasSuffix("aaa.png"))
+    }
+
+    @Test
+    func nameOfWideLettersFitsAFileSystem() {
+        let cleaned = PastedFileName.clean(String(repeating: "截", count: 100) + ".png")
+        #expect(cleaned.utf8.count <= 200)
+        #expect(cleaned.hasSuffix("截.png"))
     }
 }

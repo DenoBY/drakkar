@@ -47,7 +47,7 @@ package protocol HostAgentAdapter: Sendable {
     /// Only an agent that takes no typed text is asked in the middle of its turn. A text is given when the courier says so, else it is brought again.
     func courier(to recipient: AgentRecipient) -> AgentCourier?
 
-    func modelSetter(for seat: AgentSeat) -> AgentModelSetter?
+    func queueSender(for seat: AgentSeat) -> AgentQueueSender?
 
     /// The address came with a call of a client: the adapter follows none but a place its own start could have made.
     ///
@@ -104,7 +104,7 @@ package protocol HostAgentAdapter: Sendable {
 /// Hands an agent a text; true once the agent has it, false when it never got it.
 package typealias AgentCourier = @Sendable (_ text: String) async -> Bool
 
-package typealias AgentModelSetter = @Sendable (_ id: String) async throws(HostError) -> Void
+package typealias AgentQueueSender = @Sendable () async throws(HostError) -> Bool
 
 /// False when the agent has no terminal, or asks something there that the keys would answer.
 package typealias AgentTyping = @Sendable (_ bytes: [UInt8]) async -> Bool
@@ -157,7 +157,7 @@ extension HostAgentAdapter {
 
     package nonisolated(nonsending) func modelsToldByProgram() async -> ToldAgentModels? { nil }
 
-    package func modelSetter(for seat: AgentSeat) -> AgentModelSetter? { nil }
+    package func queueSender(for seat: AgentSeat) -> AgentQueueSender? { nil }
 
     package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>? { nil }
 

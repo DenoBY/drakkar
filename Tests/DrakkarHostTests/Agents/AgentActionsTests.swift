@@ -51,8 +51,8 @@ import Testing
                 try await away.call(.agentSay, AgentSayParams(agentID: agentID, text: text)).isTaken
             }
 
-            func pick(_ model: String, for agentID: String = pane) async throws {
-                _ = try await away.call(.agentModelSet, AgentModelParams(agentID: agentID, model: model))
+            func sendNow(_ agentID: String = pane) async throws -> Bool {
+                try await away.call(.agentQueueSend, AgentQueueSendParams(agentID: agentID)).isSent
             }
 
             func interrupt(_ agentID: String = pane) async throws -> Bool {
@@ -101,21 +101,19 @@ import Testing
             #expect(seat.typed.isEmpty)
         }
 
-        @Test func aModelGoesInTheLineOfTheMessagesAndNotWhileTheAgentAsks() async throws {
+        @Test func theQueueIsSentInTheLineOfTheMessagesAndNotWhileTheAgentAsks() async throws {
             let seat = try await Seat(.fake)
             await seat.tell(.prompt("Go"))
             #expect(try await seat.say("one"))
-            try await seat.pick("m2")
-            #expect(try await seat.say("two"))
-            #expect(seat.inbox.texts(of: Self.pane) == ["one", "model m2", "two"])
-            await #expect(throws: HostError.refused(.modelNotOffered)) { try await seat.pick("--yolo") }
-            await #expect(throws: HostError.notFound) { try await seat.pick("m2", for: "gone") }
+            #expect(try await seat.sendNow())
+            #expect(seat.inbox.texts(of: Self.pane) == ["one", "now"] && seat.typed.isEmpty)
+            await #expect(throws: HostError.notFound) { try await seat.sendNow("gone") }
             _ = try await seat.ask()
-            await #expect(throws: HostError.refused(.agentAsks)) { try await seat.pick("m3") }
-            #expect(seat.inbox.texts(of: Self.pane).count == 3)
+            await #expect(throws: HostError.refused(.agentAsks)) { try await seat.sendNow() }
+            #expect(seat.inbox.texts(of: Self.pane).count == 2)
 
             let claude = try await Seat(.claude)
-            await #expect(throws: HostError.refused(.notOnThisMachine)) { try await claude.pick("opus") }
+            await #expect(throws: HostError.refused(.notOnThisMachine)) { try await claude.sendNow() }
             #expect(claude.typed.isEmpty)
         }
 

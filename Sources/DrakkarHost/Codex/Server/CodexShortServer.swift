@@ -63,6 +63,24 @@ struct CodexQuestion: Sendable {
         CodexQuestion(method: "thread/queue/start", parameters: ["threadId": .string(thread)])
     }
 
+    static func queue(of thread: String) -> CodexQuestion {
+        CodexQuestion(method: "thread/queue/list", parameters: ["threadId": .string(thread)])
+    }
+
+    static func turnNames(of thread: String, atMost most: Int) -> CodexQuestion {
+        CodexQuestion(
+            method: "thread/turns/list",
+            parameters: [
+                "threadId": .string(thread), "limit": .number(Double(most)), "sortDirection": "desc",
+                "itemsView": "notLoaded",
+            ]
+        )
+    }
+
+    static func interrupt(turn: String, of thread: String) -> CodexQuestion {
+        CodexQuestion(method: "turn/interrupt", parameters: ["threadId": .string(thread), "turnId": .string(turn)])
+    }
+
     static func config(in folder: String) -> CodexQuestion {
         CodexQuestion(method: "config/read", parameters: ["includeLayers": false, "cwd": .string(folder)])
     }
@@ -76,12 +94,6 @@ struct CodexQuestion: Sendable {
 
     static func models(after cursor: String?) -> CodexQuestion {
         CodexQuestion(method: "model/list", parameters: ["cursor": cursor.map(JSONValue.string) ?? .null])
-    }
-
-    static func setModel(_ model: String, effort: String?, ofThread thread: String) -> CodexQuestion {
-        var settings: [String: JSONValue] = ["threadId": .string(thread), "model": .string(model)]
-        settings["effort"] = effort.map(JSONValue.string)
-        return CodexQuestion(method: "thread/settings/update", parameters: .object(settings))
     }
 
     static func rename(_ id: String, to name: String) -> CodexQuestion {

@@ -15,7 +15,7 @@ protocol AgentActionsEngine: AreaEngine {
     func isRemoved(_ device: HostEngine.DeviceID?) -> Bool
     func turnEntry(of agentID: String) -> AgentTurns.Entry?
     func hand(_ text: String, to agentID: String) async -> Bool
-    func give(model: String, toAgent agentID: String) async throws(HostError)
+    func sendQueue(ofAgent agentID: String) async throws(HostError) -> Bool
     func pressed(_ presses: [TerminalPress], ofAgent agentID: String)
 }
 
@@ -28,7 +28,7 @@ final class EngineAgentActions {
 
     private enum Sent {
         case text(String, isStarting: Bool)
-        case model(String)
+        case queue
     }
 
     private struct Sending {
@@ -54,14 +54,12 @@ final class EngineAgentActions {
         try await send(.text(text, isStarting: isStarting), to: agentID, from: device, on: engine)
     }
 
-    /// In the line of the messages: the one the user sends after it is for this model.
-    func setModel(
-        _ model: String,
-        of agentID: String,
+    func sendNow(
+        toAgent agentID: String,
         from device: HostEngine.DeviceID?,
         on engine: isolated some AgentActionsEngine
-    ) async throws(HostError) {
-        _ = try await send(.model(model), to: agentID, from: device, on: engine)
+    ) async throws(HostError) -> Bool {
+        try await send(.queue, to: agentID, from: device, on: engine)
     }
 
     private func send(
@@ -106,11 +104,10 @@ final class EngineAgentActions {
                 try await waitUntilReady(agentID, isStarting: isStarting, on: engine)
                 guard !Task.isCancelled else { return .failure(.cancelled) }
                 return .success(await engine.hand(text, to: agentID))
-            case .model(let model):
+            case .queue:
                 try await waitUntilReady(agentID, isStarting: false, on: engine)
                 guard !Task.isCancelled else { return .failure(.cancelled) }
-                try await engine.give(model: model, toAgent: agentID)
-                return .success(true)
+                return .success(try await engine.sendQueue(ofAgent: agentID))
             }
         } catch {
             return .failure(error)
@@ -174,8 +171,8 @@ extension HostEngine: AgentActionsEngine {
         try await agentActions.say(text, to: agentID, from: device, isStarting: isStarting, on: self)
     }
 
-    func setModel(_ model: String, ofAgent agentID: String, from device: DeviceID?) async throws(HostError) {
-        try await agentActions.setModel(model, of: agentID, from: device, on: self)
+    func sendNow(toAgent agentID: String, from device: DeviceID?) async throws(HostError) -> Bool {
+        try await agentActions.sendNow(toAgent: agentID, from: device, on: self)
     }
 
     func interrupt(_ agentID: String) throws(HostError) -> Bool {

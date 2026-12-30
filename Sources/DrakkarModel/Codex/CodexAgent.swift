@@ -57,9 +57,10 @@ package struct CodexAgent: AgentDefinition {
     package var tellsCost: Bool { false }
     package var tellsContext: Bool { true }
     package var takesTypedText: Bool { false }
+    package var sendsQueueOnceInterrupted: Bool { false }
     package var minimumVersion: AgentVersion? { AgentVersion("0.180.0") }
     package var updateCommand: String { "codex update" }
-    package var abilities: Set<AgentAbility> { [.ask, .scratch, .inbox, .automations, .flows, .servers, .modelOfChat] }
+    package var abilities: Set<AgentAbility> { [.ask, .scratch, .inbox, .automations, .flows, .servers] }
     package var instructionFiles: String { "AGENTS.md and skills" }
     package var instructionFolders: [String] { ["~/.codex"] + CodexInstructions.homeRoots.sorted().map { "~/\($0)" } }
     package var profile: AgentProfile { Self.profile }

@@ -73,7 +73,7 @@ struct CodexConversationTests {
         #expect(
             items == [
                 .prompt(text: "Look", date: Date(timeIntervalSince1970: 2)),
-                .attachment(label: "[Image]"), .attachment(label: "lint"),
+                .attachment(label: "[Image]", path: "/tmp/a.png"), .attachment(label: "lint"),
                 .answer(markdown: "Done."),
                 .notice(text: "Conversation compacted", isError: false),
             ]

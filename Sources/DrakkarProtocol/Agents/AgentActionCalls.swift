@@ -10,16 +10,6 @@ package struct AgentSayParams: Codable, Hashable, Sendable {
     }
 }
 
-package struct AgentModelParams: Codable, Hashable, Sendable {
-    package var agentID: String
-    package var model: String
-
-    package init(agentID: String, model: String) {
-        self.agentID = agentID
-        self.model = model
-    }
-}
-
 package struct AgentInterruptParams: Codable, Hashable, Sendable {
     package var agentID: String
 
@@ -33,6 +23,22 @@ package struct AgentInterruptAnswer: Codable, Hashable, Sendable {
 
     package init(wasWorking: Bool) {
         self.wasWorking = wasWorking
+    }
+}
+
+package struct AgentQueueSendParams: Codable, Hashable, Sendable {
+    package var agentID: String
+
+    package init(agentID: String) {
+        self.agentID = agentID
+    }
+}
+
+package struct AgentQueueSendAnswer: Codable, Hashable, Sendable {
+    package var isSent: Bool
+
+    package init(isSent: Bool) {
+        self.isSent = isSent
     }
 }
 
@@ -52,6 +58,7 @@ extension HostError.RefusalReason {
     package static let windowGone = HostError.RefusalReason(rawValue: "windowGone")
     package static let emptyName = HostError.RefusalReason(rawValue: "emptyName")
     package static let agentAsks = HostError.RefusalReason(rawValue: "agentAsks")
+    package static let notSentNow = HostError.RefusalReason(rawValue: "notSentNow")
     package static let agentStarts = HostError.RefusalReason(rawValue: "agentStarts")
 }
 
@@ -59,12 +66,12 @@ extension RPCMethod where Params == AgentSayParams, Result == AgentHandAnswer {
     package static var agentSay: Self { Self("agent.say", changesState: true) }
 }
 
-extension RPCMethod where Params == AgentModelParams, Result == Empty {
-    package static var agentModelSet: Self { Self("agent.model.set", changesState: true) }
-}
-
 extension RPCMethod where Params == AgentInterruptParams, Result == AgentInterruptAnswer {
     package static var agentInterrupt: Self { Self("agent.interrupt", changesState: true) }
+}
+
+extension RPCMethod where Params == AgentQueueSendParams, Result == AgentQueueSendAnswer {
+    package static var agentQueueSend: Self { Self("agent.queue.send", changesState: true) }
 }
 
 extension RPCMethod where Params == AgentCloseParams, Result == Empty {

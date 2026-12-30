@@ -17,12 +17,12 @@ extension HostEngine {
         return await courier(text)
     }
 
-    func give(model: String, toAgent agentID: String) async throws(HostError) {
+    func sendQueue(ofAgent agentID: String) async throws(HostError) -> Bool {
         guard let turn = openTurns[agentID], turn.exit == nil else { throw .notFound }
         let seat = AgentSeat(pane: agentID, session: turn.sessionID)
-        guard let set = adapters[followedAgent(of: agentID)]?.modelSetter(for: seat) else {
+        guard let send = adapters[followedAgent(of: agentID)]?.queueSender(for: seat) else {
             throw .refused(.notOnThisMachine)
         }
-        try await set(model)
+        return try await send()
     }
 }

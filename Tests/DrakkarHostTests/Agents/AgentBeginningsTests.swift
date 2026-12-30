@@ -189,15 +189,15 @@ import Testing
             }
         }
 
-        @Test func aServerRemovesTheFilesNobodyReadForDays() throws {
+        @Test func aMachineRemovesTheFilesNobodyUsedAsItStarts() async throws {
             let folder = try TempFolder()
-            let pastes = PastedFiles(folder: folder.url)
-            let (old, new) = (try pastes.keepFirst([1], named: "a"), try pastes.keepFirst([1], named: "a"))
-            let path = try #require(pastes.pathOfFirst(old))
-            let longAgo = timeval(tv_sec: Int(Date().timeIntervalSince1970) - 8 * 24 * 3600, tv_usec: 0)
+            let pastes = PastedFiles(folder: folder.url.appending(path: "files"))
+            let path = try pastes.keep([1], named: "a")
+            let longAgo = timeval(tv_sec: 0, tv_usec: 0)
             #expect(utimes(path, [longAgo, longAgo]) == 0)
-            _ = try pastes.keepFirst([1], named: "b")
-            #expect(pastes.pathOfFirst(old) == nil && pastes.pathOfFirst(new) != nil)
+            let mac = try await Mac(files: pastes)
+            #expect(await eventually { !FileManager.default.fileExists(atPath: path) })
+            _ = mac
         }
 
         @Test func whatCannotBeginIsRefusedInWords() async throws {
