@@ -27,6 +27,11 @@ final class EngineOpenTabs {
         tellChange(from: before, on: engine)
     }
 
+    func session(of agentID: String) -> AgentSession? {
+        guard let agent = shown?.agent(agentID), let session = agent.session else { return nil }
+        return AgentSession(agent: agent.agent, id: session)
+    }
+
     func connectionGone(_ connection: ObjectIdentifier, on engine: isolated some OpenTabsEngine) {
         take(nil, from: connection, on: engine)
     }
@@ -46,18 +51,9 @@ extension HostEngine {
         openTabs.take(tabs, from: connection, on: self)
     }
 
-    func sessionOfOpenTab(_ agentID: String) -> AgentSession? {
-        guard let agent = openTabs.shown?.agent(agentID), let session = agent.session else { return nil }
-        return AgentSession(agent: agent.agent, id: session)
-    }
+    func sessionOfOpenTab(_ agentID: String) -> AgentSession? { openTabs.session(of: agentID) }
 
     func sessionRenamed(_ session: AgentSession, to name: String) {
-        let title = SessionTitle(text: name, source: .custom)
-        let running = turns.agents.records.values.filter { $0.agent == session.agent && $0.sessionID == session.id }
-        for record in running { turns.take(title, of: session, by: record.key, on: self) }
-        guard let open = openTabs.shown?.agent(in: session)?.agentID, !running.contains(where: { $0.agentID == open })
-        else { return }
-        let notice = AgentNotice.titled(agentID: open, session: session.id, title)
-        publish(.agentNotice(notice, source: "session.title"), key: open)
+        turns.renamed(session, to: name, inOpenTab: openTabs.shown?.agent(in: session)?.agentID, on: self)
     }
 }

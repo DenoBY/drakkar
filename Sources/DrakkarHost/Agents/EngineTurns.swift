@@ -129,6 +129,20 @@ final class EngineTurns {
         }
     }
 
+    func renamed(
+        _ session: AgentSession,
+        to name: String,
+        inOpenTab open: String?,
+        on engine: isolated some TurnsEngine
+    ) {
+        let title = SessionTitle(text: name, source: .custom)
+        let running = agents.records.values.filter { $0.agent == session.agent && $0.sessionID == session.id }
+        for record in running { take(title, of: session, by: record.key, on: engine) }
+        guard let open, !running.contains(where: { $0.agentID == open }) else { return }
+        let notice = AgentNotice.titled(agentID: open, session: session.id, title)
+        engine.publish(.agentNotice(notice, source: "session.title"), key: open)
+    }
+
     func take(
         _ title: SessionTitle,
         of session: AgentSession,
