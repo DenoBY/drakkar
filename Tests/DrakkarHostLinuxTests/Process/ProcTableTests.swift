@@ -21,10 +21,9 @@ struct ProcTableTests {
         defer { child.terminate() }
         let pid = child.processIdentifier
         let table = ProcTable()
-        // `run()` returns once the child's new program replaced the test's, as `vfork` lets its parent go on, before
-        // the kernel lays out the program's arguments and environment: until then `cmdline` and `environ` read empty.
+        // After `run()` the child may still be a copy of the test, and then has no arguments for a moment.
         let deadline = ContinuousClock.now + .seconds(5)
-        while table.arguments(of: pid) == nil, ContinuousClock.now < deadline {
+        while table.arguments(of: pid) != ["/bin/sleep", "30"], ContinuousClock.now < deadline {
             Thread.sleep(forTimeInterval: 0.01)
         }
 
