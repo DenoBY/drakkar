@@ -63,6 +63,24 @@ struct CodexQuestion: Sendable {
         CodexQuestion(method: "thread/queue/start", parameters: ["threadId": .string(thread)])
     }
 
+    static func queue(of thread: String) -> CodexQuestion {
+        CodexQuestion(method: "thread/queue/list", parameters: ["threadId": .string(thread)])
+    }
+
+    static func turnNames(of thread: String, atMost most: Int) -> CodexQuestion {
+        CodexQuestion(
+            method: "thread/turns/list",
+            parameters: [
+                "threadId": .string(thread), "limit": .number(Double(most)), "sortDirection": "desc",
+                "itemsView": "notLoaded",
+            ]
+        )
+    }
+
+    static func interrupt(turn: String, of thread: String) -> CodexQuestion {
+        CodexQuestion(method: "turn/interrupt", parameters: ["threadId": .string(thread), "turnId": .string(turn)])
+    }
+
     static func config(in folder: String) -> CodexQuestion {
         CodexQuestion(method: "config/read", parameters: ["includeLayers": false, "cwd": .string(folder)])
     }

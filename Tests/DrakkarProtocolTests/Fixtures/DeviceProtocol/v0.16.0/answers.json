@@ -7,6 +7,7 @@
   "agent.model.set": {},
   "agent.models": {"models":[{"id":"opus","label":"Opus"}],"defaultModel":{"id":"opus","label":"Opus"}},
   "agent.pendingAsk": {"id":"00000000-0000-4000-8000-000000000008","agent":"claude","seat":{"pane":"pane-1","session":"session-1"},"subagentID":"helper","isHiddenInTerminal":true,"closingKeys":["escape"],"receivedAt":1800000000000,"content":{"kind":"permission","permission":{"tool":"Bash","purpose":"Run the tests","subject":{"kind":"command","command":{"text":"swift test","lineCount":1}},"suggestions":[{"id":"0","title":"Always","items":["swift test"],"scope":"session"}]}},"offers":["allow","allowSuggested","deny","denySaying"],"isCut":false},
+  "agent.queue.send": {"isSent":true},
   "agent.returnAsk": {},
   "agent.say": {"isTaken":true},
   "agentSetup.auth.status": {"method":"account","signedIn":true,"expiresAt":1800000000000,"email":"user@example.com"},

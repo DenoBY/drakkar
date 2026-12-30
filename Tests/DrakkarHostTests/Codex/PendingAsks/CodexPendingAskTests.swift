@@ -392,6 +392,70 @@ struct CodexPendingAskTests {
         #expect(tab.queue.requests.map(\.arguments.last) == ["--message=Then this"])
     }
 
+    // MARK: - What waits in its queue
+
+    private func queue(of tab: CodexAskingTab) throws -> CodexHeldMessages {
+        try #require(tab.asks.queue(at: AgentSeat(pane: tab.pane, session: session)))
+    }
+
+    private func steps(of tab: CodexAskingTab) -> [String] {
+        tab.server.calls.map(\.method).filter { $0 == "turn/interrupt" || $0 == "thread/queue/start" }
+    }
+
+    @Test func theFirstOfTheQueueGoesOnInsteadOfTheTurn() async throws {
+        let tab = try CodexAskingTab()
+        tab.server.run(turn: "t1", of: session, holding: ["a", "b"])
+        #expect(try await queue(of: tab).sendNow())
+        #expect(tab.server.running == "turn of a" && tab.server.queued == ["b"])
+        #expect(steps(of: tab) == ["thread/queue/start", "turn/interrupt", "thread/queue/start"])
+        #expect(tab.server.calls(of: "turn/interrupt") == [["threadId": .string(session), "turnId": "t1"]])
+        #expect(await eventually { tab.server.openConnections == 0 })
+    }
+
+    @Test func aTurnIsLeftAloneWhenNothingWaits() async throws {
+        let tab = try CodexAskingTab()
+        tab.server.run(turn: "t1", of: session, holding: [])
+        #expect(try await !queue(of: tab).sendNow())
+        #expect(tab.server.running == "t1" && steps(of: tab).isEmpty)
+    }
+
+    @Test func aQueueHeldWithNoTurnGoesOnWithoutAnInterruption() async throws {
+        let tab = try CodexAskingTab()
+        tab.server.run(turn: "t1", of: session, holding: ["a"])
+        tab.server.rest(session)
+        #expect(try await queue(of: tab).sendNow())
+        #expect(tab.server.running == "turn of a" && steps(of: tab) == ["thread/queue/start"])
+    }
+
+    @Test(arguments: ["thread/queue/list", "thread/queue/start"])
+    func aCodexWithoutTheCallKeepsItsTurnAndItsQueue(_ call: String) async throws {
+        let tab = try CodexAskingTab()
+        tab.server.run(turn: "t1", of: session, holding: ["a"])
+        tab.server.refuse(call, because: "Invalid request: unknown variant `\(call)`, expected one of `initialize`")
+        await #expect(throws: HostError.refused(.notSentNow)) { try await queue(of: tab).sendNow() }
+        #expect(tab.server.running == "t1" && tab.server.queued == ["a"])
+        #expect(tab.server.calls(of: "turn/interrupt").isEmpty)
+    }
+
+    @Test func aTurnThatCannotBeInterruptedKeepsTheQueue() async throws {
+        let tab = try CodexAskingTab()
+        tab.server.run(turn: "t1", of: session, holding: ["a"])
+        tab.server.refuse("turn/interrupt", because: "expected active turn id t1 but found t2")
+        await #expect(throws: HostError.refused(.notSentNow)) { try await queue(of: tab).sendNow() }
+        #expect(tab.server.running == "t1" && tab.server.queued == ["a"])
+        #expect(steps(of: tab) == ["thread/queue/start", "turn/interrupt"])
+    }
+
+    @Test func theQueueIsStartedOnceTheInterruptedTurnIsOver() async throws {
+        let tab = try CodexAskingTab()
+        tab.server.run(turn: "t1", of: session, holding: ["a"])
+        let busy = "thread already has an active or pending turn"
+        tab.server.refuse("thread/queue/start", because: busy, busy)
+        #expect(try await queue(of: tab).sendNow())
+        #expect(tab.server.running == "turn of a")
+        #expect(steps(of: tab).count == 4)
+    }
+
     @Test func theModelOfAChatIsOneCodexOffersWithAnEffortItKnows() async throws {
         let tab = try CodexAskingTab()
         let chat = try #require(tab.asks.modelOfChat(at: AgentSeat(pane: tab.pane, session: session)))

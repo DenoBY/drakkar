@@ -309,6 +309,17 @@ package actor HostClient {
         return try await perform(method, params, requestKey: requestKey)
     }
 
+    /// Calls a host method that is meant for this moment alone, such as a key pressed for the user: unlike
+    /// ``call(_:_:requestKey:)`` it is never sent again over the next connection, and fails with the one it went out on.
+    package func callOnce<Params, Result>(
+        _ method: RPCMethod<Params, Result>,
+        _ params: Params
+    ) async throws(HostError) -> Result {
+        guard case .connected(_, let compatibility) = state, let connection else { throw .offline }
+        guard compatibility.allows(group: method.group) else { throw .versionMismatch }
+        return try await reply(to: try register(method, params, boundTo: connection), as: Result.self)
+    }
+
     /// The run of the host a change sent under the caller's own `requestKey` last went out to: what a repeat must
     /// reach for the host to remember it.
     ///

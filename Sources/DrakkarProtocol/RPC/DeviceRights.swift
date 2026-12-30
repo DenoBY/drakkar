@@ -14,7 +14,7 @@ package enum DeviceRights {
     package static let changes: Set<String> = [
         RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name, RPCMethod.agentSay.name,
         RPCMethod.agentBegin.name, RPCMethod.agentFileUpload.name, RPCMethod.agentInterrupt.name,
-        RPCMethod.agentClose.name, RPCMethod.agentModelSet.name,
+        RPCMethod.agentClose.name, RPCMethod.agentModelSet.name, RPCMethod.agentQueueSend.name,
         RPCMethod.terminalSignal.name,
         RPCMethod.terminalPasteUpload.name,
         BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
@@ -76,7 +76,7 @@ package enum DeviceRights {
         RPCMethod.agentPendingAsk.name, RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name,
         RPCMethod.agentBegin.name, RPCMethod.agentFileUpload.name, RPCMethod.agentSay.name,
         RPCMethod.agentInterrupt.name, RPCMethod.agentClose.name,
-        RPCMethod.agentModels.name, RPCMethod.agentModelSet.name,
+        RPCMethod.agentModels.name, RPCMethod.agentModelSet.name, RPCMethod.agentQueueSend.name,
         AgentSetupCall.authStatus.method,
     ]
 

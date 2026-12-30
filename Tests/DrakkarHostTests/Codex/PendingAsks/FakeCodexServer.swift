@@ -20,6 +20,8 @@ final class FakeCodexServer: CodexServerDialing {
         var turn: JSONValue = .null
         var unfinished: [JSONValue] = []
         var isDeaf = false
+        var queued: [String]?
+        var running: String?
     }
 
     private let state = Mutex(State())
@@ -34,6 +36,25 @@ final class FakeCodexServer: CodexServerDialing {
     // MARK: - What the test makes of it
 
     func refuse(_ method: String, because reasons: String...) { state.withLock { $0.refusals[method] = reasons } }
+
+    func run(turn: String, of thread: String, holding queued: [String]) {
+        state.withLock {
+            $0.queued = queued
+            $0.running = turn
+            $0.turn = ["id": .string(turn), "status": "inProgress", "items": []]
+            change(Self.active, of: thread, &$0)
+        }
+    }
+
+    func rest(_ thread: String) {
+        state.withLock {
+            $0.running = nil
+            change(Self.idle, of: thread, &$0)
+        }
+    }
+
+    var queued: [String] { state.withLock { $0.queued ?? [] } }
+    var running: String? { state.withLock(\.running) }
 
     func goDeaf() { state.withLock { $0.isDeaf = true } }
 
@@ -120,6 +141,9 @@ final class FakeCodexServer: CodexServerDialing {
                 return link.tell(["id": id, "error": ["code": -32600, "message": .string(reason)]])
             }
             let thread = parameters["threadId"]?.stringValue ?? ""
+            if let refusal = go(on: method, parameters, thread, &state) {
+                return link.tell(["id": id, "error": ["code": -32600, "message": .string(refusal)]])
+            }
             link.tell(["id": id, "result": result(of: method, thread, state)])
             guard method == "thread/resume" else { return }
             link.follow(thread)
@@ -128,6 +152,27 @@ final class FakeCodexServer: CodexServerDialing {
                 link.tell(request)
             }
         }
+    }
+
+    private func go(on method: String, _ parameters: JSONValue, _ thread: String, _ state: inout State) -> String? {
+        guard let queued = state.queued else { return nil }
+        switch method {
+        case "turn/interrupt":
+            guard let running = state.running else { return "no active turn to interrupt" }
+            guard parameters["turnId"]?.stringValue == running else {
+                return "expected active turn id \(parameters["turnId"]?.stringValue ?? "") but found \(running)"
+            }
+            state.running = nil
+            change(Self.idle, of: thread, &state)
+        case "thread/queue/start":
+            guard state.running == nil else { return "thread already has an active or pending turn" }
+            guard let first = queued.first else { return "queue is empty" }
+            state.queued = Array(queued.dropFirst())
+            state.running = "turn of \(first)"
+            change(Self.active, of: thread, &state)
+        default: break
+        }
+        return nil
     }
 
     private func result(of method: String, _ thread: String, _ state: State) -> JSONValue {
@@ -145,6 +190,7 @@ final class FakeCodexServer: CodexServerDialing {
         case "thread/read": ["thread": told]
         case "thread/loaded/list": ["data": .array(state.statuses.keys.map(JSONValue.string))]
         case "thread/turns/list": ["data": state.turn == .null ? [] : [state.turn]]
+        case "thread/queue/list": ["data": .array((state.queued ?? []).map { ["id": .string($0)] })]
         case "config/read": ["config": ["model_reasoning_effort": "high"]]
         default: [:]
         }

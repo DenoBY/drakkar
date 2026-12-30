@@ -62,6 +62,10 @@ final class CodexTabStand: Sendable {
         host.courier(to: AgentRecipient(seat: AgentSeat(pane: pane, session: session), isFromUser: isFromUser))
     }
 
+    func queueSender(of session: String) -> AgentQueueSender? {
+        host.queueSender(for: AgentSeat(pane: pane, session: session))
+    }
+
     /// The folder a flow of `lines` is built into; its path has a space, as the data folder's does.
     func build(_ lines: [FlowLine]) throws -> URL {
         let built = folder.url.appending(path: "my data/flow", directoryHint: .isDirectory)

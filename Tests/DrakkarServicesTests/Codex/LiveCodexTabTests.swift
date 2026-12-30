@@ -346,6 +346,33 @@ struct LiveCodexTabTests {
         await Self.close(run)
     }
 
+    @Test("What waits in the queue goes on instead of the running command, the rest after it")
+    func queue() async throws {
+        let live = try await Fixture(isTrusted: true, model: Self.codingModel)
+        let run = try await live.start(profile: .clean(permissionMode: CodexPermissionMode.fullAccess.id))
+        let session = try #require(await run.session, "\(run.output)")
+        let courier = try #require(live.stand.courier(to: session))
+        let send = try #require(live.stand.queueSender(of: session))
+        #expect(await courier("Hello"))
+        #expect(await eventually { live.requests.last?.contains("Hello") == true })
+        #expect(await eventually { run.news.last { $0.presence != nil }?.presence?.status == .idle })
+        #expect(try await !send())
+
+        let sleeping = #"tools.exec_command({cmd: "echo began > began.txt; sleep 60", yield_time_ms: 30000})"#
+        #expect(await courier(try Self.script(Self.code(sleeping))))
+        let began = live.project.appending(path: "began.txt")
+        #expect(await eventually { FileManager.default.fileExists(atPath: PathKey.plain(began)) })
+        #expect(await courier("First of two"))
+        #expect(await courier("Second of two"))
+        let sent = live.requests.count
+        #expect(try await send())
+        #expect(await eventually { live.requests.last?.contains("Second of two") == true })
+        let after = live.requests.dropFirst(sent)
+        #expect(after.first?.contains("First of two") == true && after.first?.contains("Second of two") == false)
+        #expect(try await !send())
+        await Self.close(run)
+    }
+
     @Test("A question of Plan mode is answered, and its plan changed and started, away from the window")
     func plan() async throws {
         let live = try await Fixture(isTrusted: true, model: Self.codingModel)

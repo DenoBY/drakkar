@@ -186,6 +186,11 @@ package struct CodexHostAdapter: HostAgentAdapter {
         }
     }
 
+    package func queueSender(for seat: AgentSeat) -> AgentQueueSender? {
+        guard let queue = asks.queue(at: seat) else { return nil }
+        return { () async throws(HostError) in try await queue.sendNow() }
+    }
+
     private var sessionFiles: CodexSessionFiles {
         CodexSessionFiles(codex: { [program] _ in await program() }, processes: processes)
     }

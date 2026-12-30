@@ -14,6 +14,7 @@ protocol AgentServiceEngine: AreaEngine {
     func say(_ text: String, to agentID: String, from device: HostEngine.DeviceID?, isStarting: Bool)
         async throws(HostError) -> Bool
     func setModel(_ model: String, ofAgent agentID: String, from device: HostEngine.DeviceID?) async throws(HostError)
+    func sendNow(toAgent agentID: String, from device: HostEngine.DeviceID?) async throws(HostError) -> Bool
     func interrupt(_ agentID: String) throws(HostError) -> Bool
     func close(_ agentID: String, stopsWork: Bool) async throws(HostError)
     func stopSetup(at key: String)

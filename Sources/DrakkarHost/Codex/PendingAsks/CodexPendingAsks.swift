@@ -80,6 +80,10 @@ final class CodexPendingAsks: PendingAskSource {
         seat.session.map { CodexModelOfChat(reach: reach, pane: seat.pane, session: $0) }
     }
 
+    func queue(at seat: AgentSeat) -> CodexHeldMessages? {
+        seat.session.map { CodexHeldMessages(reach: reach, pane: seat.pane, session: $0) }
+    }
+
     func forget(session: String) {
         for tab in state.withLock({ Array($0.tabs.values) }) { tab.forget(session: session) }
     }

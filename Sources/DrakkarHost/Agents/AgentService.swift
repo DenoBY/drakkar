@@ -208,6 +208,12 @@ struct AgentService: CallService {
         case RPCMethod.agentApplied.name:
             await (try engine()).windowApplied(try call.params(WorkspaceToolApplied.self), by: call.origin)
             return .value(Empty())
+        case RPCMethod.agentQueueSend.name:
+            let agentID = try call.params(AgentQueueSendParams.self).agentID
+            let place = try said.begin(of: call.peer, atMost: call.peer.mostMessages)
+            defer { place.end() }
+            let isSent = try await (try engine()).sendNow(toAgent: agentID, from: call.peer.device)
+            return .value(AgentQueueSendAnswer(isSent: isSent))
         case RPCMethod.agentInterrupt.name:
             let agentID = try call.params(AgentInterruptParams.self).agentID
             return .value(AgentInterruptAnswer(wasWorking: try await (try engine()).interrupt(agentID)))

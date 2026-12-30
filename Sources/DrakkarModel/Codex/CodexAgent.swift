@@ -57,6 +57,7 @@ package struct CodexAgent: AgentDefinition {
     package var tellsCost: Bool { false }
     package var tellsContext: Bool { true }
     package var takesTypedText: Bool { false }
+    package var sendsQueueOnceInterrupted: Bool { false }
     package var minimumVersion: AgentVersion? { AgentVersion("0.180.0") }
     package var updateCommand: String { "codex update" }
     package var abilities: Set<AgentAbility> { [.ask, .scratch, .inbox, .automations, .flows, .servers, .modelOfChat] }

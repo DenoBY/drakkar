@@ -139,6 +139,7 @@ struct DeviceNumbersTests {
             try call(RPCMethod.agentModelSet.name, AgentModelParams(agentID: "gone", model: "m")),
             try call(RPCMethod.agentSay.name, AgentSayParams(agentID: "gone", text: "t")),
             try call(RPCMethod.agentInterrupt.name, AgentInterruptParams(agentID: "gone")),
+            try call(RPCMethod.agentQueueSend.name, AgentQueueSendParams(agentID: "gone")),
             try call(RPCMethod.agentClose.name, AgentCloseParams(agentID: "gone", stopsWork: false)),
             try call(RPCMethod.agentModels.name, AgentModelsParams(agent: .claude)),
             try call(RPCMethod.terminalList.name, Empty()),

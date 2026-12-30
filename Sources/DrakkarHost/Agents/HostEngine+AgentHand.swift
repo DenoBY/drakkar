@@ -25,4 +25,13 @@ extension HostEngine {
         }
         try await set(model)
     }
+
+    func sendQueue(ofAgent agentID: String) async throws(HostError) -> Bool {
+        guard let turn = openTurns[agentID], turn.exit == nil else { throw .notFound }
+        let seat = AgentSeat(pane: agentID, session: turn.sessionID)
+        guard let send = adapters[followedAgent(of: agentID)]?.queueSender(for: seat) else {
+            throw .refused(.notOnThisMachine)
+        }
+        return try await send()
+    }
 }

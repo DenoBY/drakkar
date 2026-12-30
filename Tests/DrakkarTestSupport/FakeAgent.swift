@@ -18,6 +18,7 @@
         package var tellsCost: Bool { true }
         package var tellsContext: Bool { true }
         package var takesTypedText: Bool { true }
+        package var sendsQueueOnceInterrupted: Bool { false }
         package var minimumVersion: AgentVersion? { nil }
         package var updateCommand: String { "fake update" }
         package var abilities: Set<AgentAbility> { Set(AgentAbility.allCases) }

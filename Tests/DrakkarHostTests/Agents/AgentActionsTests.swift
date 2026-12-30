@@ -55,6 +55,10 @@ import Testing
                 _ = try await away.call(.agentModelSet, AgentModelParams(agentID: agentID, model: model))
             }
 
+            func sendNow(_ agentID: String = pane) async throws -> Bool {
+                try await away.call(.agentQueueSend, AgentQueueSendParams(agentID: agentID)).isSent
+            }
+
             func interrupt(_ agentID: String = pane) async throws -> Bool {
                 try await away.call(.agentInterrupt, AgentInterruptParams(agentID: agentID)).wasWorking
             }
@@ -116,6 +120,22 @@ import Testing
 
             let claude = try await Seat(.claude)
             await #expect(throws: HostError.refused(.notOnThisMachine)) { try await claude.pick("opus") }
+            #expect(claude.typed.isEmpty)
+        }
+
+        @Test func theQueueIsSentInTheLineOfTheMessagesAndNotWhileTheAgentAsks() async throws {
+            let seat = try await Seat(.fake)
+            await seat.tell(.prompt("Go"))
+            #expect(try await seat.say("one"))
+            #expect(try await seat.sendNow())
+            #expect(seat.inbox.texts(of: Self.pane) == ["one", "now"] && seat.typed.isEmpty)
+            await #expect(throws: HostError.notFound) { try await seat.sendNow("gone") }
+            _ = try await seat.ask()
+            await #expect(throws: HostError.refused(.agentAsks)) { try await seat.sendNow() }
+            #expect(seat.inbox.texts(of: Self.pane).count == 2)
+
+            let claude = try await Seat(.claude)
+            await #expect(throws: HostError.refused(.notOnThisMachine)) { try await claude.sendNow() }
             #expect(claude.typed.isEmpty)
         }
 

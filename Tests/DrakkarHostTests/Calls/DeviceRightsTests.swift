@@ -128,6 +128,7 @@ struct DeviceCallsTests {
             RPCMethod.agentModelSet.name: RPCMethod.agentModelSet.changesState,
             RPCMethod.agentSay.name: RPCMethod.agentSay.changesState,
             RPCMethod.agentInterrupt.name: RPCMethod.agentInterrupt.changesState,
+            RPCMethod.agentQueueSend.name: RPCMethod.agentQueueSend.changesState,
             RPCMethod.agentClose.name: RPCMethod.agentClose.changesState,
             RPCMethod.agentModels.name: RPCMethod.agentModels.changesState,
             // `StoreChanges` sends them so: the calls themselves do not say.

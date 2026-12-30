@@ -60,6 +60,11 @@
             return { model async throws(HostError) in _ = inbox.take("model \(model)", for: seat) }
         }
 
+        package func queueSender(for seat: AgentSeat) -> AgentQueueSender? {
+            guard let inbox else { return nil }
+            return { () async throws(HostError) in inbox.take("now", for: seat) }
+        }
+
         package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>? {
             liveStart(address, agentID)
         }
