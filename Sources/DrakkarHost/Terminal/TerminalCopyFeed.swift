@@ -12,6 +12,14 @@ final class TerminalCopyFeed: TerminalFeed {
         var bytes: [UInt8]
         let epoch: UInt32
         let offset: UInt64
+
+        var flags: DataFlags {
+            switch scope {
+            case nil: []
+            case .screen, .scrollback: .snapshot
+            case .tail: [.snapshot, .hasEarlier]
+            }
+        }
     }
 
     fileprivate struct State {
@@ -19,7 +27,7 @@ final class TerminalCopyFeed: TerminalFeed {
         var taken = 0
         var queuedOutput = 0
         var epoch: UInt32 = 0
-        var wanted: TerminalSnapshotScope? = .screen
+        var wanted: TerminalSnapshotScope?
         var isBehind = true
         var isOpen = false
         var hasEnded = false
@@ -33,11 +41,16 @@ final class TerminalCopyFeed: TerminalFeed {
         case end
     }
 
-    private let state = WaitableState(State())
+    private let state: WaitableState<State>
     private let ask: @Sendable () async -> Void
     private let leave: @Sendable (TerminalCopyFeed) async -> Void
 
-    init(ask: @escaping @Sendable () async -> Void, leave: @escaping @Sendable (TerminalCopyFeed) async -> Void) {
+    init(
+        wanting scope: TerminalSnapshotScope,
+        ask: @escaping @Sendable () async -> Void,
+        leave: @escaping @Sendable (TerminalCopyFeed) async -> Void
+    ) {
+        state = WaitableState(State(wanted: scope))
         self.ask = ask
         self.leave = leave
     }
@@ -103,6 +116,13 @@ final class TerminalCopyFeed: TerminalFeed {
 
     func wantScreen() { state.change { $0.wanted = $0.wanted ?? .screen } }
 
+    func missOutput() {
+        state.change { state in
+            state.missOutput()
+            state.wanted = state.wanted ?? .screen
+        }
+    }
+
     func take(output bytes: [UInt8], at offset: UInt64) { state.change { $0.add(bytes, at: offset) } }
 
     func take(_ scope: TerminalSnapshotScope, _ bytes: [UInt8], at offset: UInt64) {
@@ -129,7 +149,7 @@ extension TerminalCopyFeed.State {
             stream: 0,
             epoch: item.epoch,
             offset: isSnapshot ? item.offset : item.offset + UInt64(taken),
-            flags: isSnapshot ? .snapshot : [],
+            flags: item.flags,
             bytes: Array(item.bytes[taken..<end])
         )
         if !isSnapshot { queuedOutput -= chunk.bytes.count }
@@ -155,19 +175,18 @@ extension TerminalCopyFeed.State {
     }
 
     fileprivate mutating func add(_ scope: TerminalSnapshotScope, _ bytes: [UInt8], at offset: UInt64) {
-        guard !hasEnded else { return }
-        guard scope == .screen || wanted == .scrollback else {
-            // Another client's: the terminal dropped for it what this one has not got.
-            isBehind = true
-            wanted = .screen
-            return
-        }
-        dropAll { scope == .scrollback || $0.scope != .scrollback }
+        guard !hasEnded, takes(scope) else { return }
+        dropAll { scope != .screen || $0.scope == nil || $0.scope == .screen }
         queuedOutput = 0
         epoch += 1
         items.append(TerminalCopyFeed.Item(scope: scope, bytes: bytes, epoch: epoch, offset: offset))
         isBehind = false
-        if wanted == scope { wanted = nil }
+        if let wanted, scope >= wanted { self.wanted = nil }
+    }
+
+    private func takes(_ scope: TerminalSnapshotScope) -> Bool {
+        if scope == .screen { return isBehind || wanted != nil }
+        return wanted.map { $0 != .screen && scope >= $0 } ?? false
     }
 
     fileprivate mutating func missOutput() {

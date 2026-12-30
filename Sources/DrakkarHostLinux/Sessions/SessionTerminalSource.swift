@@ -117,7 +117,7 @@ final class SessionTerminalCopy: TerminalCopy {
         reading.withLock { $0.take() }?.cancel()
         let wasOpen = state.withLock { state in
             defer { state.hasEnded = true }
-            state.queue.drop()
+            _ = state.queue.takeAll()
             return !state.hasEnded
         }
         state.change { _ in }
@@ -147,7 +147,7 @@ final class SessionTerminalCopy: TerminalCopy {
         }
         guard let request else { return }
         Task { [weak self, link, stream] in
-            let params = SessionCopySnapshotParams(streamId: stream, withScrollback: request.scope == .scrollback)
+            let params = SessionCopySnapshotParams(streamId: stream, request.scope)
             guard let asked = try? await link.call(.sessionCopySnapshot, params) else { return }
             self?.answered(request.number, after: asked.epochBefore)
         }
@@ -173,18 +173,17 @@ extension SessionTerminalCopy.State {
         parts?.bytes += part.content
         guard part.isLastPart, let whole = parts else { return .wait }
         parts = nil
-        let isLastScreen = chunk.flags.contains(.lastScreen)
-        if isLastScreen, queue.owed == nil { return .wait }
-        let hasGap = whole.offset != offset || part.size != size
+        if chunk.flags.contains(.lastScreen), !queue.awaitsSnapshot { return .wait }
+        if whole.offset != offset, !queue.awaitsSnapshot { queue.fallBehind() }
+        // A chunk of the new size alone may have been dropped for this snapshot.
+        if part.size != size, !queue.awaitsSnapshot { queue.add(part.size) }
+        let isAnswer = queue.owed.map { part.scope >= $0 } ?? false
+        let isNeeded = isAnswer || queue.awaitsSnapshot || part.size != size
         epoch = whole.epoch
         offset = whole.offset
         size = part.size
-        if queue.owed == .scrollback, part.scope == .screen, !isLastScreen {
-            return isOwedReplacedOnItsWay ? .askForWhatIsOwed : .wait
-        }
-        guard queue.owed != nil || hasGap else { return .wait }
-        queue.add(snapshot: part.scope, whole.bytes, part.size)
-        return .wait
+        if isNeeded { queue.add(snapshot: part.scope, whole.bytes, part.size) }
+        return isOwedReplacedOnItsWay ? .askForWhatIsOwed : .wait
     }
 
     mutating func add(output: SessionCopyChunk, of chunk: DataChunk) -> SessionTerminalCopy.Next {
@@ -192,14 +191,14 @@ extension SessionTerminalCopy.State {
         offset = chunk.offset + UInt64(output.content.count)
         let isNewSize = output.size != size
         size = output.size
-        guard queue.owed == nil else { return .wait }
+        guard !queue.awaitsSnapshot else { return .wait }
         if isNewSize { queue.add(output.size) }
         guard !output.content.isEmpty else { return .wait }
         let isQueued = output.content.withUnsafeBufferPointer {
             queue.add(output: $0, joiningUpTo: DataChunk.maximumBytes)
         }
         guard !isQueued else { return .wait }
-        queue.owe(.screen)
+        queue.fallBehind()
         return .askForWhatIsOwed
     }
 }

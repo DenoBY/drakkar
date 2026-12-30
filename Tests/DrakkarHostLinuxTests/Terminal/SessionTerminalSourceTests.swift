@@ -70,6 +70,7 @@ struct SessionTerminalSourceTests {
                 bytes += more.count
                 tail = String(validating: more, as: UTF8.self) ?? ""
             case .resized: Issue.record("a size nobody asked for")
+            case .gap: tail = ""
             }
         }
         #expect(snapshots > 0)
@@ -81,9 +82,12 @@ struct SessionTerminalSourceTests {
     func screenAtTheEndIsForACopyThatMissedOutputAlone(isBehind: Bool) async throws {
         let session = try await AnsweringSession(.dropsWhenLaggingToRelay)
         let copy = try #require(await session.source.openCopy())
-        try session.send(.screen, epoch: 1)
-        #expect(await copy.next() == .snapshot(.screen, [1], AnsweringSession.size))
-        if isBehind { copy.requestSnapshot(.scrollback) }
+        if !isBehind {
+            try session.send(.screen, epoch: 1)
+            #expect(await copy.next() == .snapshot(.screen, [1], AnsweringSession.size))
+        }
+        copy.requestSnapshot(.scrollback)
+        #expect(await eventually { session.asked == [true] })
         try session.send(.screen, epoch: 2, flags: [.snapshot, .lastScreen])
         try session.end()
         if isBehind { #expect(await copy.next() == .snapshot(.screen, [2], AnsweringSession.size)) }
@@ -99,8 +103,37 @@ struct SessionTerminalSourceTests {
         #expect(await eventually { session.asked == [false] })
         session.answer(after: 1)
         try session.send(.screen, epoch: 2, at: UInt64(count * SessionCopyChunk.mostContent))
+        #expect(await copy.next() == .gap)
         #expect(await copy.next() == .snapshot(.screen, [2], AnsweringSession.size))
         #expect(session.asked == [false])
+    }
+
+    @Test func sizeOnlyASnapshotTellsStandsBeforeIt() async throws {
+        let session = try await AnsweringSession()
+        let copy = try #require(await session.source.openCopy())
+        try session.send(.screen, epoch: 1)
+        #expect(await copy.next() == .snapshot(.screen, [1], AnsweringSession.size))
+        copy.requestSnapshot(.scrollback)
+        #expect(await eventually { session.asked == [true] })
+        session.answer(after: 1)
+        let size = TerminalSize(cols: 90, rows: 30)
+        try session.send(.scrollback, epoch: 2, size: size)
+        #expect(await copy.next() == .resized(size))
+        #expect(await copy.next() == .snapshot(.scrollback, [2], size))
+    }
+
+    @Test func sessionOfAnOlderBuildAnswersATailWithAllItHas() async throws {
+        let session = try await AnsweringSession()
+        let copy = try #require(await session.source.openCopy())
+        try session.send(.screen, epoch: 1)
+        #expect(await copy.next() == .snapshot(.screen, [1], AnsweringSession.size))
+        copy.requestSnapshot(.tail(rows: 9))
+        #expect(await eventually { session.asked == [true] })
+        session.answer(after: 1)
+        // It sends nothing on between the request and the snapshot, so its place tells of a gap.
+        try session.send(.scrollback, epoch: 2, at: 7)
+        #expect(await copy.next() == .gap)
+        #expect(await copy.next() == .snapshot(.scrollback, [2], AnsweringSession.size))
     }
 
     @Test(arguments: [false, true])
@@ -127,13 +160,14 @@ struct SessionTerminalSourceTests {
 
     @Test func chunkCarriesItsSizeAndItsPart() {
         let size = TerminalSize(cols: 300, rows: 7)
-        for scope in [TerminalSnapshotScope.screen, .scrollback] {
+        for scope in [TerminalSnapshotScope.screen, .tail(rows: 1), .tail(rows: 70_000), .scrollback] {
             for isLast in [false, true] {
                 let chunk = SessionCopyChunk(size: size, scope: scope, isLastPart: isLast, content: [1, 2, 3])
                 #expect(SessionCopyChunk(bytes: chunk.bytes) == chunk)
             }
         }
         #expect(SessionCopyChunk(bytes: [0, 0, 1]) == nil)
+        #expect(SessionCopyChunk(bytes: [5, 0, 80, 0, 24, 0]) == nil)
     }
 }
 
@@ -187,10 +221,14 @@ private final class AnsweringSession: Sendable {
         try? connection.sendRPC(json)
     }
 
-    func send(_ scope: TerminalSnapshotScope, epoch: UInt32, at offset: UInt64 = 0, flags: DataFlags = .snapshot)
-        throws
-    {
-        let part = SessionCopyChunk(size: Self.size, scope: scope, isLastPart: true, content: [UInt8(epoch)])
+    func send(
+        _ scope: TerminalSnapshotScope,
+        epoch: UInt32,
+        at offset: UInt64 = 0,
+        flags: DataFlags = .snapshot,
+        size: TerminalSize = AnsweringSession.size
+    ) throws {
+        let part = SessionCopyChunk(size: size, scope: scope, isLastPart: true, content: [UInt8(epoch)])
         try connection.send(
             DataChunk(stream: Self.stream, epoch: epoch, offset: offset, flags: flags, bytes: part.bytes)
         )

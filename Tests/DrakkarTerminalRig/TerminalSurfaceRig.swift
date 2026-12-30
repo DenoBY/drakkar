@@ -58,6 +58,7 @@ package final class TerminalSurfaceRig {
                 switch piece {
                 case .snapshot(_, let bytes, _), .output(let bytes): try show(bytes)
                 case .resized: Issue.record("the size changed")
+                case .gap: Issue.record("output was dropped")
                 }
             }
         }
@@ -69,6 +70,7 @@ package final class TerminalSurfaceRig {
                     try await take(size)
                     try show(bytes)
                 case .output(let bytes): try show(bytes)
+                case .gap: Issue.record("output was dropped")
                 case .resized(let size):
                     _ = try await settle()
                     try await take(size)

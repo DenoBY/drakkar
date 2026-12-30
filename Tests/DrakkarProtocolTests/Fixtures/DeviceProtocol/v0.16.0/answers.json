@@ -30,7 +30,7 @@
   "conversations.stop": {},
   "events.subscribe": {"hostId":"host-1","head":7,"snapshots":[{"topic":"git","payload":null}],"events":[{"hostId":"host-1","seq":7,"topic":"backlog","key":"/projects/shop","kind":"backlog.change","payload":{"origin":"window"},"at":1800000000000,"runId":"00000000-0000-4000-8000-000000000009"}],"runId":"00000000-0000-4000-8000-000000000009"},
   "events.unsubscribe": {},
-  "host.initialize": {"hostId":"host-1","build":"100","protocolVersion":1,"capabilities":["agentActions","agentWorktrees","changes","conversations","inboxRows","limits","openTabs","pastedFiles","pendingAsks","projects","push","terminalControl","workspaceMenu","workspaceSetups"],"os":"linux","arch":"aarch64","hostTime":1800000000000,"runId":"00000000-0000-4000-8000-000000000009","home":"/home/dev","shell":"/bin/zsh","scratch":"/home/dev/scratch"},
+  "host.initialize": {"hostId":"host-1","build":"100","protocolVersion":1,"capabilities":["agentActions","agentWorktrees","changes","conversations","inboxRows","limits","openTabs","pastedFiles","pendingAsks","projects","push","terminalControl","terminalTail","workspaceMenu","workspaceSetups"],"os":"linux","arch":"aarch64","hostTime":1800000000000,"runId":"00000000-0000-4000-8000-000000000009","home":"/home/dev","shell":"/bin/zsh","scratch":"/home/dev/scratch"},
   "inbox.archive": {},
   "inbox.delete": {"trashed":"/trash/item.json"},
   "inbox.freePoint": {},

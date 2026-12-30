@@ -62,7 +62,8 @@ struct TerminalScrollbackTapTests {
             await tap.readFirstPart()
             try await make(change, in: original, &rows)
 
-            let first = try #require(await tap.next())
+            var first = try #require(await tap.next())
+            if first == .gap { first = try #require(await tap.next()) }
             let rest = try await tap.pieces(through: original.settle())
             original.view.closeTap(tap)
             #expect(rest.allSatisfy { if case .output = $0 { true } else { false } }, "\(change)")

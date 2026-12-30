@@ -33,8 +33,8 @@ package protocol TerminalCopy: Sendable {
     ///   cancelled.
     func next() async -> TerminalPiece?
 
-    /// Asks for a snapshot, which takes the place of what the reader has not taken; one with the scrollback also
-    /// answers a request for the screen made before or after it.
+    /// Asks for a snapshot, which comes after what the reader has not taken yet; one of more also answers a request for
+    /// less made before or after it. In a flood it may take the place of some output, told as a gap.
     func requestSnapshot(_ scope: TerminalSnapshotScope)
 
     /// Ends this copy, and none opened after it.

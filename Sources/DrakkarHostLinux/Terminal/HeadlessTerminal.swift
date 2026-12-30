@@ -113,27 +113,35 @@ final class HeadlessTerminal {
     /// The bytes start with the reset the scope needs. The palette is left out: the host's is not the user's
     /// theme. Under the alternate screen the primary one goes first, as it shows once the program leaves.
     func snapshot(_ scope: TerminalSnapshotScope = .scrollback) -> [UInt8] {
-        var bytes = scope == .scrollback ? TerminalReset.whole : TerminalReset.keepingScrollback
-        bytes += primaryUnderTheAlternate(scope)
+        snapshot(answering: scope).bytes
+    }
+
+    func snapshot(answering asked: TerminalSnapshotScope) -> (scope: TerminalSnapshotScope, bytes: [UInt8]) {
+        let primary = primaryUnderTheAlternate(asked)
+        defer { if let primary { ghostty_terminal_free(primary) } }
+        var scope = asked
+        if case .tail(let rows) = asked, Self.scrollbackRows(of: primary ?? terminal) <= rows { scope = .scrollback }
+        var bytes = scope == .screen ? TerminalReset.keepingScrollback : TerminalReset.whole
+        if let primary { bytes += Self.formatted(primary, scope, Self.screenExtras) }
         bytes += Self.formatted(terminal, scope, GHOSTTY_FORMATTER_EXTRAS_ALL & ~GHOSTTY_FORMATTER_EXTRA_PALETTE)
         bytes += titleSequence()
         bytes += progressSequence()
-        return bytes
+        return (scope, bytes)
     }
 
     private static let screenExtras =
         GHOSTTY_FORMATTER_EXTRA_CURSOR | GHOSTTY_FORMATTER_EXTRA_STYLE | GHOSTTY_FORMATTER_EXTRA_HYPERLINK
         | GHOSTTY_FORMATTER_EXTRA_PROTECTION | GHOSTTY_FORMATTER_EXTRA_KITTY_KEYBOARD | GHOSTTY_FORMATTER_EXTRA_CHARSETS
 
-    /// The formatter writes the active screen alone, so a copy of the terminal leaves the alternate one.
-    private func primaryUnderTheAlternate(_ scope: TerminalSnapshotScope) -> [UInt8] {
+    /// The formatter writes the active screen alone, so a copy of the terminal, for the caller to free, leaves the
+    /// alternate one.
+    private func primaryUnderTheAlternate(_ scope: TerminalSnapshotScope) -> GhosttyTerminal? {
         var active = GHOSTTY_TERMINAL_SCREEN_PRIMARY
         _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &active)
-        guard active == GHOSTTY_TERMINAL_SCREEN_ALTERNATE, let copy = copy(scope) else { return [] }
-        defer { ghostty_terminal_free(copy) }
+        guard active == GHOSTTY_TERMINAL_SCREEN_ALTERNATE, let copy = copy(scope) else { return nil }
         let leave = Array("\u{1B}[?1049l".utf8)
         ghostty_terminal_vt_write(copy, leave, leave.count)
-        return Self.formatted(copy, scope, Self.screenExtras)
+        return copy
     }
 
     private func copy(_ scope: TerminalSnapshotScope) -> GhosttyTerminal? {
@@ -149,8 +157,8 @@ final class HeadlessTerminal {
         _ = ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_KITTY_IMAGE_STORAGE_LIMIT, &images)
         var copy: GhosttyTerminal?
         let result =
-            scope == .scrollback
-            ? ghostty_snapshot_decoder_decode(decoder, &copy) : ghostty_snapshot_decoder_ready(decoder, &copy)
+            scope == .screen
+            ? ghostty_snapshot_decoder_ready(decoder, &copy) : ghostty_snapshot_decoder_decode(decoder, &copy)
         return result == GHOSTTY_SUCCESS ? copy : nil
     }
 
@@ -175,7 +183,7 @@ final class HeadlessTerminal {
         _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_TRIM, &trim)
         _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap)
         _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EXTRAS, &extras)
-        if scope == .screen, var selection = activeArea(of: terminal) {
+        if scope != .scrollback, var selection = rows(of: scope, in: terminal) {
             _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection)
         }
         var pointer: UnsafeMutablePointer<UInt8>?
@@ -186,8 +194,8 @@ final class HeadlessTerminal {
         return Array(UnsafeBufferPointer(start: pointer, count: count))
     }
 
-    /// The rows the cursor can move in, without the scrollback.
-    private static func activeArea(of terminal: GhosttyTerminal) -> GhosttySelection? {
+    /// The rows the cursor can move in, under those of the scrollback a tail takes.
+    private static func rows(of scope: TerminalSnapshotScope, in terminal: GhosttyTerminal) -> GhosttySelection? {
         var cols: UInt16 = 0
         var rows: UInt16 = 0
         _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLS, &cols)
@@ -195,10 +203,14 @@ final class HeadlessTerminal {
         guard cols > 0, rows > 0 else { return nil }
         var start = GhosttyGridRef()
         var end = GhosttyGridRef()
-        let first = GhosttyPoint(
+        var first = GhosttyPoint(
             tag: GHOSTTY_POINT_TAG_ACTIVE,
             value: GhosttyPointValue(coordinate: GhosttyPointCoordinate(x: 0, y: 0))
         )
+        if case .tail(let above) = scope {
+            first.tag = GHOSTTY_POINT_TAG_SCREEN
+            first.value.coordinate.y = UInt32(max(scrollbackRows(of: terminal) - above, 0))
+        }
         let last = GhosttyPoint(
             tag: GHOSTTY_POINT_TAG_ACTIVE,
             value: GhosttyPointValue(
@@ -209,6 +221,12 @@ final class HeadlessTerminal {
             ghostty_terminal_grid_ref(terminal, last, &end) == GHOSTTY_SUCCESS
         else { return nil }
         return GhosttySelection(start: start, end: end, rectangle: false)
+    }
+
+    private static func scrollbackRows(of terminal: GhosttyTerminal) -> Int {
+        var rows = 0
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &rows)
+        return rows
     }
 
     /// OSC 2 with the program's title, without the control bytes a title must not hold.

@@ -51,6 +51,24 @@ struct TerminalControlWireTests {
 
     @Test(
         arguments: [
+            (nil, #"{"inputStream":3,"sessionId":"t-1","size":{"cols":49,"rows":40}}"#),
+            (9, #"{"historyRows":9,"inputStream":3,"sessionId":"t-1","size":{"cols":49,"rows":40}}"#),
+        ] as [(Int?, String)]
+    )
+    func attachNamesTheRowsOfTheHistoryOnlyWhenItWantsSome(rows: Int?, wire: String) throws {
+        let params = TerminalAttachParams(
+            sessionId: session,
+            resume: nil,
+            size: size,
+            inputStream: 3,
+            historyRows: rows
+        )
+        #expect(try json(params) == wire)
+        #expect(try read(wire) == params)
+    }
+
+    @Test(
+        arguments: [
             (nil, #"{"sessionId":"t-1","size":{"cols":49,"rows":40}}"#),
             (7, #"{"control":7,"sessionId":"t-1","size":{"cols":49,"rows":40}}"#),
         ] as [(UInt32?, String)]

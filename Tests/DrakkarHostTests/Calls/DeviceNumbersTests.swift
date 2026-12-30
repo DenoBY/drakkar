@@ -146,7 +146,8 @@ struct DeviceNumbersTests {
                     sessionId: session,
                     resume: TerminalPosition(epoch: 1, offset: 1),
                     size: size,
-                    inputStream: 1
+                    inputStream: 1,
+                    historyRows: 1
                 )
             ),
             try call(RPCMethod.terminalDetach.name, TerminalDetachParams(sessionId: session, streamId: 1)),

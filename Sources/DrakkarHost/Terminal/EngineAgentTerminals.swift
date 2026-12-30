@@ -61,7 +61,7 @@ final class EngineAgentTerminals {
 
         var clients: [Client] = []
         var copy: Copy?
-        var snapshotPace = TerminalPace(every: TerminalLimits.snapshotInterval)
+        var snapshotPace = TerminalPace(TerminalLimits.snapshotsPerInterval, every: TerminalLimits.snapshotInterval)
 
         init(key: Key, agent: TerminalAgent, source: any TerminalSource) {
             self.key = key
@@ -338,7 +338,8 @@ final class EngineAgentTerminals {
         let session = try session(params.sessionId, of: client, on: engine)
         guard copyCount(of: client) < client.peer.mostTerminals else { throw .refused(.tooMuchAtOnce) }
         let key = session.key
-        let feed = TerminalCopyFeed { [weak engine] in
+        let wanted = params.historyRows.map(TerminalLimits.history) ?? .screen
+        let feed = TerminalCopyFeed(wanting: wanted) { [weak engine] in
             await engine?.isolated { $0.agentTerminals.askSnapshot(of: key, on: $0) }
         } leave: { [weak engine] feed in
             await engine?.isolated { $0.agentTerminals.remove(feed, from: key, on: $0) }
@@ -484,9 +485,7 @@ final class EngineAgentTerminals {
         case .snapshot(let scope, let bytes, let size):
             // Before the output it is for: the events of a connection overtake its streams.
             take(size, of: session, on: engine)
-            if case .made(let asked) = copy.request, asked == scope || scope == .scrollback {
-                session.copy?.request = .none
-            }
+            if case .made(let asked) = copy.request, scope >= asked { session.copy?.request = .none }
             for feed in feeds { feed.take(scope, bytes, at: copy.offset) }
             askSnapshot(of: key, on: engine)
         case .resized(let size):
@@ -494,6 +493,10 @@ final class EngineAgentTerminals {
             // One that grew fills up from a scrollback the clients may not have.
             for feed in feeds { feed.wantScreen() }
             askSnapshot(of: key, on: engine)
+        case .gap:
+            for feed in feeds { feed.missOutput() }
+            // The place in the output tells a client whether it missed any of it.
+            session.copy?.offset += 1
         }
         return true
     }
@@ -517,8 +520,7 @@ final class EngineAgentTerminals {
     }
 
     private func requestSnapshot(of session: Session) {
-        let wanted = session.clients.compactMap(\.feed.wanted)
-        let scope = wanted.contains(.scrollback) ? TerminalSnapshotScope.scrollback : wanted.first
+        let scope = session.clients.compactMap(\.feed.wanted).max()
         session.copy?.request = scope.map { .made($0) } ?? .none
         if let scope { session.copy?.opened?.requestSnapshot(scope) }
     }

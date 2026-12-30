@@ -95,12 +95,21 @@ package struct TerminalAttachParams: Codable, Hashable, Sendable {
     package var size: TerminalSize
     /// The client's stream its input goes on, flagged `input`.
     package var inputStream: UInt32
+    /// Only for a client without tabs, on a host with ``Capability/terminalTail``; a screen may come before them.
+    package var historyRows: Int?
 
-    package init(sessionId: TerminalSessionID, resume: TerminalPosition?, size: TerminalSize, inputStream: UInt32) {
+    package init(
+        sessionId: TerminalSessionID,
+        resume: TerminalPosition?,
+        size: TerminalSize,
+        inputStream: UInt32,
+        historyRows: Int? = nil
+    ) {
         self.sessionId = sessionId
         self.resume = resume
         self.size = size
         self.inputStream = inputStream
+        self.historyRows = historyRows
     }
 }
 

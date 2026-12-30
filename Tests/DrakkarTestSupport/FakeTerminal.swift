@@ -4,8 +4,8 @@ import Synchronization
 
 /// A terminal whose program the test plays.
 ///
-/// A snapshot of it names the point of the output it was taken at, and one with the scrollback holds the output up to
-/// there.
+/// A snapshot of it names the point of the output it was taken at, and one with the scrollback, a row a line, holds the
+/// output up to there.
 package final class FakeTerminal: TerminalSource {
     package enum Act: Hashable, Sendable {
         case wrote(String)
@@ -68,6 +68,10 @@ package final class FakeTerminal: TerminalSource {
         }
     }
 
+    package func dropOutput() {
+        state.withLock { $0.copy?.fallBehind() }
+    }
+
     package func finish() {
         state.withLock { state in
             state.isRunning = false
@@ -105,9 +109,16 @@ package final class FakeTerminal: TerminalSource {
 
     fileprivate func snapshot(_ scope: TerminalSnapshotScope, for copy: FakeTerminalCopy) -> TerminalPiece? {
         state.withLock { state in
-            let head = Array("<\(scope == .screen ? "screen" : "history") \(state.printed.count)>".utf8)
-            guard copy.startsOver(from: scope) else { return nil }
-            return .snapshot(scope, scope == .screen ? head : head + state.printed, state.size)
+            guard copy.answers(scope) else { return nil }
+            let end = state.printed.count
+            func head(_ words: String) -> [UInt8] { Array("<\(words)>".utf8) }
+            if scope == .screen { return .snapshot(scope, head("screen \(end)"), state.size) }
+            let starts = [0] + state.printed.indices.filter { state.printed[$0] == 0x0A }.map { $0 + 1 }
+            guard case .tail(let rows) = scope, starts.count - 1 > rows else {
+                return .snapshot(.scrollback, head("history \(end)") + state.printed, state.size)
+            }
+            let tail = state.printed[starts[starts.count - 1 - rows]...]
+            return .snapshot(scope, head("tail \(end) \(tail.count)") + tail, state.size)
         }
     }
 }
@@ -123,6 +134,7 @@ package final class FakeTerminalCopy: TerminalCopy {
     private struct State {
         var queue: [TerminalPiece] = []
         var owed: TerminalSnapshotScope? = .screen
+        var awaitsSnapshot = true
         var requests: [TerminalSnapshotScope] = []
         var isClosed = false
         var hasEnded = false
@@ -143,7 +155,7 @@ package final class FakeTerminalCopy: TerminalCopy {
     package var isClosed: Bool { state.withLock { $0.isClosed } }
 
     fileprivate func add(_ piece: TerminalPiece) {
-        state.withLock { if $0.owed == nil, !$0.hasEnded { $0.queue.append(piece) } }
+        state.withLock { if !$0.awaitsSnapshot, !$0.hasEnded { $0.queue.append(piece) } }
         newsTeller.yield()
     }
 
@@ -152,10 +164,20 @@ package final class FakeTerminalCopy: TerminalCopy {
         newsTeller.yield()
     }
 
-    fileprivate func startsOver(from scope: TerminalSnapshotScope) -> Bool {
+    fileprivate func fallBehind() {
         state.withLock { state in
-            guard state.owed == scope else { return false }
+            state.queue = [.gap]
+            state.owed = max(state.owed ?? .screen, .screen)
+            state.awaitsSnapshot = true
+        }
+        newsTeller.yield()
+    }
+
+    fileprivate func answers(_ scope: TerminalSnapshotScope) -> Bool {
+        state.withLock { state in
+            guard state.owed == scope, state.queue.isEmpty else { return false }
             state.owed = nil
+            state.awaitsSnapshot = false
             return true
         }
     }
@@ -164,7 +186,7 @@ package final class FakeTerminalCopy: TerminalCopy {
 
     package func next() async -> TerminalPiece? {
         while !Task.isCancelled {
-            let piece = state.withLock { $0.owed == nil && !$0.queue.isEmpty ? $0.queue.removeFirst() : nil }
+            let piece = state.withLock { $0.queue.isEmpty ? nil : $0.queue.removeFirst() }
             if let piece { return piece }
             let (isOwed, hasEnded) = state.withLock { ($0.owed != nil, $0.hasEnded && $0.queue.isEmpty) }
             if hasEnded { return nil }
@@ -184,8 +206,7 @@ package final class FakeTerminalCopy: TerminalCopy {
     package func requestSnapshot(_ scope: TerminalSnapshotScope) {
         state.withLock { state in
             state.requests.append(scope)
-            state.owed = state.owed == .scrollback ? .scrollback : scope
-            state.queue = []
+            state.owed = max(state.owed ?? scope, scope)
         }
         newsTeller.yield()
     }

@@ -120,10 +120,62 @@ struct TerminalTapTests {
         #expect(Self.isSnapshot(await rig.tap.next(), .screen))
         rig.tap.flood()
         #expect(rig.scopes == [.screen])
+        #expect(await rig.tap.next() == .gap)
         #expect(Self.isSnapshot(await rig.tap.next(), .screen))
         #expect(rig.scopes == [.screen, .screen])
         rig.tap.give(.output, "after")
         #expect(await rig.tap.next() == .output(Array("after".utf8)))
+    }
+
+    @Test(
+        "A snapshot asked for drops nothing: it stands between what was written before it and after",
+        arguments: [TerminalTap.Scope.screen, .tail(rows: 24), .scrollback]
+    )
+    func inItsPlace(scope: TerminalTap.Scope) async {
+        let rig = Rig(answers: false)
+        let first = Task { await rig.tap.next() }
+        #expect(await eventually { rig.scopes == [.screen] })
+        rig.tap.give(.snapshot(.screen), "screen")
+        #expect(Self.isSnapshot(await first.value, .screen))
+        rig.tap.give(.output, "a")
+        rig.tap.requestSnapshot(scope)
+        #expect(await rig.tap.next() == .output(Array("a".utf8)))
+        #expect(rig.scopes == [.screen, scope])
+        rig.tap.give(.output, "b")
+        if scope == .screen {
+            rig.tap.give(.snapshot(.screen), "screen")
+        } else {
+            rig.beginsGathering()
+            rig.tap.give(.olderScrollback, "")
+        }
+        rig.tap.give(.output, "c")
+        #expect(await rig.tap.next() == .output(Array("b".utf8)))
+        #expect(Self.isSnapshot(await rig.tap.next(), scope == .screen ? .screen : .scrollback))
+        #expect(await rig.tap.next() == .output(Array("c".utf8)))
+    }
+
+    @Test("A tail ends with the part that fills it, says so, and more is asked for anew")
+    func tail() async {
+        // 12 rows of 80 columns come in a part.
+        let rig = Rig(from: .tail(rows: 24), answers: false)
+        let first = Task { await rig.tap.next() }
+        #expect(await eventually { rig.asks == [.snapshot(.tail(rows: 24))] })
+        rig.beginsGathering()
+        rig.tap.give(.olderScrollback, "third ")
+        rig.tap.requestSnapshot(.tail(rows: 60))
+        rig.tap.give(.olderScrollback, "second ")
+        rig.tap.give(.olderScrollback, "first ")
+        guard case .snapshot(.tail(rows: 24), let bytes, _) = await first.value else {
+            Issue.record("no tail")
+            return
+        }
+        #expect(bytes == TerminalReset.whole + Array("start second third screen".utf8))
+        let next = Task { await rig.tap.next() }
+        #expect(await eventually { rig.asks.last == .snapshot(.tail(rows: 60)) })
+        rig.beginsGathering()
+        rig.tap.give(.olderScrollback, "all ")
+        rig.tap.give(.olderScrollback, "")
+        #expect(Self.text(await next.value) == "start all screen")
     }
 
     @Test("The scrollback comes in parts, the newest rows first, and goes to the reader as one, then the output after")
@@ -153,7 +205,11 @@ struct TerminalTapTests {
     )
     func gatherAgain(isResized: Bool) async {
         let rig = Rig(from: .scrollback, answers: false)
-        let first = Task { await rig.tap.next() }
+        let first = Task {
+            var piece = await rig.tap.next()
+            while piece == .gap { piece = await rig.tap.next() }
+            return piece
+        }
         let size = TerminalGridSize(columns: 80, rows: 30)
         for time in 0...TerminalTap.gatherRestartLimit {
             #expect(await eventually { rig.scopes.count == time + 1 })
@@ -171,6 +227,7 @@ struct TerminalTapTests {
         if isResized {
             #expect(await rig.tap.next() == .resized(size))
         } else {
+            #expect(await rig.tap.next() == .gap)
             let next = Task { await rig.tap.next() }
             #expect(await eventually { rig.scopes.last == .screen })
             rig.tap.give(.snapshot(.screen), "screen")
@@ -217,6 +274,7 @@ struct TerminalTapTests {
         rig.tap.give(.olderScrollback, "")
         rig.tap.flood()
         rig.tap.requestSnapshot(.screen)
+        #expect(await rig.tap.next() == .gap)
         let next = Task { await rig.tap.next() }
         #expect(await eventually { rig.scopes == [.scrollback, .scrollback] })
         rig.tap.give(.snapshot(.screen), "screen")
