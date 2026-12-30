@@ -196,6 +196,8 @@ struct DeviceNumbersTests {
             .find(run: id), .output(run: run), .result(run: run), .follow(run: run, id: id), .stopFollowing(id: id),
             .request(.stop(runID: id)),
         ] { calls.append(try call(one.method, one)) }
+        let settings = PushSettings(needsMe: true, done: true, automation: true, onlyAway: true)
+        calls.append(try call(RPCMethod.pushSettings.name, settings))
         return calls
     }
 

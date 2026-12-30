@@ -39,6 +39,7 @@ struct DeviceProtocolTests {
         "projects.deleteWorkspace": WorkspaceDeleteAnswer.self, "projects.list": HostProjectList.self,
         "projects.renameWorkspace": Empty.self, "projects.undoDelete": WorkspaceUndoAnswer.self,
         "projects.workspaces": [ProjectWorkspace].self,
+        "push.settings": Empty.self,
         "review.notes.change": Empty.self, "review.notes.load": [String: CopyReviewNotes].self,
         "terminal.attach": TerminalAttachment.self, "terminal.control.take": TakenTerminalControl.self,
         "terminal.detach": Empty.self, "terminal.list": [TerminalSessionInfo].self,
