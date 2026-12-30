@@ -178,6 +178,14 @@ package struct CodexHostAdapter: HostAgentAdapter {
         }
     }
 
+    package func modelSetter(for seat: AgentSeat) -> AgentModelSetter? {
+        guard let chat = asks.modelOfChat(at: seat) else { return nil }
+        return { [told] model async throws(HostError) in
+            try await chat.set(model)
+            told.tell(.settings, ofPane: seat.pane)
+        }
+    }
+
     private var sessionFiles: CodexSessionFiles {
         CodexSessionFiles(codex: { [program] _ in await program() }, processes: processes)
     }

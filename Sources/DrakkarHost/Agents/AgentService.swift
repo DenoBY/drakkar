@@ -50,6 +50,7 @@ struct AgentService: CallService {
     let beginnings: AgentBeginnings
     private let begun = CallsUnderWay<HostEngine.Peer>()
     private let said = CallsUnderWay<HostEngine.Peer>()
+    private let files = CallsUnderWay<HostEngine.Peer>()
 
     var group: String { "agent" }
 
@@ -189,12 +190,21 @@ struct AgentService: CallService {
                 isStarting: false
             )
             return .value(AgentHandAnswer(isTaken: isTaken))
+        case RPCMethod.agentModelSet.name:
+            let params = try call.params(AgentModelParams.self)
+            guard AgentModelName.isUsable(params.model) else { throw HostError.refused(.modelNotOffered) }
+            let place = try said.begin(of: call.peer, atMost: call.peer.mostMessages)
+            defer { place.end() }
+            try await (try engine()).setModel(params.model, ofAgent: params.agentID, from: call.peer.device)
+            return .value(Empty())
         case RPCMethod.agentBegin.name:
             let params = try call.params(AgentBeginParams.self)
             try Self.check([params.text, params.name, params.model].compactMap(\.self), from: call.peer)
             let place = try begun.begin(of: call.peer, atMost: call.peer.mostBeginnings)
             defer { place.end() }
             return .value(try await beginnings.begin(params, from: call.peer.device))
+        case RPCMethod.agentFileUpload.name:
+            return .value(try await keepFile(try call.params(AgentFileParams.self), of: call))
         case RPCMethod.agentApplied.name:
             await (try engine()).windowApplied(try call.params(WorkspaceToolApplied.self), by: call.origin)
             return .value(Empty())
@@ -207,6 +217,19 @@ struct AgentService: CallService {
             return .value(Empty())
         default:
             return try await answerAboutAsk(call)
+        }
+    }
+
+    private func keepFile(_ params: AgentFileParams, of call: HostCall) async throws -> AgentFileAnswer {
+        do {
+            let place = try files.begin(of: call.peer, atMost: call.peer.mostFilesOnTheirWay)
+            defer { place.end() }
+            return try await beginnings.keep(params, from: call.peer.device) {
+                try await call.upload(params.upload, atMost: TerminalPaste.limit, patience: call.peer.uploadPatience)
+            }
+        } catch {
+            await call.connection.discard(params.upload)
+            throw error
         }
     }
 

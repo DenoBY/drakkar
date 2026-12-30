@@ -51,6 +51,10 @@ import Testing
                 try await away.call(.agentSay, AgentSayParams(agentID: agentID, text: text)).isTaken
             }
 
+            func pick(_ model: String, for agentID: String = pane) async throws {
+                _ = try await away.call(.agentModelSet, AgentModelParams(agentID: agentID, model: model))
+            }
+
             func interrupt(_ agentID: String = pane) async throws -> Bool {
                 try await away.call(.agentInterrupt, AgentInterruptParams(agentID: agentID)).wasWorking
             }
@@ -95,6 +99,24 @@ import Testing
             #expect(try await seat.say("Fix it"))
             #expect(seat.inbox.texts(of: Self.pane) == ["Fix it"])
             #expect(seat.typed.isEmpty)
+        }
+
+        @Test func aModelGoesInTheLineOfTheMessagesAndNotWhileTheAgentAsks() async throws {
+            let seat = try await Seat(.fake)
+            await seat.tell(.prompt("Go"))
+            #expect(try await seat.say("one"))
+            try await seat.pick("m2")
+            #expect(try await seat.say("two"))
+            #expect(seat.inbox.texts(of: Self.pane) == ["one", "model m2", "two"])
+            await #expect(throws: HostError.refused(.modelNotOffered)) { try await seat.pick("--yolo") }
+            await #expect(throws: HostError.notFound) { try await seat.pick("m2", for: "gone") }
+            _ = try await seat.ask()
+            await #expect(throws: HostError.refused(.agentAsks)) { try await seat.pick("m3") }
+            #expect(seat.inbox.texts(of: Self.pane).count == 3)
+
+            let claude = try await Seat(.claude)
+            await #expect(throws: HostError.refused(.notOnThisMachine)) { try await claude.pick("opus") }
+            #expect(claude.typed.isEmpty)
         }
 
         @Test func aMessageNeverAnswersWhatTheAgentAsks() async throws {

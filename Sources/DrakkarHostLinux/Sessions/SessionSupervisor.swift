@@ -26,6 +26,10 @@ actor SessionSupervisor {
     private let folder: String
     /// The folder of what the sessions are given, a folder per session; `nil` when there is none.
     nonisolated let files: String?
+    nonisolated var pastes: PastedFiles? {
+        files.map { PastedFiles(folder: URL(filePath: $0, directoryHint: .isDirectory)) }
+    }
+
     private let log: DrakkarLog
     private nonisolated let sources = Mutex<[SessionID: SessionTerminalSource]>([:])
     private var sessions: [SessionID: Session] = [:]
@@ -131,6 +135,7 @@ actor SessionSupervisor {
             else { continue }
             removeFiles(of: id)
         }
+        pastes?.removeUnreadFirst()
     }
 
     private func removeFiles(of id: SessionID) {

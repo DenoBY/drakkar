@@ -8,6 +8,8 @@ package enum AgentAbility: Sendable, Hashable, CaseIterable {
     case flows
     /// Runs in the tabs and workspaces of a server, whose host installs it and signs it in.
     case servers
+    /// Takes another model in a running chat, for that chat alone.
+    case modelOfChat
 }
 
 extension AgentKind {

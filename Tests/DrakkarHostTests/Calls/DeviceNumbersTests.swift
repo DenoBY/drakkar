@@ -135,6 +135,8 @@ struct DeviceNumbersTests {
                 RPCMethod.agentBegin.name,
                 AgentBeginParams(what: .backlogTask(project: ProjectID(), number: 1), text: "t")
             ),
+            try call(RPCMethod.agentFileUpload.name, AgentFileParams(name: "a", upload: 1)),
+            try call(RPCMethod.agentModelSet.name, AgentModelParams(agentID: "gone", model: "m")),
             try call(RPCMethod.agentSay.name, AgentSayParams(agentID: "gone", text: "t")),
             try call(RPCMethod.agentInterrupt.name, AgentInterruptParams(agentID: "gone")),
             try call(RPCMethod.agentClose.name, AgentCloseParams(agentID: "gone", stopsWork: false)),
