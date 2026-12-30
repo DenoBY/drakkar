@@ -336,7 +336,10 @@ final class ScenarioRun {
         let relaunches = report.status == .pass && launch < scenario.launches
         ScenarioOutput.line(relaunches ? ScenarioReport.relaunchLine(report.scenario) : report.outcomeLine)
         // A run under way goes on into the next launch, as after the user's quit.
-        if !relaunches { ScenarioChildren.endBackgroundPrograms(under: root.url) }
+        if !relaunches {
+            ScenarioChildren.endBackgroundPrograms(under: root.url)
+            ScenarioChildren.endPrograms(workingIn: root.url)
+        }
         Self.quit(report.status == .pass ? 0 : 1)
     }
 
