@@ -247,11 +247,18 @@ package enum HostEventBody: Hashable, Sendable {
             (try? payload.decode(AgentTerminalState.self)).map(Self.terminalChanged)
         case (.terminals, Kinds.closed): .terminalClosed
         case (.limits, Kinds.state): .limits(AgentLimits.list(from: payload))
-        case (.openTabs, Kinds.state) where payload == .null: .openTabs(nil)
-        case (.openTabs, Kinds.state): (try? payload.decode(OpenTabs.self)).map(Self.openTabs)
-        case (.openTabs, Kinds.openPlace): (try? payload.decode(OpenPlace.self)).map(Self.openPlace)
+        case (.openTabs, _): openTabs(kind: kind, payload: payload)
         case (.setups, Kinds.setup): (try? payload.decode(SetupOfWorkspace.self)).map(Self.setup)
         case (.setups, Kinds.gone): .setupGone
+        default: nil
+        }
+    }
+
+    private static func openTabs(kind: String, payload: JSONValue) -> Self? {
+        switch kind {
+        case Kinds.state where payload == .null: .openTabs(nil)
+        case Kinds.state: (try? payload.decode(OpenTabs.self)).map(Self.openTabs)
+        case Kinds.openPlace: (try? payload.decode(OpenPlace.self)).map(Self.openPlace)
         default: nil
         }
     }

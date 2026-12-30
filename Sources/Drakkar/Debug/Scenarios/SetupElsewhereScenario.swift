@@ -48,7 +48,8 @@ enum SetupElsewhereScenario {
                 guard case .snapshot(_, let snapshots) = delivery, let payload = snapshots.first?.payload else {
                     return []
                 }
-                let words = String(decoding: try JSONEncoder().encode(payload), as: UTF8.self)
+                let encoded = String(bytes: try JSONEncoder().encode(payload), encoding: .utf8)
+                let words = try s.found(encoded, "the setups told, as text")
                 try s.check(!words.contains(secret), "nothing of the command", got: words)
                 return try payload.decode([SetupOfWorkspace].self)
             }

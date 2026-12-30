@@ -349,11 +349,7 @@ extension WorkspaceCreations {
         }
         let rootProjects = project.rootProjects?.map(\.path) ?? []
         let agent = agent(of: plan.agent, askedBy: creation.requester, on: engine)
-        let startOf: @Sendable (WorkspaceGroup, String, PortBlock?, UUID?) -> ChildStart = {
-            group,
-            name,
-            ports,
-            markerID in
+        let startOf: @Sendable (WorkspaceGroup, String, PortBlock?, UUID?) -> ChildStart = { group, name, ports, id in
             ChildStart(
                 project: project.root,
                 projectName: project.name,
@@ -361,7 +357,7 @@ extension WorkspaceCreations {
                 workspace: Workspace(name: name, path: group.folder, branch: group.branch, isMain: false),
                 name: plan.name,
                 ports: ports,
-                markerID: markerID,
+                markerID: id,
                 task: plan.task,
                 agent: agent,
                 requester: creation.requester,
@@ -500,17 +496,12 @@ extension WorkspaceCreations {
         let folder = start.workspace.path
         let told = engine.macSettings
         let planned = await groupSetupPlan(of: group, in: folder, on: engine)
-        if planned.hasSkipped { note(WorkspaceSetup(.skipped, agent: .comes), of: start, on: engine) }
         guard planned.waits.isEmpty else {
             // Re-check after await: Mac settings told meanwhile may answer the question; a wait would miss them.
             guard engine.macSettings == told else { return await setUpGroup(start, on: engine) }
             return waitGroup(start, for: planned.waits, on: engine)
         }
-        if !planned.runs.isEmpty {
-            note(WorkspaceSetup(.running, agent: .comes, actions: [.stop]), of: start, on: engine)
-        } else if !planned.hasSkipped {
-            note(WorkspaceSetup(.preparing, agent: .comes), of: start, on: engine)
-        }
+        note(planned.setup, of: start, on: engine)
         guard let ran = await runGroupSetups(planned.runs, of: start, on: engine) else {
             return forgetSetup(at: PathKey.normalized(folder), on: engine)
         }
@@ -544,6 +535,11 @@ extension WorkspaceCreations {
         var runs: [MemberSetup] = []
         var waits: [HostSetupWait] = []
         var hasSkipped = false
+
+        var setup: WorkspaceSetup {
+            guard runs.isEmpty else { return WorkspaceSetup(.running, agent: .comes, actions: [.stop]) }
+            return WorkspaceSetup(hasSkipped ? .skipped : .preparing, agent: .comes)
+        }
     }
 
     /// How the setups of a workspace of several repositories went.

@@ -47,20 +47,27 @@ struct ProjectsService: CallService {
             return .streamed(try await workspaces(of: project))
         case .agentWorktrees(let address):
             return .streamed(try await agentWorktrees.worktrees(under: address))
-        case .tell(let told):
-            guard call.peer == .window else { throw HostError.unauthorized }
-            if projects.changed(to: told) { call.changed(.workspaces, key: "") }
-            return .value(Empty())
-        case .tellTabs(let tabs):
-            guard call.peer.appliesWindowActions else { throw HostError.unauthorized }
-            await (try engine()).tellOpenTabs(tabs, from: ObjectIdentifier(call.connection))
-            return .value(Empty())
-        case .tellSetups(let setups):
-            guard call.peer == .window else { throw HostError.unauthorized }
-            await (try engine()).tellSetups(setups, from: ObjectIdentifier(call.connection))
+        case .tell, .tellTabs, .tellSetups:
+            try await takeTold(request, call)
             return .value(Empty())
         case .deleteFacts, .deleteWorkspace, .undoDelete, .renameWorkspace, .actOnSetup:
             return try await answerMenu(request, call)
+        }
+    }
+
+    private func takeTold(_ request: ProjectsCall, _ call: HostCall) async throws {
+        switch request {
+        case .tell(let told):
+            guard call.peer == .window else { throw HostError.unauthorized }
+            if projects.changed(to: told) { call.changed(.workspaces, key: "") }
+        case .tellTabs(let tabs):
+            guard call.peer.appliesWindowActions else { throw HostError.unauthorized }
+            await (try engine()).tellOpenTabs(tabs, from: ObjectIdentifier(call.connection))
+        case .tellSetups(let setups):
+            guard call.peer == .window else { throw HostError.unauthorized }
+            await (try engine()).tellSetups(setups, from: ObjectIdentifier(call.connection))
+        default:
+            throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
     }
 

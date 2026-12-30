@@ -91,7 +91,7 @@ import Testing
         }
 
         private static func server(setup: String, keepsState: Bool = false) async throws -> ToolServer {
-            let file = String(decoding: try JSONEncoder().encode(["setup": setup]), as: UTF8.self)
+            let file = String(bytes: try JSONEncoder().encode(["setup": setup]), encoding: .utf8)
             return try await ToolServer(setupFile: file, keepsState: keepsState)
         }
 
@@ -102,7 +102,7 @@ import Testing
         private static func requireNoLeak(in heard: [JSONValue], of server: ToolServer, command: [String]) throws {
             let encoder = JSONEncoder()
             encoder.outputFormatting = .withoutEscapingSlashes
-            let words = String(decoding: try encoder.encode(heard), as: UTF8.self)
+            let words = try #require(String(bytes: try encoder.encode(heard), encoding: .utf8))
             #expect(words.contains("state"))
             for secret in command + ["/", server.root.lastPathComponent, "DRAKKAR", "cart, then"] {
                 #expect(!words.contains(secret), "\(secret) reached the device")

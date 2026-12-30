@@ -474,8 +474,8 @@ struct HostEventBodyTests {
             topic: .setups,
             body: .setup(
                 SetupOfWorkspace(
-                    project: ProjectID(rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!),
-                    id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
+                    project: ProjectID(rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID()),
+                    id: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID(),
                     setup: WorkspaceSetup(endedWith: .failed(status: 7), holdsAgent: true)
                 )
             ),

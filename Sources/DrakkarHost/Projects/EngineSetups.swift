@@ -7,14 +7,40 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-protocol SetupsEngine: CreationsEngine, ToolAppliesEngine {
+protocol SetupsEngine: AreaEngine {
     var setups: EngineSetups { get }
+    var childSetups: [String: ChildSetup] { get }
 
     func isOpen(_ connection: ObjectIdentifier) -> Bool
+    func publish(_ body: HostEventBody, key: String)
     func workspaceID(at folder: URL) async -> UUID?
+    func act(_ action: WorkspaceSetup.Action, onChildSetupAt key: String) throws(HostError)
+    func askWindow(toActOnSetup act: WorkspaceToolApply.ActOnSetup) async throws(HostError)
 }
 
-extension HostEngine: SetupsEngine {}
+extension SetupsEngine {
+    func setupsChanged() { setups.changed(on: self) }
+
+    func tellSetups(_ told: [ToldSetup], from connection: ObjectIdentifier) async {
+        await setups.take(told, from: connection, on: self)
+    }
+
+    func act(_ action: WorkspaceSetup.Action, onSetupOf found: WorkspaceAddresses.Found) async throws(HostError) {
+        try await setups.act(action, onSetupOf: found, on: self)
+    }
+}
+
+extension HostEngine: SetupsEngine {
+    var childSetups: [String: ChildSetup] { creations.starts.setups }
+
+    func act(_ action: WorkspaceSetup.Action, onChildSetupAt key: String) throws(HostError) {
+        try creations.act(action, onSetupAt: key, on: self)
+    }
+
+    func askWindow(toActOnSetup act: WorkspaceToolApply.ActOnSetup) async throws(HostError) {
+        try await toolApplies.askWindow(toActOnSetup: act, on: self)
+    }
+}
 
 final class EngineSetups {
     private let projects: EngineProjects
@@ -50,8 +76,8 @@ final class EngineSetups {
         on engine: isolated some SetupsEngine
     ) async throws(HostError) {
         guard found.workspace.isWorkspace, let id = found.workspace.id else { throw .notFound }
-        if engine.creations.starts.setups[found.workspace.key] != nil {
-            return try engine.creations.act(action, onSetupAt: found.workspace.key, on: engine)
+        if engine.childSetups[found.workspace.key] != nil {
+            return try engine.act(action, onChildSetupAt: found.workspace.key)
         }
         guard shown[id]?.setup.actions.contains(action) == true else { throw .refused(.setupMovedOn) }
         let act = WorkspaceToolApply.ActOnSetup(
@@ -60,11 +86,7 @@ final class EngineSetups {
             workspace: found.workspace.path,
             action: action
         )
-        switch await engine.toolApplies.ask(.actOnSetup(act), on: engine) {
-        case .told(.setupActedOn(true)): return
-        case .told: throw .refused(.setupMovedOn)
-        case .silent, .nobody: throw .refused(.windowGone)
-        }
+        try await engine.askWindow(toActOnSetup: act)
     }
 
     func connectionGone(_ connection: ObjectIdentifier, on engine: isolated some SetupsEngine) {
@@ -83,12 +105,12 @@ final class EngineSetups {
 
     private func look(on engine: isolated some SetupsEngine) async {
         var ids: [URL: ProjectID?] = [:]
-        while let root = engine.creations.starts.setups.values.map(\.start.project).first(where: { ids[$0] == nil }) {
+        while let root = engine.childSetups.values.map(\.start.project).first(where: { ids[$0] == nil }) {
             ids.updateValue(await projects.project(at: root)?.id, forKey: root)
         }
         isLookQueued = false
         var now = Dictionary(told.flatMap(\.setups).map { ($0.id, $0) }) { _, last in last }
-        for child in engine.creations.starts.setups.values {
+        for child in engine.childSetups.values {
             guard let id = child.start.workspaceID, let project = ids[child.start.project] ?? nil else { continue }
             now[id] = SetupOfWorkspace(project: project, id: id, setup: child.setup)
         }
@@ -96,17 +118,5 @@ final class EngineSetups {
         shown = now
         for (id, setup) in now where before[id] != setup { engine.publish(.setup(setup), key: id.uuidString) }
         for id in before.keys where now[id] == nil { engine.publish(.setupGone, key: id.uuidString) }
-    }
-}
-
-extension HostEngine {
-    func setupsChanged() { setups.changed(on: self) }
-
-    func tellSetups(_ told: [ToldSetup], from connection: ObjectIdentifier) async {
-        await setups.take(told, from: connection, on: self)
-    }
-
-    func act(_ action: WorkspaceSetup.Action, onSetupOf found: WorkspaceAddresses.Found) async throws(HostError) {
-        try await setups.act(action, onSetupOf: found, on: self)
     }
 }
