@@ -61,9 +61,10 @@ package struct Timestamp: RawRepresentable, Codable, Hashable, Comparable, Senda
         self.rawValue = rawValue
     }
 
-    /// The time of `date`, to the millisecond.
+    /// The time of `date`, to the millisecond; the first or last there is for one past them.
     package init(_ date: Date) {
-        rawValue = Int64((date.timeIntervalSince1970 * 1000).rounded())
+        let milliseconds = (date.timeIntervalSince1970 * 1000).rounded()
+        rawValue = Int64(exactly: milliseconds) ?? (milliseconds < 0 ? .min : .max)
     }
 
     /// The time as a `Date`.

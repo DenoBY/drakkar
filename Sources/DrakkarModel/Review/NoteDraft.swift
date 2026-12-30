@@ -35,6 +35,15 @@ package struct NoteDraft: Sendable, Hashable, Codable {
             self.range = range
         }
 
+        package init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            line = try container.decode(NumberBounds.line, forKey: .line)
+            onRemovedLine = try container.decode(Bool.self, forKey: .onRemovedLine)
+            rowText = try container.decodeIfPresent(String.self, forKey: .rowText)
+            note = try container.decodeIfPresent(LineNote.self, forKey: .note)
+            range = try container.decodeIfPresent(NoteRange.self, forKey: .range)
+        }
+
         /// The diff line the editor shows under.
         package var lineID: DiffLineID {
             get { onRemovedLine ? .old(line) : .new(line) }

@@ -53,6 +53,8 @@ package enum DeviceRights {
     /// Linux takes no argument of a program past 128 KiB, and an agent gets its first prompt as one.
     package static let longestText = 100_000
     package static let longestName = 1000
+    /// Far below what a backlog holds: the numbers after it still go to the user's own tasks.
+    package static let highestTaskNumber = 1_000_000_000
 
     package static let mostKeptChanges = 2 * mostWork
     /// More than the relay lets through in one burst: only a device that floods the host gets here.

@@ -34,7 +34,7 @@ package struct LineNote: Sendable, Hashable, Identifiable, Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         note = try container.decode(ReviewNote.self, forKey: .note)
         onRemovedLine = try container.decode(Bool.self, forKey: .onRemovedLine)
-        rowLine = try container.decode(Int.self, forKey: .rowLine)
+        rowLine = try container.decode(NumberBounds.line, forKey: .rowLine)
         // Only a help to find the code again: rows that cannot be read leave the note where it is.
         rows = try? container.decodeIfPresent([DiffExcerpt.Row].self, forKey: .rows)
         isOutdated = try container.decodeIfPresent(Bool.self, forKey: .isOutdated) ?? false

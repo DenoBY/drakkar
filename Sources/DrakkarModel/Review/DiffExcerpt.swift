@@ -21,6 +21,13 @@ package struct DiffExcerpt: Sendable, Hashable, Codable {
             self.text = text
             self.line = line
         }
+
+        package init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try container.decode(DiffLine.Kind.self, forKey: .kind)
+            text = try container.decode(String.self, forKey: .text)
+            line = try container.decode(NumberBounds.line, forKey: .line)
+        }
     }
 
     /// Path from the repository root.
