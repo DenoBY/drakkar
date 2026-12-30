@@ -40,8 +40,9 @@ extension WorkspaceSetups {
         var setup = Self.setup(endedWith: results, holdsAgent: isHeld)
         let isLogged = results.contains(where: \.result.holdsAgent)
         if !isLogged {
-            let isCutShort = failure.output == WorkspaceCommandRun.cutShort
-            setup = isCutShort ? .cutShort(holdsAgent: isHeld) : WorkspaceSetup(endedWith: shown, holdsAgent: isHeld)
+            setup = WorkspaceSetup(endedWith: shown, holdsAgent: isHeld)
+            let reasons = [WorkspaceCommandRun.cutShort, WorkspaceCommandRun.deviceRemoved]
+            if reasons.contains(failure.output) { setup.reason = failure.output }
         }
         setup.projects = failure.projects.isEmpty ? nil : failure.projects
         if !isHeld { setup.actions = [.runAgain] }

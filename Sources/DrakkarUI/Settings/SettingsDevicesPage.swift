@@ -1,3 +1,4 @@
+import AppKit
 import DrakkarCore
 import DrakkarModel
 import DrakkarState
@@ -99,7 +100,8 @@ private struct DevicesProblemBox: View {
 
     var body: some View {
         if problem.isPast {
-            KitWarning(text: AttributedString("\(problem.title) \(problem.detail)"))
+            let words = [problem.title, problem.detail].compactMap(\.self).joined(separator: " ")
+            KitWarning(text: AttributedString(words))
         } else if problem.canRetry {
             ProblemBox(reason: problem.title, detail: problem.detail) {
                 KitButton(title: "Retry", isEnabled: !devices.isUnlocking) { devices.unlock() }
@@ -196,22 +198,27 @@ private struct PairingCard: View {
     @ViewBuilder private var steps: some View {
         title(DevicesWords.pairTitle)
         step("1.") {
-            MachineText.spans(
-                DevicesWords.install.map { part in
-                    MachineText.Span(
-                        text: part.text,
-                        color: part.isStrong ? Theme.Color.textPrimary : Theme.Color.textBody,
-                        font: part.isStrong ? fonts.font(DesignTokens.Text.bodyStrong) : nil
-                    )
-                },
-                font: fonts.body
-            )
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                MachineText.spans(
+                    DevicesWords.install.map { part in
+                        MachineText.Span(
+                            text: part.text,
+                            color: part.isStrong ? Theme.Color.textPrimary : Theme.Color.textBody,
+                            font: part.isStrong ? fonts.font(DesignTokens.Text.bodyStrong) : nil
+                        )
+                    },
+                    font: fonts.body
+                )
+                SettingsLink(title: DevicesWords.installAddress, font: fonts.body, hovers: true) {
+                    if let page = DevicesWords.installPage { NSWorkspace.shared.open(page) }
+                }
+            }
         }
         step("2.") { Text(DevicesWords.scan) }
         hint(DevicesWords.alreadyInstalled).padding(.leading, DevicesSettingsMetrics.stepIndent)
     }
 
-    private func step(_ number: String, @ViewBuilder _ text: () -> Text) -> some View {
+    private func step(_ number: String, @ViewBuilder _ text: () -> some View) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(number)
                 .foregroundStyle(Theme.Color.textMuted.color)

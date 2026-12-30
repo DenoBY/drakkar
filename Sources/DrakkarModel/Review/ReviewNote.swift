@@ -45,10 +45,10 @@ package struct ReviewNote: Sendable, Hashable, Codable, Identifiable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         path = try container.decode(String.self, forKey: .path)
-        line = try container.decode(Int.self, forKey: .line)
+        line = try container.decode(NumberBounds.line, forKey: .line)
         code = try container.decode(String.self, forKey: .code)
         text = try container.decode(String.self, forKey: .text)
-        endLine = try container.decodeIfPresent(Int.self, forKey: .endLine)
+        endLine = try container.decodeIfPresent(line...NumberBounds.line.upperBound, forKey: .endLine)
         block = try container.decodeIfPresent(String.self, forKey: .block)
         // Notes saved before removed lines were told apart are on new lines.
         isOnRemovedLine = try container.decodeIfPresent(Bool.self, forKey: .isOnRemovedLine) ?? false

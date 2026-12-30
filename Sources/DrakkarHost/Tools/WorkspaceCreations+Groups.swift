@@ -53,6 +53,7 @@ extension WorkspaceCreations {
         at place: AgentWorkspace?,
         layout: WorktreeLayout,
         askedBy agentID: String?,
+        begunBy device: HostEngine.DeviceID?,
         on engine: isolated some CreationsEngine
     ) async -> CreationMade {
         let refuse = { (text: String) in CreationMade(answer: AgentToolAnswer(text: text, isError: true)) }
@@ -99,6 +100,7 @@ extension WorkspaceCreations {
             layout: layout,
             requester: agentID,
             session: agentID.flatMap { engine.sessionID(ofPane: $0) },
+            device: device,
             parent: caller.isMain ? nil : caller.path
         )
         var entries: [JSONValue] = []
@@ -294,6 +296,7 @@ extension WorkspaceCreations {
         let layout: WorktreeLayout
         let requester: String?
         let session: String?
+        let device: HostEngine.DeviceID?
         /// The caller's workspace, `nil` for the main checkout.
         let parent: URL?
     }
@@ -362,7 +365,8 @@ extension WorkspaceCreations {
                 agent: agent,
                 requester: creation.requester,
                 model: plan.model,
-                group: Self.childGroup(of: group, rootKey: rootKey, rootProjects: rootProjects)
+                group: Self.childGroup(of: group, rootKey: rootKey, rootProjects: rootProjects),
+                device: creation.device
             )
         }
         let tell: @Sendable (GroupCreationEvent) -> Void = { [weak engine] event in

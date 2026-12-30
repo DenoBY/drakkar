@@ -8,7 +8,7 @@ import DrakkarProtocol
 #endif
 
 extension HostEngine {
-    package struct DeviceID: RawRepresentable, Hashable, Sendable {
+    package struct DeviceID: RawRepresentable, Codable, Hashable, Sendable {
         package let rawValue: String
 
         package init(rawValue: String) {

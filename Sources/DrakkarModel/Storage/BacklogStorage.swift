@@ -46,7 +46,7 @@ extension Backlog: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
             tasks: try container.decode([BacklogTask].self, forKey: .tasks),
-            nextNumber: try container.decode(Int.self, forKey: .nextNumber)
+            nextNumber: try container.decode(NumberBounds.nextTask, forKey: .nextNumber)
         )
     }
 
@@ -91,7 +91,7 @@ package struct BacklogChanges: Codable, Sendable, Hashable {
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         tasks = try container.decode([ListChange<BacklogTask, Int>].self, forKey: .tasks)
-        nextNumber = try container.decode(Int.self, forKey: .nextNumber)
+        nextNumber = try container.decode(NumberBounds.nextTask, forKey: .nextNumber)
         removedCreatedAt = try container.decodeIfPresent([Int: Date].self, forKey: .removedCreatedAt) ?? [:]
     }
 

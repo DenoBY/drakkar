@@ -2,11 +2,15 @@ import DrakkarLink
 import DrakkarModel
 
 actor RelayLine {
+    /// It may ask for less again, and nothing else would say so.
+    private static let updatePause: Duration = .seconds(60 * 60)
+
     private let room: RelayRoom
     private let network: any RelayNetwork
     private let proxy: ConnectionProxySource
     private let seams: DeviceLinkSeams
     private let log: DrakkarLog
+    private let engine: EngineReach<any DevicesEngine>
     private var socket: (any RelaySocket)?
     private var pause: Task<Void, Never>?
     private var networkChanged = false
@@ -21,13 +25,15 @@ actor RelayLine {
         over network: any RelayNetwork,
         proxy: @escaping ConnectionProxySource,
         seams: DeviceLinkSeams,
-        log: DrakkarLog
+        log: DrakkarLog,
+        engine: EngineReach<any DevicesEngine>
     ) {
         self.room = room
         self.network = network
         self.proxy = proxy
         self.seams = seams
         self.log = log
+        self.engine = engine
     }
 
     func run(
@@ -42,18 +48,26 @@ actor RelayLine {
             var rule = RetryRule()
             while !Task.isCancelled {
                 let (end, lived) = await connect(use)
+                let isTooOld = end == .refused(.updateRequired)
+                if isTooOld { await found(tooOld: true) }
                 guard !Task.isCancelled, await goesOn(end) else { break }
                 waitsToBeLetIn = [.refused(.denied), .refused(.unknownRoom)].contains(end)
-                await wait(rule.answer(to: end, lived: lived, random: seams.random()), after: end)
+                let answer = rule.answer(to: end, lived: lived, random: seams.random())
+                await wait(isTooOld ? .after(Self.updatePause * (1 + seams.random())) : answer, after: end)
                 waitsToBeLetIn = false
             }
             group.cancelAll()
         }
     }
 
-    func entered() {
+    func entered() async {
         toldFailure = nil
         isIn = true
+        await found(tooOld: false)
+    }
+
+    private func found(tooOld isTooOld: Bool) async {
+        await (try? engine())?.isolated { $0.devices?.relayFinds(tooOld: isTooOld, on: $0) }
     }
 
     /// A server may come before its Mac tells the relay of it: refused, it would wait a quarter of an hour.

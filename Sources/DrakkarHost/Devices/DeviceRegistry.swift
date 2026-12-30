@@ -45,6 +45,7 @@ final class DeviceRegistry {
     private var machine: MachineFingerprint?
     private var letIn: [HostEngine.DeviceID: Set<SigningPublicKey>] = [:]
     private var trouble: DevicesTrouble?
+    private(set) var isTooOldForRelay = false
     private var told: DevicesState?
     private var writtenAt: ContinuousClock.Instant?
     private var seenWaits = false
@@ -294,6 +295,11 @@ final class DeviceRegistry {
         }
     }
 
+    func relayFinds(tooOld isTooOld: Bool, on engine: isolated some DevicesEngine) {
+        isTooOldForRelay = isTooOld
+        tell(on: engine)
+    }
+
     private func entered(_ device: HostEngine.DeviceID, isNew: Bool, on engine: isolated some DevicesEngine) {
         guard let index = book.pairs.firstIndex(where: { $0.device == device }) else { return }
         if isNew { letIn[device] = nil }
@@ -428,9 +434,16 @@ final class DeviceRegistry {
                 )
             },
             pairing: pairingState,
-            trouble: isUnreadable ? .fileUnreadable : trouble ?? (book.isListLost ? .listLost : nil),
+            trouble: allTrouble,
             delivery: delivery
         )
+    }
+
+    private var allTrouble: DevicesTrouble? {
+        if isUnreadable { return .fileUnreadable }
+        if let trouble { return trouble }
+        if isTooOldForRelay { return .updateRequired }
+        return book.isListLost ? .listLost : nil
     }
 
     private var delivery: DeviceDelivery? {

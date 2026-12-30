@@ -20,7 +20,11 @@ protocol ProjectsEngine: AreaEngine {
     func countWorkNow() async
     func tellOpenTabs(_ tabs: OpenTabs?, from connection: ObjectIdentifier)
     func tellSetups(_ told: [ToldSetup], from connection: ObjectIdentifier) async
-    func act(_ action: WorkspaceSetup.Action, onSetupOf found: WorkspaceAddresses.Found) async throws(HostError)
+    func act(
+        _ action: WorkspaceSetup.Action,
+        onSetupOf found: WorkspaceAddresses.Found,
+        by device: HostEngine.DeviceID?
+    ) async throws(HostError)
 }
 
 extension HostEngine: ProjectsEngine {}
@@ -89,7 +93,8 @@ struct ProjectsService: CallService {
             try await rename(try await addresses.find(address), to: try GivenName(name), call)
             return .value(Empty())
         case .actOnSetup(let address, let action):
-            try await (try engine()).act(action, onSetupOf: try await addresses.find(address))
+            let found = try await addresses.find(address)
+            try await (try engine()).act(action, onSetupOf: found, by: call.peer.device)
             return .value(Empty())
         case .list, .workspaces, .agentWorktrees, .tell, .tellTabs, .tellSetups:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)

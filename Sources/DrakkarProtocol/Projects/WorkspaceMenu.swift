@@ -58,12 +58,14 @@ package struct WorkspaceDeleteFacts: Codable, Hashable, Sendable {
         }
     }
 
+    package static let unnamedSetup = ""
+
     /// Names what is shown: the Delete carries it back.
     package var key: String
     package var name: String
     package var repositories: [Repository]
     package var agents: [Agent]
-    /// The commands of the setups that run there, which Delete stops.
+    /// The setups that run there, which Delete stops, each ``unnamedSetup``: a device hears no command.
     package var setups: [String]
     package var programs: [String]
     /// The worktrees agents made inside it, which go too.

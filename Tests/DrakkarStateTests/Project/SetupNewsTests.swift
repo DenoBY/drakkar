@@ -19,10 +19,12 @@ struct SetupNewsTests {
         actions: [.runAgain, .startAgent]
     )
 
-    private func begin(in project: ProjectStore) async throws -> WorkspaceModel {
+    private func begin(in project: ProjectStore, by device: String? = nil) async throws -> WorkspaceModel {
         let results = await project.creations.newChildWorkspaces(
             parent: project.main,
-            requests: [ChildWorkspaceRequest(task: Self.task, name: "cart", agent: .claude, model: "haiku")]
+            requests: [
+                ChildWorkspaceRequest(task: Self.task, name: "cart", agent: .claude, model: "haiku", device: device)
+            ]
         )
         return try #require(try results.first?.get()).workspace
     }
@@ -199,5 +201,66 @@ struct SetupNewsTests {
         after.setups.skipSetup(hash: try #require(after.setups.approval).hash)
         try await requireTask(after, workspace)
         #expect(await eventually { told(after) == [WorkspaceSetup(.skipped)] })
+    }
+
+    private func removeDevices(_ harness: Harness) async throws {
+        let engine = try #require(harness.hooks.engine.withLock { $0 })
+        #expect(
+            await eventually {
+                await engine.isolated { $0.publish(.devices(DevicesState()), key: "") }
+                return harness.store.devices.isRemoved("one")
+            }
+        )
+    }
+
+    @Test("The agent of a workspace a removed device began waits with its task, which the user starts")
+    func begunByARemovedDevice() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let copied = Latch()
+        harness.worktrees.duringCreate.withLock { $0 = { await copied.wait() } }
+        let creation = Task { try await begin(in: project, by: "one") }
+        #expect(await eventually { !project.creations.awaitedAgents.isEmpty })
+        #expect(project.layout().awaitedAgents?.map(\.device) == ["one"])
+        try await removeDevices(harness)
+        copied.open()
+        let workspace = try await creation.value
+        var held = WorkspaceSetup(.stopped, agent: .held, actions: [.runAgain, .startAgent])
+        held.reason = WorkspaceCommandRun.deviceRemoved
+        #expect(told(project) == [held])
+        #expect(project.tabs(for: workspace).map { $0.orderedPanes.map(\.kind) } == [[.shell]])
+
+        #expect(project.act(.runAgain, onSetupAt: workspace.path, by: "one"))
+        #expect(await eventually { project.setups.status(at: workspace.path) == nil || told(project) == [held] })
+        #expect(await eventually { told(project) == [held] })
+        #expect(project.tabs(for: workspace).map { $0.orderedPanes.map(\.kind) } == [[.shell]])
+
+        project.setups.startAgentDespiteSetup(in: workspace.path)
+        try await requireTask(project, workspace)
+    }
+
+    @Test("Who began a workspace is known after a relaunch")
+    func deviceAfterARelaunch() async throws {
+        let harness = Harness()
+        harness.worktrees.createSetup.withLock { $0 = exits(7) }
+        _ = try await begin(in: await harness.open(), by: "one")
+        let (app, project) = try await relaunch(harness)
+        defer { withExtendedLifetime(app) {} }
+        #expect(await eventually { told(project) == [Self.held] })
+        #expect(project.creations.agentTasks.values.map(\.device) == ["one"])
+    }
+
+    @Test("Skip of “Run this setup?” starts no agent of a removed device")
+    func skippedAfterTheDeviceWent() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let commands = WorkspaceCommands(setup: "make up", teardown: nil)
+        harness.worktrees.createSetup.withLock { $0 = .needsApproval(command: "make up", commands: commands) }
+        let workspace = try await begin(in: project, by: "one")
+        try await removeDevices(harness)
+        project.setups.skipSetup(hash: try #require(project.setups.approval).hash)
+        #expect(told(project).first?.agent == .held)
+        #expect(project.act(.startAgent, onSetupAt: workspace.path))
+        try await requireTask(project, workspace)
     }
 }

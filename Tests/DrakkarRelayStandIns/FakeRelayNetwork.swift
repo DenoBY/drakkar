@@ -19,6 +19,7 @@ package final class FakeRelayNetwork: RelayNetwork {
         var sockets: [RelayRoom: [FakeRelaySocket]] = [:]
         var listeners: [UUID: AsyncStream<Void>.Continuation] = [:]
         var isDown = false
+        var leastBuild: String?
     }
 
     private let state = Mutex(State())
@@ -58,6 +59,7 @@ package final class FakeRelayNetwork: RelayNetwork {
                 other?.madeRelay(in: room, at: address) ?? state.relays[room]
                 ?? FakeRelay(room, address: address.host)
             state.relays[room] = relay
+            relay.leastBuild = state.leastBuild
             let socket = relay.connect()
             state.sockets[room, default: []].append(socket)
             return socket
@@ -86,6 +88,11 @@ package final class FakeRelayNetwork: RelayNetwork {
 
     package var dials: [Dial] { state.withLock { $0.dials } }
     package var listenerCount: Int { state.withLock { $0.listeners.count } }
+
+    /// Refuses the Macs and servers of a build before `build`, from their next entry on; `nil` lets any in.
+    package func require(build: String?) {
+        state.withLock { $0.leastBuild = build }
+    }
 
     /// Cuts what is open and lets nothing open until ``comeBack()``.
     package func goDown() {

@@ -12,6 +12,7 @@ protocol AgentActionsEngine: AreaEngine {
     var pendingAsks: EnginePendingAsks { get }
     var agentTerminals: EngineAgentTerminals { get }
 
+    func isRemoved(_ device: HostEngine.DeviceID?) -> Bool
     func turnEntry(of agentID: String) -> AgentTurns.Entry?
     func hand(_ text: String, to agentID: String) async -> Bool
     func pressed(_ presses: [TerminalPress], ofAgent agentID: String)
@@ -44,6 +45,7 @@ final class EngineAgentActions {
         isStarting: Bool,
         on engine: isolated some AgentActionsEngine
     ) async throws(HostError) -> Bool {
+        guard !engine.isRemoved(device) else { throw .cancelled }
         let messageItWouldMergeWith = last[agentID].flatMap { sendings[$0]?.task }
         let id = UUID()
         let task = Task { [weak engine] in

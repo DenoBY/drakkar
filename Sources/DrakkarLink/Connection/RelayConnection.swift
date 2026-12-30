@@ -274,6 +274,7 @@ extension RelayConnection where Side == MachineSide {
         room: RoomNumber,
         identity: LinkIdentity,
         as machine: RelayMachine,
+        build: String? = nil,
         peer: LinkPeer,
         cryptography: any LinkCryptography = SwiftCryptography()
     ) {
@@ -281,6 +282,7 @@ extension RelayConnection where Side == MachineSide {
             address: address,
             room: room,
             entrant: .machine(machine),
+            build: build,
             identity: identity,
             cryptography: cryptography,
             at: .zero
@@ -299,12 +301,14 @@ extension RelayConnection where Side == PlainSide {
         room: RoomNumber,
         identity: LinkIdentity,
         as entrant: RelayEntrant,
+        build: String? = nil,
         cryptography: any LinkCryptography = SwiftCryptography()
     ) {
         let entry = RelayEntry(
             address: address,
             room: room,
             entrant: entrant,
+            build: build,
             identity: identity,
             cryptography: cryptography,
             at: .zero

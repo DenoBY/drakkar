@@ -15,6 +15,7 @@ struct RelayEntry: Sendable {
     private let address: String
     private let room: RoomNumber
     private let entrant: RelayEntrant
+    private let build: String?
     private let identity: LinkIdentity
     private let cryptography: any LinkCryptography
     private var stage = Stage.waitsForChallenge
@@ -24,6 +25,7 @@ struct RelayEntry: Sendable {
         address: String,
         room: RoomNumber,
         entrant: RelayEntrant,
+        build: String? = nil,
         identity: LinkIdentity,
         cryptography: any LinkCryptography,
         at now: Duration
@@ -31,6 +33,7 @@ struct RelayEntry: Sendable {
         self.address = address
         self.room = room
         self.entrant = entrant
+        self.build = build
         self.identity = identity
         self.cryptography = cryptography
         deadline = now + Self.limit
@@ -49,7 +52,8 @@ struct RelayEntry: Sendable {
             )
             guard let signature = try? cryptography.sign(statement, with: identity.relay) else { throw .violation }
             stage = .waitsForWelcome
-            return .say(RelayText.of(RelayAuth(entrant, key: identity.publicKeys.relay, signature: signature)))
+            let auth = RelayAuth(entrant, build: build, key: identity.publicKeys.relay, signature: signature)
+            return .say(RelayText.of(auth))
         case (.welcome(let welcome), .waitsForWelcome) where welcome.limits.areUsable:
             stage = .isOver
             return .entered(welcome)

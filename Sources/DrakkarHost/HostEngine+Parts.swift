@@ -349,7 +349,7 @@ extension HostEngine {
             seams: DeviceRegistry.Seams(
                 network: given.platform.relay,
                 proxy: parts.proxy,
-                links: given.seams.devices,
+                links: given.seams.devices.naming(given.identity.build),
                 log: given.platform.log,
                 engine: machine.engineLink.narrowed { $0 }
             )
@@ -617,7 +617,7 @@ extension HostEngine {
             source: source,
             proxy: parts.proxy,
             network: given.platform.relay,
-            seams: given.seams.devices,
+            seams: given.seams.devices.naming(given.identity.build),
             background: background,
             log: log,
             engine: machine.engineLink.narrowed { $0 }

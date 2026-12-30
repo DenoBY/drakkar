@@ -84,9 +84,17 @@ struct WindowAppliesTests {
             _ place: WorkspaceToolApply.BeginAgent.Place,
             agent: AgentKind? = nil,
             model: String? = nil,
-            text: String? = nil
+            text: String? = nil,
+            device: String? = nil
         ) async throws -> WorkspaceToolApplied.Outcome {
-            let begin = WorkspaceToolApply.BeginAgent(id: UUID(), place: place, agent: agent, model: model, text: text)
+            let begin = WorkspaceToolApply.BeginAgent(
+                id: UUID(),
+                place: place,
+                agent: agent,
+                model: model,
+                text: text,
+                device: device
+            )
             return try await ask(.beginAgent(begin))
         }
 
@@ -177,6 +185,22 @@ struct WindowAppliesTests {
             #expect(try Self.refusal(await mac.outcome(place, text: "Go")).reason == .agentNotReady)
         }
         #expect(mac.scratch.tabs.isEmpty && mac.project.tabs.isEmpty && mac.project.workspaces.isEmpty)
+    }
+
+    @Test("What a removed device asked for opens nothing")
+    func removedDevice() async throws {
+        let mac = try await Mac()
+        let (app, engine) = (mac.app, mac.engine)
+        #expect(
+            await eventually {
+                await engine.isolated { $0.publish(.devices(DevicesState()), key: "") }
+                return app.devices.isRemoved("one")
+            }
+        )
+        for place in [Begin.Place.scratch, .folder(mac.harness.root, project: mac.harness.root)] {
+            #expect(try Self.refusal(await mac.outcome(place, text: "Go", device: "one")).reason == .notStarted)
+        }
+        #expect(mac.scratch.tabs.isEmpty && mac.project.tabs.isEmpty)
     }
 
     @Test(

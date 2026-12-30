@@ -10,7 +10,8 @@ extension WorkspaceCreation {
                 agent: task.agent,
                 model: task.model,
                 prompt: task.prompt,
-                title: task.title
+                title: task.title,
+                device: task.device
             )
         }
         return (pending.compactMap(\.awaited) + held + awaitedToRestore).sorted {
@@ -28,7 +29,8 @@ extension WorkspaceCreation {
             agent: request.agent,
             model: request.model,
             prompt: task,
-            title: request.branchName ?? pending[index].name
+            title: request.branchName ?? pending[index].name,
+            device: request.device
         )
         app?.scheduleSave()
     }
@@ -65,6 +67,7 @@ extension WorkspaceCreation {
             prompt: record.prompt,
             model: record.model,
             title: record.title,
+            device: record.device,
             workspace: workspace
         )
         await setups.holdAgent(record.agent, of: workspace)

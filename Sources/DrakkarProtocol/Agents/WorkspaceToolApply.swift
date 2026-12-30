@@ -58,13 +58,23 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
         package var model: String?
         /// The first prompt; `nil` for a session, whose agent gets its text once it runs.
         package var text: String?
+        /// The paired device that asked, ``PairedDevice/id``.
+        package var device: String?
 
-        package init(id: UUID, place: Place, agent: AgentKind?, model: String?, text: String?) {
+        package init(
+            id: UUID,
+            place: Place,
+            agent: AgentKind?,
+            model: String?,
+            text: String?,
+            device: String? = nil
+        ) {
             self.id = id
             self.place = place
             self.agent = agent
             self.model = model
             self.text = text
+            self.device = device
         }
     }
 
@@ -95,12 +105,15 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
         package var project: URL
         package var workspace: URL
         package var action: WorkspaceSetup.Action
+        /// The paired device that asked, ``PairedDevice/id``.
+        package var device: String?
 
-        package init(id: UUID, project: URL, workspace: URL, action: WorkspaceSetup.Action) {
+        package init(id: UUID, project: URL, workspace: URL, action: WorkspaceSetup.Action, device: String? = nil) {
             self.id = id
             self.project = project
             self.workspace = workspace
             self.action = action
+            self.device = device
         }
     }
 

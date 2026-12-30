@@ -16,6 +16,7 @@ protocol CreationsEngine: ToolProjectEngine {
     nonisolated var terminals: any HostTerminals { get }
 
     func publish(_ body: HostEventBody, key: String)
+    func isRemoved(_ device: HostEngine.DeviceID?) -> Bool
     func toolPlace(of agentID: String) -> AgentWorkspace?
     func sessionID(ofPane agentID: String) -> String?
     func followedAgent(of agentID: String) -> AgentKind

@@ -10,7 +10,7 @@ import Synchronization
 #endif
 
 /// What starting the agent of a workspace one of the engine's agents created needs, once its setup lets it.
-final class ChildStart: Sendable, Codable {
+struct ChildStart: Sendable, Codable {
     /// The root of the project's main checkout.
     let project: URL
     /// The project's name, as the client that placed the creator named it.
@@ -31,6 +31,8 @@ final class ChildStart: Sendable, Codable {
     /// The projects of a workspace of several repositories, whose setups run before its agent starts; `nil` for a
     /// workspace of one.
     let group: ChildGroup?
+    /// The paired device that last set it going: once that is removed, its agent waits for the user.
+    var device: HostEngine.DeviceID?
 
     init(
         project: URL,
@@ -44,9 +46,11 @@ final class ChildStart: Sendable, Codable {
         agent: AgentKind,
         requester: String?,
         model: String? = nil,
-        group: ChildGroup? = nil
+        group: ChildGroup? = nil,
+        device: HostEngine.DeviceID?
     ) {
         self.group = group
+        self.device = device
         self.project = project
         self.projectName = projectName
         self.layout = layout

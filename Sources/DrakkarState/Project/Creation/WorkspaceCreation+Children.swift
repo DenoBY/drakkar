@@ -30,6 +30,8 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
     /// The agent the child starts: its creator's.
     package var agent: AgentKind
     package var model: String?
+    /// The paired device that asked, ``PairedDevice/id``.
+    package var device: String?
 
     package init(
         task: String,
@@ -39,7 +41,8 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         projects: [ChildWorkspaceProject] = [],
         backlogTask: Int? = nil,
         agent: AgentKind,
-        model: String? = nil
+        model: String? = nil,
+        device: String? = nil
     ) {
         self.task = task
         self.name = name
@@ -49,6 +52,7 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         self.backlogTask = backlogTask
         self.agent = agent
         self.model = model
+        self.device = device
     }
 }
 
@@ -155,6 +159,8 @@ struct AgentTask {
     var prompt: String
     var model: String?
     var title: String
+    /// The paired device that last set it going: once that is removed, the agent waits for the user.
+    var device: String?
     /// The workspace made for the task: a later one at the same path must not start with it.
     let workspace: WorkspaceModel
 
@@ -250,7 +256,8 @@ extension WorkspaceCreation {
                 createdBy: .agent,
                 requester: requester,
                 startsWithTask: true,
-                backlogTask: request.backlogTask
+                backlogTask: request.backlogTask,
+                device: request.device
             )
         )
     }

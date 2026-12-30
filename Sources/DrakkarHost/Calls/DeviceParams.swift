@@ -19,7 +19,7 @@ struct DeviceParams: Sendable {
             guard case .list(let project) = try call.params(WorkspaceCall.self) else { throw HostError.unauthorized }
             _ = try await root(PathKey.plain(project))
         case "backlog":
-            _ = try await root(try call.params(BacklogCall.self).project)
+            try await check(try call.params(BacklogCall.self))
         case "review":
             try await check(try call.params(ReviewNotesCall.self))
         case "inbox":
@@ -30,6 +30,15 @@ struct DeviceParams: Sendable {
             try check(try call.params(AutomationCall.self))
         default:
             throw HostError.unauthorized
+        }
+    }
+
+    private func check(_ call: BacklogCall) async throws {
+        _ = try await root(call.project)
+        guard case .change(_, let changes) = call else { return }
+        let added = changes.tasks.map { if case .added(let task, _) = $0 { task.number } else { 0 } }
+        guard (added + [changes.nextNumber]).allSatisfy({ $0 <= DeviceRights.highestTaskNumber }) else {
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "invalid params")
         }
     }
 

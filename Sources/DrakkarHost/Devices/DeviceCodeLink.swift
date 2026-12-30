@@ -10,15 +10,17 @@ actor DeviceCodeLink {
     private let line: RelayLine
     private let room: RoomNumber
     private let address: String
+    private let build: String?
     private let identity: LinkIdentity
     private let entry = AsyncStream.makeStream(of: Bool.self)
     private var connection: PlainRelayConnection?
     private var wasLetIn = false
     private var isBurning = false
 
-    init(room: RoomNumber, address: String, identity: LinkIdentity, line: RelayLine) {
+    init(room: RoomNumber, address: String, build: String?, identity: LinkIdentity, line: RelayLine) {
         self.room = room
         self.address = address
+        self.build = build
         self.identity = identity
         self.line = line
     }
@@ -53,7 +55,8 @@ actor DeviceCodeLink {
             room: room,
             identity: identity,
             // Never again once let in: it would make the room anew after its time.
-            as: .machine(.mac(creating: wasLetIn ? nil : .code))
+            as: .machine(.mac(creating: wasLetIn ? nil : .code)),
+            build: build
         )
         self.connection = connection
         defer { self.connection = nil }

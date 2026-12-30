@@ -10,8 +10,10 @@ package enum DevicesWords {
     package static let newCode = "New code"
     package static let pairTitle = "Pair a device"
     package static let install: [(text: String, isStrong: Bool)] = [
-        ("Install ", false), ("Drakkar", true), (" from the App Store", false),
+        ("Get ", false), ("Drakkar", true), (" for iPhone at ", false),
     ]
+    package static let installAddress = "drakkar.run/iphone"
+    package static let installPage = URL(string: "https://\(installAddress)")
     package static let scan = "Open it and scan this code"
     package static let alreadyInstalled = "Already have it? Open Settings › Machines there and tap +"
     package static let preparing = "Getting a code…"
@@ -94,7 +96,7 @@ package enum DevicesWords {
 
 package struct DevicesProblem: Hashable, Sendable {
     package let title: String
-    package let detail: String
+    package let detail: String?
     package let canRetry: Bool
     /// Nothing is held up: the page tells it and goes on.
     package let isPast: Bool
@@ -115,6 +117,9 @@ package struct DevicesProblem: Hashable, Sendable {
         case .listLost:
             title = "The list of devices was damaged, so Drakkar started a new one."
             detail = "Pair your devices again."
+        case .updateRequired:
+            title = ErrorText.of(HostError.refused(.drakkarTooOld))
+            detail = nil
         }
     }
 }

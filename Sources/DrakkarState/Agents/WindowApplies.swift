@@ -11,6 +11,7 @@ protocol WindowAppliesApp: AnyObject {
     var inbox: InboxStore { get }
     var inboxPanes: InboxPanes { get }
     var agentPrograms: AgentPrograms { get }
+    var devices: DevicesStore { get }
     func place(ofAgent agentID: String) -> AppStore.AgentPlace?
 }
 
@@ -64,7 +65,7 @@ final class WindowApplies {
         case .tellDelete(let tell): return await toldDelete(tell, in: app)
         case .actOnSetup(let act):
             let project = app.appWindows.project(at: act.project)
-            return .setupActedOn(project?.act(act.action, onSetupAt: act.workspace) ?? false)
+            return .setupActedOn(project?.act(act.action, onSetupAt: act.workspace, by: act.device) ?? false)
         case .runSetup, .addProject, .createTrial, .createChildren: return nil
         }
     }

@@ -75,6 +75,7 @@ struct ToolServer {
         /// Reads its projects' workspace settings for its engine's maker in place of the disk, `nil` for the disk.
         var settingsFiles: (any WorkspaceSettingsReading)?
         var otherAgents: @Sendable (ClaudeSetup) -> [any HostAgentAdapter]
+        var devices: DeviceParts
     }
 
     /// Makes the server.
@@ -92,6 +93,7 @@ struct ToolServer {
     ///   - settingsFiles: Reads the projects' workspace settings for the engine's maker in place of the disk, such as a
     ///     test's gate over it.
     ///   - otherAgents: The adapters the machine holds besides Claude Code's, over its setup.
+    ///   - devices: The devices a server trusts; none by default.
     /// - Throws: What making its folders, its repository or its engine's layout threw.
     init(
         setupFile: String? = nil,
@@ -103,7 +105,8 @@ struct ToolServer {
         book: (any ConnectionsBook & ConnectionsBookEdits)? = nil,
         automations: AutomationRunnerParts = .idle(),
         settingsFiles: (any WorkspaceSettingsReading)? = nil,
-        otherAgents: @escaping @Sendable (ClaudeSetup) -> [any HostAgentAdapter] = { _ in [] }
+        otherAgents: @escaping @Sendable (ClaudeSetup) -> [any HostAgentAdapter] = { _ in [] },
+        devices: DeviceParts = .none
     ) async throws {
         let machine = Machine(
             role: role,
@@ -111,7 +114,8 @@ struct ToolServer {
             book: book,
             automations: automations,
             settingsFiles: settingsFiles,
-            otherAgents: otherAgents
+            otherAgents: otherAgents,
+            devices: devices
         )
         self.machine = machine
         root = try LocalDisk().makeFolder(named: "drakkar-create-tool")
@@ -252,6 +256,7 @@ struct ToolServer {
                     adapters: adapters,
                     connections: machine.connections ?? ConnectionStore(folder: nil, log: DrakkarLog.silent),
                     automations: machine.automations,
+                    devices: machine.devices,
                     seams: seams
                 )
             case .scheduler:

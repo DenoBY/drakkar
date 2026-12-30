@@ -6,6 +6,7 @@ actor DeviceLink {
     private let source: any DevicePairSource
     private let line: RelayLine
     private let address: String
+    private let build: String?
     private let log: DrakkarLog
     private let engine: EngineReach<any DevicesEngine>
     private var servers: [SigningPublicKey]
@@ -20,6 +21,7 @@ actor DeviceLink {
         source: any DevicePairSource,
         line: RelayLine,
         address: String,
+        build: String?,
         log: DrakkarLog,
         engine: EngineReach<any DevicesEngine>
     ) {
@@ -27,6 +29,7 @@ actor DeviceLink {
         self.source = source
         self.line = line
         self.address = address
+        self.build = build
         self.log = log
         self.engine = engine
         servers = pair.servers
@@ -68,6 +71,7 @@ actor DeviceLink {
             room: pair.room,
             identity: pair.identity,
             as: pair.machine,
+            build: build,
             peer: pair.peer
         )
         return await connection.serve { news in
@@ -84,7 +88,8 @@ actor DeviceLink {
             address: address,
             room: pair.room,
             identity: pair.identity,
-            as: .machine(pair.machine)
+            as: .machine(pair.machine),
+            build: build
         )
         return await connection.serve { await self.heard($0, over: connection) }
     }

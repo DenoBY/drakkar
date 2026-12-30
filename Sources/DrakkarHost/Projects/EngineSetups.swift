@@ -14,7 +14,8 @@ protocol SetupsEngine: AreaEngine {
     func isOpen(_ connection: ObjectIdentifier) -> Bool
     func publish(_ body: HostEventBody, key: String)
     func workspaceID(at folder: URL) async -> UUID?
-    func act(_ action: WorkspaceSetup.Action, onChildSetupAt key: String) throws(HostError)
+    func act(_ action: WorkspaceSetup.Action, onChildSetupAt key: String, by device: HostEngine.DeviceID?)
+        throws(HostError)
     func askWindow(toActOnSetup act: WorkspaceToolApply.ActOnSetup) async throws(HostError)
 }
 
@@ -25,8 +26,12 @@ extension SetupsEngine {
         await setups.take(told, from: connection, on: self)
     }
 
-    func act(_ action: WorkspaceSetup.Action, onSetupOf found: WorkspaceAddresses.Found) async throws(HostError) {
-        try await setups.act(action, onSetupOf: found, on: self)
+    func act(
+        _ action: WorkspaceSetup.Action,
+        onSetupOf found: WorkspaceAddresses.Found,
+        by device: HostEngine.DeviceID?
+    ) async throws(HostError) {
+        try await setups.act(action, onSetupOf: found, by: device, on: self)
     }
 }
 
@@ -35,8 +40,8 @@ extension HostEngine: SetupsEngine {
 
     var childSetups: [String: ChildSetup] { creations.starts.setups }
 
-    func act(_ action: WorkspaceSetup.Action, onChildSetupAt key: String) throws(HostError) {
-        try creations.act(action, onSetupAt: key, on: self)
+    func act(_ action: WorkspaceSetup.Action, onChildSetupAt key: String, by device: DeviceID?) throws(HostError) {
+        try creations.act(action, onSetupAt: key, by: device, on: self)
     }
 
     func askWindow(toActOnSetup act: WorkspaceToolApply.ActOnSetup) async throws(HostError) {
@@ -75,18 +80,20 @@ final class EngineSetups {
     func act(
         _ action: WorkspaceSetup.Action,
         onSetupOf found: WorkspaceAddresses.Found,
+        by device: HostEngine.DeviceID?,
         on engine: isolated some SetupsEngine
     ) async throws(HostError) {
         guard found.workspace.isWorkspace, let id = found.workspace.id else { throw .notFound }
         if engine.childSetups[found.workspace.key] != nil {
-            return try engine.act(action, onChildSetupAt: found.workspace.key)
+            return try engine.act(action, onChildSetupAt: found.workspace.key, by: device)
         }
         guard shown[id]?.setup.actions.contains(action) == true else { throw .refused(.setupMovedOn) }
         let act = WorkspaceToolApply.ActOnSetup(
             id: UUID(),
             project: found.project.root,
             workspace: found.workspace.path,
-            action: action
+            action: action,
+            device: device?.rawValue
         )
         try await engine.askWindow(toActOnSetup: act)
     }

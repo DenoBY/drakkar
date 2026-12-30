@@ -165,7 +165,21 @@ extension WorkspaceSetups {
         }
     }
 
+    /// Starts the agent, or keeps it waiting with its task when a device since removed set it going.
     func startAgent(_ agent: AgentKind, at path: URL, held: SetupFailure?) {
+        if app?.devices.isRemoved(agentTabs?.device(behindAgentAt: path)) == true {
+            // The shell that waits in the agent's place goes on waiting.
+            if let held { setStatus(.stopped(held), at: path) }
+            failSetup(
+                code: nil,
+                output: WorkspaceCommandRun.deviceRemoved,
+                in: path,
+                agent: agent,
+                agentRuns: false,
+                stopped: true
+            )
+            return
+        }
         agentTabs?.startAgent(
             at: path,
             agent: agent,
@@ -321,9 +335,9 @@ extension WorkspaceSetups {
     /// full setup (``runFullSetup(in:)``). In a workspace of several repositories, the setups of the projects the strip
     /// names, through ``runGroupSetup(at:projects:waiter:)``; when the commands of one of them wait for the user's
     /// approval, the folder's "Run this setup?" asks first and its answer runs them.
-    package func runFailedSetupAgain(in path: URL, inFront: Bool = true) async {
+    package func runFailedSetupAgain(in path: URL, by device: String? = nil, inFront: Bool = true) async {
         await settings.reload()
-        noteStart(inFront: inFront, at: path)
+        noteStart(by: device, inFront: inFront, at: path)
         switch status(at: path) {
         case .fullSetupFailed, .fullSetupStopped:
             await runFullSetup(in: path)
@@ -436,8 +450,8 @@ extension WorkspaceSetups {
     ///
     /// In a workspace of several repositories its failed projects are dropped too; the agent's instructions
     /// name them from the run log.
-    package func startAgentDespiteSetup(in path: URL, inFront: Bool = true) {
-        noteStart(inFront: inFront, at: path)
+    package func startAgentDespiteSetup(in path: URL, by device: String? = nil, inFront: Bool = true) {
+        noteStart(by: device, inFront: inFront, at: path)
         guard let failure = currentFailure(at: path), !failure.isRunning else { return }
         setStatus(nil, at: path)
         let key = PathKey.normalized(path)
@@ -446,15 +460,15 @@ extension WorkspaceSetups {
         startAgent(failure.agent, at: path, held: failure)
     }
 
-    private func noteStart(inFront: Bool, at path: URL) {
-        switch status(at: path) {
-        case .failed(var failure) where !failure.isRunning && failure.startsInFront != inFront:
-            failure.startsInFront = inFront
-            setStatus(.failed(failure), at: path)
-        case .stopped(var failure) where !failure.isRunning && failure.startsInFront != inFront:
-            failure.startsInFront = inFront
+    private func noteStart(by device: String?, inFront: Bool, at path: URL) {
+        guard var failure = currentFailure(at: path), !failure.isRunning else { return }
+        agentTabs?.setDevice(device, behindAgentAt: path)
+        guard failure.startsInFront != inFront else { return }
+        failure.startsInFront = inFront
+        if case .stopped = status(at: path) {
             setStatus(.stopped(failure), at: path)
-        default: break
+        } else {
+            setStatus(.failed(failure), at: path)
         }
     }
 

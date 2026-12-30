@@ -241,6 +241,7 @@ package final class WorkspaceCreation {
             prompt: task,
             model: request.model,
             title: request.branchName ?? model.name,
+            device: request.device,
             workspace: model
         )
     }

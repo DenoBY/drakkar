@@ -132,6 +132,7 @@ extension HostError.RefusalReason {
     package static let deviceKeysLost = HostError.RefusalReason(rawValue: "deviceKeysLost")
     package static let noDeviceKeys = HostError.RefusalReason(rawValue: "noDeviceKeys")
     package static let relayNotReached = HostError.RefusalReason(rawValue: "relayNotReached")
+    package static let drakkarTooOld = HostError.RefusalReason(rawValue: "drakkarTooOld")
     package static let requestIsOver = HostError.RefusalReason(rawValue: "requestIsOver")
     package static let serversNotTaken = HostError.RefusalReason(rawValue: "serversNotTaken")
     package static let tooManyDevices = HostError.RefusalReason(rawValue: "tooManyDevices")

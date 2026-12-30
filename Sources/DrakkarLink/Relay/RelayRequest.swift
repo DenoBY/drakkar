@@ -87,14 +87,25 @@ struct RelayAuth: Encodable {
     let key: SigningPublicKey
     let signature: Signature
     let app: String?
+    let build: String?
     let create: RoomCreation?
 
-    init(_ entrant: RelayEntrant, key: SigningPublicKey, signature: Signature) {
+    init(_ entrant: RelayEntrant, build: String?, key: SigningPublicKey, signature: Signature) {
         role = entrant.role
         self.key = key
         self.signature = signature
         if case .phone(let version) = entrant { app = version } else { app = nil }
+        if case .machine = entrant { self.build = build.flatMap(Self.version) } else { self.build = nil }
         if case .machine(.mac(let creation)) = entrant { create = creation } else { create = nil }
+    }
+
+    /// The version of `build` as the relay takes it, one to three numbers: another word would end the connection.
+    private static func version(of build: String) -> String? {
+        let numbers = build.prefix { $0 != "+" }.split(separator: ".", omittingEmptySubsequences: false)
+        let areNumbers = numbers.allSatisfy { number in
+            (1...5).contains(number.utf8.count) && number.utf8.allSatisfy { (0x30...0x39).contains($0) }
+        }
+        return areNumbers && (1...3).contains(numbers.count) ? numbers.joined(separator: ".") : nil
     }
 }
 

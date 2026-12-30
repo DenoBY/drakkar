@@ -9,7 +9,7 @@ import Foundation
 /// States (`DRAKKAR_HARNESS=app`): settings-devices (two devices), -first (none yet, the code at once), -add (the code
 /// over the list), -preparing (the code asked for), -asking, -expired, -offline (the relay not reached), -standings
 /// (every line a device may have), -remove (the question), -keys (Keychain refused), -lost (the keys gone), -damaged
-/// (the list started anew), -unreadable, -full (64 devices).
+/// (the list started anew), -unreadable, -outdated (the relay wants a newer Drakkar), -full (64 devices).
 @MainActor
 enum DevicesHarnessFixture {
     private static let prefix = "settings-devices"
@@ -116,6 +116,7 @@ nonisolated private struct SampleDevices: DevicesHost {
         case "lost": .keysLost
         case "damaged": .listLost
         case "unreadable": .fileUnreadable
+        case "outdated": .updateRequired
         default: nil
         }
     }

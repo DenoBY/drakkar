@@ -352,6 +352,38 @@ struct DevicePairingTests {
         _ = try await mac.pair(try mac.phone())
     }
 
+    @Test func aMacTooOldForTheRelaySaysSoAndComesBackByItself() async throws {
+        let mac = try await MacWithDevices()
+        let paired = try await mac.pair(try mac.phone())
+        mac.network.require(build: "0.17.0")
+        try mac.relay(of: paired).dropMembers()
+        let hour = Duration.seconds(3600)
+        #expect(
+            await eventually {
+                if let last = mac.pauses.durations.last, last < hour { mac.pauses.endLast() }
+                return try await mac.state.trouble == .updateRequired
+            }
+        )
+        #expect(await eventually { mac.pauses.durations.last.map { $0 >= hour } == true })
+        await #expect(throws: HostError.refused(.drakkarTooOld)) { _ = try await mac.begin() }
+        #expect(try await mac.state.devices.count == 1)
+
+        mac.network.require(build: nil)
+        mac.pauses.endLast()
+        #expect(await mac.isState { $0.trouble == nil })
+        _ = try await mac.client(of: paired)
+    }
+
+    @Test func aMacTooOldForTheRelayCannotPairItsFirstDevice() async throws {
+        let mac = try await MacWithDevices()
+        mac.network.require(build: "0.17.0")
+        await #expect(throws: HostError.refused(.drakkarTooOld)) { _ = try await mac.begin() }
+        #expect(try await mac.state.trouble == .updateRequired)
+        mac.network.require(build: nil)
+        _ = try await mac.pair(try mac.phone())
+        #expect(try await mac.state.trouble == nil)
+    }
+
     @Test func codeSurvivesACutNetwork() async throws {
         let mac = try await MacWithDevices()
         let link = try await mac.begin()

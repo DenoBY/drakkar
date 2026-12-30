@@ -44,8 +44,16 @@ struct DeviceLinks: Sendable {
         let link = DeviceLink(
             pair: pair,
             source: source,
-            line: RelayLine(to: .pair(pair.room), over: network, proxy: proxy, seams: seams, log: log),
+            line: RelayLine(
+                to: .pair(pair.room),
+                over: network,
+                proxy: proxy,
+                seams: seams,
+                log: log,
+                engine: engine
+            ),
             address: seams.address.host,
+            build: seams.build,
             log: log,
             engine: engine
         )
