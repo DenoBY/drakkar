@@ -206,7 +206,7 @@ final class EngineDeviceDeletes {
             agents: engine.agents(in: folders).map {
                 WorkspaceDeleteFacts.Agent(agentID: $0.id, isBusy: $0.isBusy)
             },
-            setups: holds.compactMap { if case .setup(let command, _) = $0 { command } else { nil } },
+            setups: holds.compactMap { if case .setup = $0 { WorkspaceDeleteFacts.unnamedSetup } else { nil } },
             programs: holds.compactMap(\.program),
             agentWorktrees: members.count - snapshots.count,
             agentFileEdits: agentFileEdits,

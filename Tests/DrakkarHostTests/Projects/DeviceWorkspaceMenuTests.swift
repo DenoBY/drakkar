@@ -91,6 +91,22 @@ struct DeviceWorkspaceMenuTests {
     }
 
     @Test(arguments: machines)
+    func setupThatRunsIsShownWithoutItsCommand(role: HostEngine.Role) async throws {
+        let stand = try await WorkspaceOnDevice(role: role)
+        let command = "TOKEN=SECRET make up"
+        let key = PathKey.normalized(stand.folder)
+        await stand.host.engine.isolated {
+            $0.tools.settings.markRunning(key, RunningSetup(isFull: false, command: command), on: $0)
+        }
+        let params = RPCMethod<ProjectsCall, StreamedAnswer>("projects.deleteFacts", changesState: false)
+        let opened = try await stand.phone.open(params, .deleteFacts(stand.address))
+        let heard = try await StreamedAnswer.read(JSONValue.self, from: opened.stream)
+        let words = try #require(String(bytes: try JSONEncoder().encode(heard), encoding: .utf8))
+        #expect(!words.contains("SECRET") && !words.contains("make up"))
+        #expect(try await stand.facts().setups == [""])
+    }
+
+    @Test(arguments: machines)
     func onlyKnownWorkspacesAreDeletedAndNamed(role: HostEngine.Role) async throws {
         let stand = try await WorkspaceOnDevice(role: role)
         let foreign: [WorkspaceAddress] = [
