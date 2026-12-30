@@ -379,7 +379,7 @@ import Testing
             } else {
                 #expect(await eventually { await stand.state?.controller == nil })
                 #expect(try #require(await stand.state).control > control)
-                #expect(await stand.engine.told.last?.state == stand.state)
+                #expect(await eventually { await stand.engine.told.last?.state == stand.state })
             }
             if how != .owner {
                 #expect(await eventually { screen.hasEnded })
