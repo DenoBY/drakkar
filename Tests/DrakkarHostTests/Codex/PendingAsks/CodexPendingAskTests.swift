@@ -456,6 +456,17 @@ struct CodexPendingAskTests {
         #expect(steps(of: tab).count == 4)
     }
 
+    @Test func anInterruptedTurnWhoseQueueDidNotStartIsNotToldToGoOn() async throws {
+        let tab = try CodexAskingTab()
+        tab.server.run(turn: "t1", of: session, holding: ["a"])
+        let busy = "thread already has an active or pending turn"
+        tab.server.refuse("thread/queue/start", because: busy, busy, busy)
+        await #expect(throws: HostError.outcomeUnknown) { try await queue(of: tab).sendNow() }
+        #expect(tab.server.running == nil && tab.server.queued == ["a"])
+        #expect(try await queue(of: tab).sendNow())
+        #expect(tab.server.running == "turn of a")
+    }
+
     @Test(arguments: [session, subagent])
     func aDenialClosesWhatItsThreadAskedBesides(_ thread: String) async throws {
         let tab = try CodexAskingTab()

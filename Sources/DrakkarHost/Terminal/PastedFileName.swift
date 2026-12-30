@@ -3,6 +3,10 @@ package enum PastedFileName {
     /// The most characters the name keeps, its extension's included.
     static let limit = 100
 
+    private static let mostBytesOfAFileSystem = 255
+    private static let bytesOfATemporaryName = 55
+    private static let mostBytes = mostBytesOfAFileSystem - bytesOfATemporaryName
+
     /// The name of a file the client gave none for.
     static let fallback = "paste"
 
@@ -15,19 +19,26 @@ package enum PastedFileName {
     /// - Returns: The name on the host, such as `Screenshot_2026-11-09_at_10.00.png`.
     package static func clean(_ name: String) -> String {
         let last = name.split(separator: "/").last.map(String.init) ?? ""
-        var cleaned = String(last.map { isKept($0) ? $0 : "_" }.drop { $0 == "." })
+        let cleaned = String(last.map { isKept($0) ? $0 : "_" }.drop { $0 == "." })
         guard !cleaned.isEmpty else { return fallback }
-        if cleaned.count > limit {
-            let dot = cleaned.lastIndex(of: ".")
-            let suffix = dot.map { String(cleaned[$0...]) } ?? ""
-            let kept = suffix.count < limit / 2 ? suffix : ""
-            cleaned = String(cleaned.prefix(limit - kept.count)) + kept
-        }
-        return cleaned
+        guard cleaned.count > limit || cleaned.utf8.count > mostBytes else { return cleaned }
+        let suffix = cleaned.lastIndex(of: ".").map { cleaned[$0...] } ?? ""
+        let kept = suffix.utf8.count < limit / 2 ? suffix : ""
+        var stem = cleaned.dropLast(kept.count).prefix(limit - kept.count)
+        while stem.utf8.count + kept.utf8.count > mostBytes { stem.removeLast() }
+        return String(stem + kept)
     }
 
     private static func isKept(_ character: Character) -> Bool {
-        if character.isLetter || character.isNumber { return true }
-        return character == "." || character == "_" || character == "-" || character == "+"
+        if character == "." || character == "_" || character == "-" || character == "+" { return true }
+        // Some letters of India join what follows them into one character, a space or a slash too.
+        return (character.isLetter || character.isNumber) && character.unicodeScalars.allSatisfy(isOfAWord)
+    }
+
+    private static func isOfAWord(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .nonspacingMark, .spacingMark, .enclosingMark: true
+        default: scalar.properties.isAlphabetic || scalar.properties.numericType != nil
+        }
     }
 }

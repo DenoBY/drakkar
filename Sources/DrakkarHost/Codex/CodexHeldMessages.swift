@@ -8,7 +8,7 @@ struct CodexHeldMessages: Sendable {
         case noSuchCall
     }
 
-    private static let endingLimit = Duration.seconds(5)
+    private static let endingLimit = Duration.seconds(20)
 
     let reach: CodexTabReach
     let pane: String
@@ -21,7 +21,7 @@ struct CodexHeldMessages: Sendable {
             // Before the queue: Codex refuses the id of a turn that is over, so one that took the first message goes on.
             let turn = try await lastTurn(over: link)
             guard let first = try await waiting(over: link).first else { return false }
-            if try await begins(insteadOf: turn, over: link) { return true }
+            if try await begin(first, insteadOf: turn, over: link) { return true }
             guard try await waiting(over: link).contains(first) else { return true }
         } catch {
             reach.log?.error("Codex did not go on with its queue", error: error)
@@ -34,7 +34,9 @@ struct CodexHeldMessages: Sendable {
         throw .refused(.notSentNow)
     }
 
-    private func begins(insteadOf turn: String?, over link: CodexTabLink) async throws(CodexQuestionError) -> Bool {
+    private func begin(_ first: String, insteadOf turn: String?, over link: CodexTabLink)
+        async throws(CodexQuestionError) -> Bool
+    {
         switch try await start(over: link) {
         case .started: return true
         case .noSuchCall: return false
@@ -43,7 +45,10 @@ struct CodexHeldMessages: Sendable {
         guard let turn, try await interrupt(turn, over: link) else { return false }
         if try await start(over: link) == .started { return true }
         await rest(over: link)
-        return try await start(over: link) == .started
+        if try await start(over: link) == .started { return true }
+        guard try await waiting(over: link).contains(first) else { return true }
+        let turnIsLostAndQueueStill = CodexQuestionError.noAnswer
+        throw turnIsLostAndQueueStill
     }
 
     private func lastTurn(over link: CodexTabLink) async throws(CodexQuestionError) -> String? {
