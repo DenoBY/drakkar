@@ -143,7 +143,8 @@ package actor HostEngine {
         launches = AgentLaunches(
             adapters: adapters,
             files: AgentLaunchFileKeeper(log: platform.log),
-            sessions: AutomationSessions(parts: given.automations.parts, adapters: adapters)
+            sessions: AutomationSessions(parts: given.automations.parts, adapters: adapters),
+            firstFiles: platform.terminals.pastes?.first
         )
         self.adapters = adapters
         let turnTimings = seams.turnTimings
