@@ -6,7 +6,9 @@ protocol OpenTabsEngine: AreaEngine {
     func publish(_ body: HostEventBody, key: String)
 }
 
-extension HostEngine: OpenTabsEngine {}
+extension HostEngine: OpenTabsEngine {
+    var openTabs: EngineOpenTabs { awayFromTabs.openTabs }
+}
 
 final class EngineOpenTabs {
     private var told: [(connection: ObjectIdentifier, tabs: OpenTabs)] = []

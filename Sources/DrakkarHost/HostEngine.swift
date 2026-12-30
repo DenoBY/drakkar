@@ -80,13 +80,11 @@ package actor HostEngine {
     let awake: AwakeKeeper
     let turns: EngineTurns
     let idleEnds: EngineIdleEnds
-    private let awayFromTabs: AwayFromTabs
+    let awayFromTabs: AwayFromTabs
     var pendingAsks: EnginePendingAsks { awayFromTabs.pendingAsks }
     var agentTerminals: EngineAgentTerminals { awayFromTabs.agentTerminals }
     var agentActions: EngineAgentActions { awayFromTabs.agentActions }
     var deviceDeletes: EngineDeviceDeletes { awayFromTabs.deviceDeletes }
-    var openTabs: EngineOpenTabs { awayFromTabs.openTabs }
-    var setups: EngineSetups { awayFromTabs.setups }
     private let pairedDevices: PairedDevices
     var devices: DeviceRegistry? { pairedDevices.registry }
     var serverDevices: ServerDevices? { pairedDevices.ofServer }

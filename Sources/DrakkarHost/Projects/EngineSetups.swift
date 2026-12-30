@@ -31,6 +31,8 @@ extension SetupsEngine {
 }
 
 extension HostEngine: SetupsEngine {
+    var setups: EngineSetups { awayFromTabs.setups }
+
     var childSetups: [String: ChildSetup] { creations.starts.setups }
 
     func act(_ action: WorkspaceSetup.Action, onChildSetupAt key: String) throws(HostError) {
