@@ -147,6 +147,7 @@ extension EngineTurns {
                 placed.statusSince = entry.statusSince
                 placed.isStarting = entry.turn.isStarting
                 placed.lastLine = entry.turn.lastLine
+                placed.background = entry.turn.background.standing
             }
             return placed
         }

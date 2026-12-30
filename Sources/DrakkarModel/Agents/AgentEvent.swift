@@ -59,6 +59,7 @@ package struct AgentEvent: Sendable, Hashable, Codable {
     /// The folder the agent or subagent works in.
     package var cwd: URL?
     package var worktreeAdd: WorktreeAddCommand?
+    package var tasksEndedByWake: Set<String>?
     package var kind: Kind
 
     package init(
@@ -69,6 +70,7 @@ package struct AgentEvent: Sendable, Hashable, Codable {
         receivedAt: Date? = nil,
         cwd: URL? = nil,
         worktreeAdd: WorktreeAddCommand? = nil,
+        tasksEndedByWake: Set<String>? = nil,
         kind: Kind
     ) {
         self.agent = agent
@@ -78,6 +80,7 @@ package struct AgentEvent: Sendable, Hashable, Codable {
         self.receivedAt = receivedAt
         self.cwd = cwd
         self.worktreeAdd = worktreeAdd
+        self.tasksEndedByWake = tasksEndedByWake
         self.kind = kind
     }
 

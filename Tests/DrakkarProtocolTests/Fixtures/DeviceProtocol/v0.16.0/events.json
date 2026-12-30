@@ -1,6 +1,7 @@
 [
   {"topic":"agents","kind":"/hook","payload":{"event":{"_0":{"agent":"claude","paneID":"pane-1","sessionID":"session-1","subagentID":"helper","receivedAt":821692800.5,"cwd":"file:///projects/.worktrees/shop/ws-1/","kind":{"working":{"activity":"swift test"}}}}}},
   {"topic":"agents","kind":"/hook","payload":{"event":{"_0":{"agent":"claude","paneID":"pane-1","sessionID":"session-1","subagentID":"helper","receivedAt":821692800.5,"cwd":"file:///projects/.worktrees/shop/ws-1/","kind":{"needsUser":{"activity":"swift test","ask":{"verb":"Asks to run","subject":{"command":{"_0":"swift test"}},"moreQuestions":1}}}}}}},
+  {"topic":"agents","kind":"/hook","payload":{"event":{"_0":{"agent":"claude","paneID":"pane-1","sessionID":"session-1","receivedAt":821692800.5,"tasksEndedByWake":["task-1"],"kind":{"promptSubmitted":{"by":{"wake":{}},"title":"Totals"}}}}}},
   {"topic":"agents","kind":"/statusline","payload":{"usage":{"agentID":"pane-1","agent":"claude","_2":{"sessionID":"session-1","model":"Opus","outputStyle":"concise","effort":"high","context":{"usedTokens":1200,"windowSize":200000,"percent":1},"fiveHour":{"percent":40,"resetsAt":821692800.5},"week":{"percent":12,"resetsAt":821692800.5},"costUSD":0.25}}}},
   {"topic":"agents","kind":"agent.turn","payload":{"turn":{"agentID":"pane-1","_1":{"exited":{"code":1}},"origin":"window"}}},
   {"topic":"agents","kind":"agent.caution","payload":{"caution":{"agentID":"pane-1","_1":{"hooksRefused":{}}}}},

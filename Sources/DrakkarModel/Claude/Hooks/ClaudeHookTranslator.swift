@@ -91,6 +91,7 @@ package struct ClaudeHookTranslator: Sendable {
         note(event)
         let kind = kind(of: event)
         forget(after: event)
+        let finished = event.subagentID == nil ? event.finishedTaskIDs : []
         return kind.map {
             AgentEvent(
                 agent: .claude,
@@ -100,6 +101,7 @@ package struct ClaudeHookTranslator: Sendable {
                 receivedAt: event.receivedAt,
                 cwd: event.cwd,
                 worktreeAdd: Self.worktreeAdd(of: event),
+                tasksEndedByWake: finished.isEmpty ? nil : finished,
                 kind: $0
             )
         }

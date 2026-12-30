@@ -378,15 +378,11 @@ package struct AgentTurn: Sendable, Hashable {
             // task's result continues the work.
             background = background.forgettingWork()
         case .promptSubmitted:
-            background.woke()
+            background.woke(withEndOf: event.tasksEndedByWake ?? [])
         case .sessionEnded:
             background = AgentBackground()
-        case .helperLaunched(let launch) where launch.run == .finished:
-            // The call returned its subagent's answer, even when the subagent's end got lost.
-            if let id = launch.subagent {
-                background.stop(id)
-                background.forgetTasks(of: id)
-            }
+        case .helperLaunched(let launch):
+            if let id = launch.subagent { background.take(launch.run, afterCallOf: id) }
         case .turnEnded(_, let work), .turnFailed(_, _, _, let work, _), .limitReached(_, let work):
             if let work {
                 background.take(work.agents)

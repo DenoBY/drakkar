@@ -227,6 +227,18 @@ package struct ClaudeHookEvent: Sendable, Hashable {
         return Set(ids.map(String.init))
     }
 
+    /// Claude Code's notice of a line of a monitor that goes on has no `<status>`.
+    package var finishedTaskIDs: Set<String> {
+        guard isInjectedPrompt, let prompt else { return [] }
+        let notices = prompt.split(separator: Self.taskNotificationTag).filter { $0.contains("<status>") }
+        return Set(
+            notices.compactMap { notice in
+                let afterTag = notice.split(separator: "<task-id>", omittingEmptySubsequences: false).dropFirst().first
+                return afterTag?.split(separator: "<", omittingEmptySubsequences: false).first.map(String.init)
+            }
+        )
+    }
+
     /// How Claude Code's prompt of a finished background task starts.
     private static let taskNotificationTag = "<task-notification>"
 

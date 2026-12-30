@@ -66,6 +66,9 @@ package struct AgentBackground: Sendable, Hashable {
     /// True from an end of turn the notice of ended background work waits for until the agent's next prompt: the agent
     /// wakes with it right after.
     package private(set) var wakeExpected = false
+    private var agentsOutlivingTurn: Set<String> = []
+    private var unlistedAgentsSincePrompt: Set<String> = []
+    private var unlistedTasksSincePrompt: [String: BackgroundTaskKind] = [:]
 
     package init() {}
 
@@ -84,12 +87,25 @@ package struct AgentBackground: Sendable, Hashable {
     /// Subagent `id` stopped.
     package mutating func stop(_ id: String) {
         running.remove(id)
+        unlistedAgentsSincePrompt.remove(id)
+    }
+
+    package mutating func take(_ run: HelperLaunch.Run, afterCallOf id: String) {
+        switch run {
+        case .finished:
+            // The call returned its subagent's answer, even when the subagent's end got lost.
+            stop(id)
+            taskOwners = taskOwners.filter { $0.value != id }
+        case .background: agentsOutlivingTurn.insert(id)
+        case .other: break
+        }
     }
 
     /// Takes `list`, the session's background subagents in flight, as the ones that run; `stopping`,
     /// the subagent whose end sent it, is over.
     package mutating func take(_ list: Set<String>, stopping: String? = nil) {
         running = list
+        unlistedAgentsSincePrompt = []
         if let stopping { running.remove(stopping) }
     }
 
@@ -97,6 +113,7 @@ package struct AgentBackground: Sendable, Hashable {
     /// the commands of its shells and who started each.
     package mutating func take(tasksOf work: BackgroundWork) {
         let list = work.tasks
+        unlistedTasksSincePrompt = [:]
         tasks = list.mapValues(\.kind)
         commands = list.compactMapValues(\.command)
         taskOwners = list.compactMapValues(\.owner)
@@ -112,17 +129,16 @@ package struct AgentBackground: Sendable, Hashable {
     /// Takes the end of the agent's turn; `wakeExpected` tells that a notice of ended background work follows it.
     package mutating func endTurn(wakeExpected: Bool) {
         self.wakeExpected = wakeExpected
+        unlistedAgentsSincePrompt = []
+        unlistedTasksSincePrompt = [:]
+        agentsOutlivingTurn = workingAgents
     }
 
     /// Takes the prompt that woke the agent (``AgentEvent/Kind/promptSubmitted(by:title:line:)`` by `.wake`): the
     /// wake it was expecting came.
-    package mutating func woke() {
+    package mutating func woke(withEndOf finished: Set<String>) {
         wakeExpected = false
-    }
-
-    /// Forgets which tasks subagent `id` started: it is over, so a task of it still listed is the agent's.
-    package mutating func forgetTasks(of id: String) {
-        taskOwners = taskOwners.filter { $0.value != id }
+        drop(finished)
     }
 
     /// The earliest deadline of the tasks the agent or its subagents wait for; `nil` when none has one.
@@ -140,7 +156,14 @@ package struct AgentBackground: Sendable, Hashable {
         let over = Set(deadlines.filter { $0.value <= now }.keys)
         guard !over.isEmpty else { return [] }
         if over.contains(where: isOwnTask) { wakeExpected = true }
+        drop(over)
+        return over
+    }
+
+    private mutating func drop(_ over: Set<String>) {
+        guard !over.isEmpty else { return }
         tasks = tasks.filter { !over.contains($0.key) }
+        unlistedTasksSincePrompt = unlistedTasksSincePrompt.filter { !over.contains($0.key) }
         commands = commands.filter { !over.contains($0.key) }
         taskOwners = taskOwners.filter { !over.contains($0.key) }
         deadlines = deadlines.filter { !over.contains($0.key) }
@@ -148,7 +171,6 @@ package struct AgentBackground: Sendable, Hashable {
         probeStarts = probeStarts.filter { !over.contains($0.key) }
         listeningSince = listeningSince.filter { !over.contains($0.key) }
         processorTimes = processorTimes.filter { !over.contains($0.key) }
-        return over
     }
 
     /// Notes that the shells `ids` are checked for servers at `now`; the first check of each counts.
@@ -191,7 +213,7 @@ package struct AgentBackground: Sendable, Hashable {
         servers.formUnion(ids.intersection(tasks.keys).filter { taskOwners[$0] == nil })
     }
 
-    /// The background work as the user's prompt leaves it: nothing runs until the next list says so, but
+    /// The background work as the user's prompt leaves it: nothing holds the agent until the next list says so, but
     /// a session cron, which the prompt leaves due; which tasks serve and since when each is checked is kept
     /// for it.
     package func forgettingWork() -> AgentBackground {
@@ -201,7 +223,41 @@ package struct AgentBackground: Sendable, Hashable {
         fresh.probeStarts = probeStarts
         fresh.listeningSince = listeningSince
         fresh.processorTimes = processorTimes
+        fresh.agentsOutlivingTurn = agentsOutlivingTurn
+        fresh.unlistedAgentsSincePrompt = countedAgents.intersection(agentsOutlivingTurn)
+        fresh.unlistedTasksSincePrompt = countedTasks.filter { $0.value != .cron }
         return fresh
+    }
+
+    package var countedAgents: Set<String> { workingAgents.union(unlistedAgentsSincePrompt) }
+
+    private var countedTasks: [String: BackgroundTaskKind] {
+        tasks.filter { isOwnTask($0.key) }.merging(unlistedTasksSincePrompt) { listed, _ in listed }
+    }
+
+    package var countedTaskCounts: BackgroundTaskCounts { BackgroundTaskCounts(countedTasks.values) }
+
+    package var standing: StandingBackground {
+        StandingBackground(
+            agents: countedAgents,
+            tasks: Dictionary(
+                uniqueKeysWithValues: countedTasks.map { ($0, RunningTask(kind: $1, deadline: deadlines[$0])) }
+            ),
+            unlistedSincePrompt: unlistedAgentsSincePrompt.subtracting(workingAgents)
+                .union(unlistedTasksSincePrompt.keys.filter { tasks[$0] == nil }),
+            servers: servers
+        )
+    }
+
+    package mutating func take(_ standing: StandingBackground) {
+        let unlisted = standing.unlistedSincePrompt
+        let listed = standing.tasks.filter { !unlisted.contains($0.key) }
+        take(standing.agents.subtracting(unlisted))
+        take(tasksOf: BackgroundWork(tasks: listed))
+        unlistedAgentsSincePrompt = standing.agents.intersection(unlisted)
+        unlistedTasksSincePrompt = standing.tasks.filter { unlisted.contains($0.key) }.mapValues(\.kind)
+        servers = standing.servers
+        agentsOutlivingTurn = standing.agents
     }
 
     /// Subagents that run or wait for a running task they started, but for those that gave their final result.
@@ -283,6 +339,25 @@ package struct AgentBackground: Sendable, Hashable {
         case .done where hasWork || wakeExpected, .waiting: .waiting(agents: workingAgents.count, tasks: taskCounts)
         default: status
         }
+    }
+}
+
+package struct StandingBackground: Sendable, Hashable, Codable {
+    package var agents: Set<String>
+    package var tasks: [String: RunningTask]
+    package var unlistedSincePrompt: Set<String>
+    package var servers: Set<String>
+
+    package init(
+        agents: Set<String> = [],
+        tasks: [String: RunningTask] = [:],
+        unlistedSincePrompt: Set<String> = [],
+        servers: Set<String> = []
+    ) {
+        self.agents = agents
+        self.tasks = tasks
+        self.unlistedSincePrompt = unlistedSincePrompt
+        self.servers = servers
     }
 }
 

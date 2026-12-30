@@ -60,6 +60,7 @@ package struct AgentRecord: Codable, Hashable, Sendable {
     package var title: String?
     /// ``AgentTurn/lastLine``.
     package var lastLine: String?
+    package var background: StandingBackground?
 
     package init(
         agentID: String?,
