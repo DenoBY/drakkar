@@ -17,7 +17,7 @@ struct SettingsCatalogPagesTests {
         let window: OffscreenWindow
         let bench: BenchProject
 
-        init(_ page: SettingsPage) throws {
+        init(_ page: SettingsPage, awake: AwakeNow? = nil) throws {
             bench = try BenchProject(name: "settings-catalog-\(page.rawValue)")
             let app = AppStore(
                 services: bench.store.services,
@@ -32,6 +32,7 @@ struct SettingsCatalogPagesTests {
                 actions: .quiet()
             )
             model.show(page)
+            model.awake = awake
             entries = SettingsCatalog.entries(flowAgents: [.claude])
             let view = NSHostingView(rootView: SettingsRootView(model: model))
             // Tall enough for the longest page: a row under the fold has no element yet.
@@ -81,6 +82,14 @@ struct SettingsCatalogPagesTests {
                 )
             }
         }
+    }
+
+    @Test("On battery too is there only on a Mac with a battery, and the search finds it", arguments: [true, false])
+    func onBattery(hasBattery: Bool) throws {
+        let drawn = try DrawnPage(.general, awake: AwakeNow(holding: false, agents: 0, hasBattery: hasBattery))
+        #expect(drawn.switches.contains("On battery too") == hasBattery)
+        let found = SettingsCatalog.matches("on battery too", in: drawn.entries)
+        #expect(found.map(\.id) == [SettingsKey.sleep.rawValue])
     }
 
     @Test("A page draws the sentence of each of its switches as the catalog has it")

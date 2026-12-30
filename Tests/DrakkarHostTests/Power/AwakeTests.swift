@@ -12,6 +12,7 @@ struct HoldingPlatform: HostPlatform {
     let base: any HostPlatform = InProcessHost.systemPlatform
     let sleepHold: (any SleepHold)?
     var lid: (any LidState)?
+    var power: (any PowerSource)?
 
     var system: HostSystem { base.system }
     var log: DrakkarLog { base.log }
@@ -51,17 +52,19 @@ struct AwakeTests {
     func engine(
         _ hold: RecordingSleepHold?,
         keepAwake: Bool = true,
+        onBattery: Bool = true,
+        power: TestPower? = nil,
         delay: Duration = .zero
     ) -> HostEngine {
         HostEngine.userMacForTests(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
-            platform: HoldingPlatform(sleepHold: hold),
+            platform: HoldingPlatform(sleepHold: hold, power: power),
             storage: .inMemory,
             adapters: HostAgentAdapters(
                 [ClaudeHostAdapter(folders: InProcessHost.noClaude)],
                 registry: AgentRegistry([])
             ),
-            keepAwake: keepAwake,
+            keepAwake: KeepAwake(enabled: keepAwake, onBattery: onBattery),
             seams: HostEngine.TestSeams(awakeReleaseDelay: delay)
         )
     }
@@ -202,9 +205,9 @@ struct AwakeTests {
         await engine.pairedDevicesChanged(true)
         await hook(engine, "PermissionRequest", agent: "pane-1", session: first, #","tool_name":"Bash""#)
         #expect(!hold.isHeld)
-        await engine.keepAwake(true)
+        await engine.keepAwake(KeepAwake(enabled: true))
         #expect(hold.isHeld)
-        await engine.keepAwake(false)
+        await engine.keepAwake(KeepAwake(enabled: false))
         #expect(!hold.isHeld)
     }
 
@@ -286,10 +289,71 @@ struct AwakeTests {
         #expect(
             await engine.awakeStatus == AwakeStatus(enabled: false, canHold: true, holding: false, agents: 1, runs: 0)
         )
-        await engine.keepAwake(true)
+        await engine.keepAwake(KeepAwake(enabled: true))
         #expect(hold.isHeld)
-        await engine.keepAwake(false)
+        await engine.keepAwake(KeepAwake(enabled: false))
         #expect(!hold.isHeld)
+    }
+
+    @Test(
+        "An agent at work and one that waits hold the Mac on battery only when the setting lets them",
+        arguments: [
+            (true, true, MachinePower.mains, true), (true, true, .battery, true), (true, true, .noBattery, true),
+            (true, false, .mains, true), (true, false, .battery, false), (true, false, .noBattery, true),
+            (false, true, .mains, false), (false, true, .battery, false),
+            (false, false, .mains, false), (false, false, .battery, false),
+        ]
+    )
+    func battery(enabled: Bool, onBattery: Bool, power: MachinePower, holds: Bool) async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold, keepAwake: enabled, onBattery: onBattery, power: TestPower(power))
+        await engine.pairedDevicesChanged(true)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        #expect(hold.isHeld == holds)
+        await hook(engine, "PermissionRequest", agent: "pane-1", session: first, #","tool_name":"Bash""#)
+        #expect(hold.isHeld == holds)
+        await engine.automationRun("run-1", running: true)
+        #expect(hold.isHeld == holds)
+        let status = await engine.awakeStatus
+        #expect(status.power == power && status.holding == holds)
+        #expect(status.onBattery == (power == .noBattery ? nil : onBattery))
+    }
+
+    @Test("Unplugged, the Mac may sleep at once, while an agent works, waits or has just ended; plugged in it is held")
+    func chargerComesAndGoes() async {
+        let hold = RecordingSleepHold()
+        let power = TestPower(.mains)
+        // Longer than the test: only what skips the pause lets go here.
+        let engine = engine(hold, onBattery: false, power: power, delay: .seconds(3600))
+        let following = Task { await engine.followPower() }
+        defer { following.cancel() }
+        await engine.pairedDevicesChanged(true)
+        for (event, reason) in [
+            ("UserPromptSubmit", "Drakkar: 1 agent working"), ("PermissionRequest", "Drakkar: 1 agent waiting for you"),
+        ] {
+            await hook(engine, event, agent: "pane-1", session: first, #","tool_name":"Bash""#)
+            #expect(hold.reason == reason)
+            power.turn(to: .battery)
+            #expect(await eventually { !hold.isHeld })
+            power.turn(to: .mains)
+            #expect(await eventually { hold.reason == reason })
+        }
+        await hook(engine, "Stop", agent: "pane-1", session: first)
+        #expect(hold.isHeld)
+        power.turn(to: .battery)
+        #expect(await eventually { !hold.isHeld })
+    }
+
+    @Test("On battery the setting changed there lets the Mac go at once, and holds it again")
+    func settingOnBattery() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold, power: TestPower(.battery), delay: .seconds(3600))
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        #expect(hold.isHeld)
+        await engine.keepAwake(KeepAwake(enabled: true, onBattery: false))
+        #expect(!hold.isHeld)
+        await engine.keepAwake(KeepAwake(enabled: true))
+        #expect(hold.isHeld)
     }
 
     // A delay far longer than the test: under a loaded run a short one runs out between two hooks.
@@ -319,7 +383,7 @@ struct AwakeTests {
     @Test("A release asked for before the work came back does not let the machine go")
     func staleRelease() throws {
         let hold = RecordingSleepHold()
-        let keeper = AwakeKeeper(hold: hold, enabled: true, releaseDelay: .seconds(30))
+        let keeper = AwakeKeeper(hold: hold, setting: KeepAwake(enabled: true), releaseDelay: .seconds(30))
         keeper.work.run("run-1", running: true)
         #expect(keeper.settle() == nil)
         keeper.work.run("run-1", running: false)
@@ -388,7 +452,7 @@ struct AwakeTests {
         }
         let snapshot = try #require(snapshots.first?.payload)
         #expect(snapshot == .object([AwakeStatus.eventKey: try JSONValue(encoding: await power.status())]))
-        #expect(try await power.keepAwake(true).enabled)
+        #expect(try await power.keepAwake(KeepAwake(enabled: true)).enabled)
         guard case .event(let enabled) = try await deliveries.next() else {
             Issue.record("No event of the setting")
             return
@@ -450,7 +514,7 @@ struct AwakeTests {
         let power = HostPower(client: client)
         var statuses = power.statuses().makeAsyncIterator()
         #expect(await statuses.next() == AwakeStatus(enabled: false, canHold: true, holding: false, agents: 0, runs: 0))
-        _ = try await power.keepAwake(true)
+        _ = try await power.keepAwake(KeepAwake(enabled: true))
         #expect(await statuses.next()?.enabled == true)
         await engine.automationRun("run-1", running: true)
         #expect(await statuses.next() == AwakeStatus(enabled: true, canHold: true, holding: true, agents: 0, runs: 1))

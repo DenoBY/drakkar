@@ -340,6 +340,16 @@ struct MachineMarksTests {
                 + "going here."
         )
         #expect(AwakeNow(holding: false, agents: 0).line == "Now: nothing works on this Mac.")
+        let onBattery = AwakeNow(holding: false, agents: 2, hasBattery: true, sleepsOnBattery: true)
+        #expect(onBattery.line == "Now: on battery, this Mac may sleep — 2 agents working here." && !onBattery.isKeeping)
+        #expect(
+            AwakeNow(holding: false, agents: 0, waiting: 1, hasBattery: true, sleepsOnBattery: true).line
+                == "Now: on battery, this Mac may sleep — 1 agent waiting for you here."
+        )
+        #expect(
+            AwakeNow(holding: false, agents: 0, hasBattery: true, sleepsOnBattery: true).line
+                == "Now: nothing works on this Mac."
+        )
         #expect(
             AwakeNow(holding: false, agents: 0, serverAgents: [("dev-1", 3)]).line
                 == "Now: nothing works on this Mac. 3 agents work on dev-1; they don't need this Mac awake."

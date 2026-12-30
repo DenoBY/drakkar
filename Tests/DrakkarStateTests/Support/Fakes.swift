@@ -1189,6 +1189,8 @@ struct Harness {
     let files = FakeFiles()
     /// This Mac's hold off sleep, which this Mac's host takes while the agents work and the settings let it.
     let sleepHold = FakeSleepHold()
+    /// The hold of the switch that keeps the screen on.
+    let screenHold = FakeSleepHold()
     let sessions = FakeSessions()
     /// The agents' session registry this Mac's host follows.
     let registry = FakeRegistry()
@@ -1237,6 +1239,7 @@ struct Harness {
     ///     the app's does; none by default.
     ///   - hostWatchesFolders: Whether this Mac's host follows folders with FSEvents. Off for a host that watches its
     ///     data folder from the start: the host outlives its test, and each watch holds a folder and its parents open.
+    ///   - power: What powers this Mac; by default it does not tell.
     init(
         repository: FakeRepository = FakeRepository(),
         agent: AgentUnderTest = .claude,
@@ -1268,7 +1271,8 @@ struct Harness {
         ask: AskParts = .unanswered,
         hostAutomations: AutomationRunnerParts = .idle(),
         connectionBook: (any ConnectionsBook & ConnectionsBookEdits)? = nil,
-        hostWatchesFolders: Bool = true
+        hostWatchesFolders: Bool = true,
+        power: (any PowerSource)? = nil
     ) {
         var turns = turns
         let clock = clock
@@ -1297,7 +1301,8 @@ struct Harness {
             automations: hostAutomations,
             ask: ask,
             connectionBook: connectionBook,
-            sleepHold: sleepHold
+            sleepHold: sleepHold,
+            power: power
         )
         thisMac =
             transport.map { wrap in
@@ -1358,6 +1363,7 @@ struct Harness {
         store = AppStore(
             services: services,
             thisMac: thisMac,
+            screenHold: screenHold,
             sinceLastInput: { [userInput] in userInput.sinceLast },
             nextInput: { [userInput] in await userInput.next.wait() },
             commandShortcut: { _, _ in nil }

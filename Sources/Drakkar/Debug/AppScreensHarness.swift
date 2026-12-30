@@ -248,9 +248,11 @@ final class AppScreensHarness {
                 ? #"{"onStart":"welcome","defaultFlow":"mine",\#(size)}"#
                 : state == "settings-general-awake-off"
                     ? #"{"onStart":"welcome","keepAwakeWhileWorking":false,\#(size)}"#
-                    : state == "settings-general-update-off"
-                        ? #"{"onStart":"welcome","checkForUpdates":false,\#(size)}"#
-                        : #"{"onStart":"welcome",\#(size)}"#).utf8
+                    : state == "settings-general-awake-battery"
+                        ? #"{"onStart":"welcome","keepAwakeOnBattery":false,\#(size)}"#
+                        : state == "settings-general-update-off"
+                            ? #"{"onStart":"welcome","checkForUpdates":false,\#(size)}"#
+                            : #"{"onStart":"welcome",\#(size)}"#).utf8
         )
         if state.hasPrefix("settings-flows") {
             FlowsHarnessFixture.write(into: flowsFolder)

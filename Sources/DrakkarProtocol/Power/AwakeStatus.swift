@@ -1,3 +1,5 @@
+import DrakkarModel
+
 /// Whether a host keeps its machine from sleeping on its own, and why: the `machine` topic's `awake` event and the
 /// answer of `power.*`.
 ///
@@ -18,6 +20,10 @@ package struct AwakeStatus: Codable, Hashable, Sendable {
     package var waiting: Int?
     /// What closing the machine's lid does; `nil` for a machine that does not tell, as a server.
     package var lid: MachineLid?
+    /// What powers the machine; `nil` for a machine that does not tell, as a server.
+    package var power: MachinePower?
+    /// The user's setting: keep the machine awake on battery too; `nil` for a machine without a battery.
+    package var onBattery: Bool?
 
     package init(
         enabled: Bool,
@@ -26,7 +32,9 @@ package struct AwakeStatus: Codable, Hashable, Sendable {
         agents: Int,
         runs: Int,
         waiting: Int? = nil,
-        lid: MachineLid? = nil
+        lid: MachineLid? = nil,
+        power: MachinePower? = nil,
+        onBattery: Bool? = nil
     ) {
         self.enabled = enabled
         self.canHold = canHold
@@ -35,6 +43,8 @@ package struct AwakeStatus: Codable, Hashable, Sendable {
         self.runs = runs
         self.waiting = waiting
         self.lid = lid
+        self.power = power
+        self.onBattery = onBattery
     }
 
     /// The `machine` topic's key of the status.
@@ -52,14 +62,26 @@ package enum MachineLid: String, Codable, Hashable, Sendable {
     case noLid
 }
 
+/// What powers a machine.
+package enum MachinePower: String, Codable, Hashable, Sendable {
+    /// It has a battery and runs from the mains.
+    case mains
+    case battery
+    /// The machine has no battery of its own, as a Mac mini, behind a UPS too.
+    case noBattery
+
+    package var hasBattery: Bool { self != .noBattery }
+}
+
 /// A call of the `power.*` group: keeping the host's machine awake.
 ///
 /// The method is `power.<name>`; its params are the call itself.
 package enum PowerCall: Codable, Hashable, Sendable {
     /// The host's ``AwakeStatus``.
     case status
-    /// Turns the user's setting on or off; answers with the ``AwakeStatus`` after it.
-    case keepAwake(enabled: Bool)
+    /// Turns the user's setting on or off, `onBattery` for the machine's battery too, `nil` to leave that as it is;
+    /// answers with the ``AwakeStatus`` after it.
+    case keepAwake(enabled: Bool, onBattery: Bool? = nil)
 
     /// The method's name.
     package var method: String {
@@ -96,8 +118,8 @@ package struct HostPower: Sendable {
     /// Turns keeping the machine awake while it works on or off.
     ///
     /// - Returns: The status after it.
-    package func keepAwake(_ enabled: Bool) async throws(HostError) -> AwakeStatus {
-        try await call(.keepAwake(enabled: enabled))
+    package func keepAwake(_ setting: KeepAwake) async throws(HostError) -> AwakeStatus {
+        try await call(.keepAwake(enabled: setting.enabled, onBattery: setting.onBattery))
     }
 
     /// The host's ``AwakeStatus`` each time it changes, the current one first and again whenever the following

@@ -16,7 +16,9 @@ extension AwakeNow {
             runs: status.runs,
             waiting: status.waiting ?? 0,
             serverAgents: serverAgents,
-            lid: Lid(status.lid)
+            lid: Lid(status.lid),
+            hasBattery: status.power?.hasBattery ?? false,
+            sleepsOnBattery: status.enabled && status.power == .battery && status.onBattery == false
         )
     }
 }

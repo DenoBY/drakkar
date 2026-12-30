@@ -24,7 +24,7 @@ enum StoreAssembly {
     static func launch(
         environment: LaunchEnvironment,
         settingsStore: FileSettingsStore,
-        keepAwake: Bool,
+        keepAwake: KeepAwake,
         sounds: NotificationSoundPlayer
     ) -> Launched {
         let folder = environment.folder

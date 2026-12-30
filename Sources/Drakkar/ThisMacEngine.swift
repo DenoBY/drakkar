@@ -11,7 +11,7 @@ enum ThisMacEngine {
     static func launch(  // swiftlint:disable:this function_parameter_count - parts made once in launch
         environment: LaunchEnvironment,
         settingsStore: FileSettingsStore,
-        keepAwake: Bool,
+        keepAwake: KeepAwake,
         connections: ConnectionServices,
         agents: [AgentKind: any AgentParts],
         terminals: any HostTerminals
@@ -106,7 +106,7 @@ enum ThisMacEngine {
         adapters: HostAgentAdapters,
         home: URL,
         parts: MacEngineParts,
-        keepAwake: Bool = false,
+        keepAwake: KeepAwake = KeepAwake(enabled: false),
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
         relay: (any RelayNetwork)? = nil,
         terminals: any HostTerminals = DirectTerminals()
@@ -118,6 +118,7 @@ enum ThisMacEngine {
                 processes: SystemProcessRunner(),
                 trash: trash,
                 lid: MacLidState(),
+                power: MacPowerSource(),
                 networkChanges: networkChanges,
                 relay: relay,
                 terminals: terminals
@@ -130,6 +131,7 @@ enum ThisMacEngine {
             turnTimings: turnTimings
         )
         engine.background.follow { await engine.followLid() }
+        engine.background.follow { await engine.followPower() }
         let host = LocalHost(
             hostId: identity.hostId,
             build: build,

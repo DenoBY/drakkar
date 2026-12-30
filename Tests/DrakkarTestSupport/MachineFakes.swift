@@ -108,7 +108,7 @@ extension HostEngine {
         flowPlugins: FlowPluginSetup = .ofItsOwn,
         flowFold: @escaping @Sendable (String) -> String = { $0.lowercased() },
         devices: DeviceParts = .none,
-        keepAwake: Bool = false,
+        keepAwake: KeepAwake = KeepAwake(enabled: false),
         seams: TestSeams = TestSeams()
     ) -> HostEngine {
         userMacForTests(

@@ -27,12 +27,21 @@ extension HostEngine: AwakeEngine {
         awake.count(run: id, running: running, on: self)
     }
 
-    /// Turns the user's setting on or off: keep the machine awake while its agents and automations work.
-    package func keepAwake(_ enabled: Bool) {
-        awake.keepAwake(enabled, on: self)
+    /// Changes the user's setting: keep the machine awake while its agents and automations work.
+    package func keepAwake(_ setting: KeepAwake) {
+        awake.keepAwake(setting, on: self)
     }
 
-    package var awakeStatus: AwakeStatus { awake.statusNow }
+    package var awakeStatus: AwakeStatus { awake.status }
+
+    /// Holds or lets go of the machine each time its charger comes or goes, until the task is cancelled; a machine that
+    /// tells nothing of its power ends at once.
+    package func followPower() async {
+        guard let power = awake.power else { return }
+        let changes = power.changes()
+        awake.powerChanged(on: self)
+        for await _ in changes { awake.powerChanged(on: self) }
+    }
 
     /// Tells the `machine` topic what closing the lid does again each time a display or power comes or goes, until
     /// the task is cancelled; a machine that tells nothing of a lid ends at once.

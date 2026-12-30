@@ -100,6 +100,8 @@ package protocol HostPlatform: Sendable {
     var sleepHold: (any SleepHold)? { get }
     /// Tells what closing the machine's lid does, `nil` for a machine that does not tell, such as a server.
     var lid: (any LidState)? { get }
+    /// Tells what powers the machine, `nil` for a machine that does not tell, such as a server.
+    var power: (any PowerSource)? { get }
     /// Tells which background shells of an agent serve, `nil` for a machine that cannot tell: an agent there waits for
     /// a shell that serves until it wakes or the user prompts it.
     var serverProbe: (any ServerProbe)? { get }
@@ -160,6 +162,8 @@ extension HostPlatform {
     package var sleepHold: (any SleepHold)? { nil }
     /// Tells nothing of a lid.
     package var lid: (any LidState)? { nil }
+    /// Tells nothing of its power.
+    package var power: (any PowerSource)? { nil }
     /// Cannot tell which shells serve.
     package var serverProbe: (any ServerProbe)? { nil }
     package var loopbackPeers: any LoopbackPeers { UnknownLoopbackPeers() }
@@ -179,6 +183,15 @@ package protocol LidState: Sendable {
     var current: MachineLid? { get }
 
     /// Yields each time a display or a power source comes or goes, which can change ``current``.
+    func changes() -> AsyncStream<Void>
+}
+
+/// Tells what powers a machine, and when that changed.
+package protocol PowerSource: Sendable {
+    /// What powers it now; `nil` when the machine does not tell.
+    var current: MachinePower? { get }
+
+    /// Yields each time ``current`` changed, as the charger comes or goes.
     func changes() -> AsyncStream<Void>
 }
 

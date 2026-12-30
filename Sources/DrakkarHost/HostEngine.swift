@@ -120,7 +120,8 @@ package actor HostEngine {
         awake = AwakeKeeper(
             hold: platform.sleepHold,
             lid: platform.lid,
-            enabled: given.keepAwake,
+            power: platform.power,
+            setting: given.keepAwake,
             releaseDelay: seams.awakeReleaseDelay
         )
         let runId = UUID()

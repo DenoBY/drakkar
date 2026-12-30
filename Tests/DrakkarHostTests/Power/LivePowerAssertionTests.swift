@@ -41,7 +41,7 @@
                     [ClaudeHostAdapter(folders: InProcessHost.noClaude)],
                     registry: AgentRegistry([])
                 ),
-                keepAwake: true,
+                keepAwake: KeepAwake(enabled: true),
                 seams: HostEngine.TestSeams(awakeReleaseDelay: .zero)
             )
             let session = "55555555-5555-4555-8555-555555555555"
