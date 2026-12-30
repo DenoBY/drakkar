@@ -429,6 +429,7 @@ struct TaskWorkspace {
     var backlogTask: Int?
     var agent: AgentKind?
     var model: String?
+    var device: String?
 }
 
 extension InboxProject {
@@ -493,7 +494,8 @@ extension InboxProject {
                 projects: projects,
                 backlogTask: task.backlogTask,
                 agent: task.agent ?? inboxAgent,
-                model: task.model
+                model: task.model,
+                device: task.device
             )
             let results = await creationsOfInbox.newChildWorkspacesOfInbox(
                 parent: main,

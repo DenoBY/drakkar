@@ -14,6 +14,8 @@ protocol WorkspaceSetupsApp: ProjectMachineAgents {
     var preferencesApp: any SavedPreferencesApp { get }
     /// The setups a server runs itself.
     var serverAgentsApp: any ProjectServerAgentsApp { get }
+    /// The paired devices, one of which may have begun a workspace and be removed since.
+    var devices: DevicesStore { get }
 }
 
 extension AppStore: WorkspaceSetupsApp {}
@@ -42,6 +44,9 @@ protocol WorkspaceSetupsTabs: AnyObject {
     func openShell(inPlaceOfAgentIn path: URL) -> UUID?
     /// Starts the agent in the shell pane that waited for it, or in a new tab.
     func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?, inFront: Bool)
+    /// The paired device that last set the agent waiting at `path` going.
+    func device(behindAgentAt path: URL) -> String?
+    func setDevice(_ device: String?, behindAgentAt path: URL)
 }
 
 extension ProjectStore: WorkspaceSetupsDelegate {

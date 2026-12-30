@@ -101,6 +101,12 @@ package final class DevicesStore {
         return list.devices.map(ListedDevice.init) + list.leaving.map(ListedDevice.init)
     }
 
+    /// Whether `device` is known to have been removed, `nil` for no device.
+    func isRemoved(_ device: String?) -> Bool {
+        guard let device, let list else { return false }
+        return !list.devices.contains { $0.id == device }
+    }
+
     package var hasDevices: Bool { list?.devices.isEmpty == false }
 
     /// `nil` too for one that the code asked for already tells.

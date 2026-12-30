@@ -30,7 +30,7 @@ extension WorkspaceCreations {
             let start = plan.text.map { AgentStart.request(prompt: $0) } ?? .new()
             return try await startInScratch(on: start, plan, on: engine)
         case .inboxItem(let id):
-            return try await goOn(withItem: id, on: engine)
+            return try await goOn(withItem: id, plan, on: engine)
         }
     }
 
@@ -59,7 +59,15 @@ extension WorkspaceCreations {
             agent: plan.agent,
             model: plan.model
         )
-        let made = await create([task], from: project.main, in: project, at: nil, askedBy: nil, on: engine)
+        let made = await create(
+            [task],
+            from: project.main,
+            in: project,
+            at: nil,
+            askedBy: nil,
+            begunBy: plan.device,
+            on: engine
+        )
         guard let entry = made.entries?.first, entry["status"] != "failed", let path = entry["path"]?.stringValue else {
             let reason = made.entries?.first?["error"]?.stringValue ?? made.answer.text
             throw .refused(AgentBeginRefusal(.notStarted, reason))
@@ -98,6 +106,7 @@ extension WorkspaceCreations {
                 model: plan.model
             ),
             at: place,
+            by: plan.device,
             on: engine
         )
         return Begun(agentID: agentID, folder: workspace.path, name: workspace.name)
@@ -126,14 +135,17 @@ extension WorkspaceCreations {
             ),
             at: AgentWorkspace(project: "", folder: cwd),
             outside: .scratch,
+            by: plan.device,
             on: engine
         )
         return Begun(agentID: agentID, folder: nil, name: nil)
     }
 
-    private func goOn(withItem id: UUID, on engine: isolated some CreationsEngine) async throws(AgentBeginnings.Stop)
-        -> Begun
-    {
+    private func goOn(
+        withItem id: UUID,
+        _ plan: AgentBeginnings.Plan,
+        on engine: isolated some CreationsEngine
+    ) async throws(AgentBeginnings.Stop) -> Begun {
         let session: AgentSession
         do throws(HostError) { session = try engine.inboxSession(ofItem: id) } catch { throw Self.stop(error) }
         let home = engine.adapters.scratch?.path(percentEncoded: false) ?? "/"
@@ -151,6 +163,7 @@ extension WorkspaceCreations {
             ),
             at: AgentWorkspace(project: "", folder: home),
             outside: .inboxItem(id),
+            by: plan.device,
             on: engine
         )
         return Begun(agentID: agentID, folder: nil, name: nil)
@@ -160,17 +173,18 @@ extension WorkspaceCreations {
         _ params: AgentRunParams,
         at place: AgentWorkspace,
         outside: HostStartedAgent.Outside? = nil,
+        by device: HostEngine.DeviceID?,
         on engine: isolated some CreationsEngine
     ) async throws(AgentBeginnings.Stop) -> String {
         let agentID = params.placement.agentID
         let session: TerminalSessionID?
         do {
-            session = try await launch(params, on: engine)
+            session = try await launch(params, while: { !engine.isRemoved(device) }, on: engine)
         } catch {
             engine.log.error("An agent a client began did not start", error: error)
             throw Self.stop(error as? HostError ?? .internal)
         }
-        guard let session else { throw .host(.internal) }
+        guard let session else { throw .host(.cancelled) }
         show(
             HostStartedAgent(
                 agentID: agentID,

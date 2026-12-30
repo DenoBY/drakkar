@@ -283,12 +283,6 @@ package actor HostEngine {
         return gone
     }
 
-    /// A channel of a device removed this moment may still be on its way here.
-    private func isRemoved(_ peer: Peer) -> Bool {
-        guard let device = peer.device else { return false }
-        return pairedDevices.isPaired(device) == false
-    }
-
     private func close(_ gone: [Client]) async {
         for client in gone {
             await client.connection.close()
@@ -315,7 +309,8 @@ package actor HostEngine {
         from peer: Peer,
         configuration: FrameConnection.Configuration
     ) async {
-        guard stopping == nil, !isRemoved(peer) else {
+        // A channel of a device removed this moment may still be on its way here.
+        guard stopping == nil, !isRemoved(peer.device) else {
             await transport.close()
             return
         }
@@ -534,10 +529,6 @@ package actor HostEngine {
             let outcome = await changes.outcome(of: change, run: work)
             await self.conclude(id, outcome, of: call, from: key)
         }
-    }
-
-    private func mayStart(_ call: HostCall, _ standing: Standing) -> Bool {
-        !standing.isOver && !isRemoved(call.peer)
     }
 
     // MARK: - What a client has under way
@@ -975,6 +966,14 @@ package actor HostEngine {
         case .timedOut, .violation, .creditViolation, .misdirectedInput, .overloaded:
             platform.log.error("A client connection broke: \(end)")
         }
+    }
+}
+
+extension HostEngine {
+    func isRemoved(_ device: DeviceID?) -> Bool { device.flatMap(pairedDevices.isPaired) == false }
+
+    private func mayStart(_ call: HostCall, _ standing: Standing) -> Bool {
+        !standing.isOver && !isRemoved(call.peer.device)
     }
 }
 

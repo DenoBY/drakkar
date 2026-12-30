@@ -121,6 +121,7 @@ final class WorkspaceCreations {
                     in: project,
                     at: place,
                     askedBy: agentID,
+                    begunBy: nil,
                     on: engine
                 )
             }
@@ -168,6 +169,7 @@ final class WorkspaceCreations {
         in project: ToolProject,
         at place: AgentWorkspace?,
         askedBy agentID: String?,
+        begunBy device: HostEngine.DeviceID?,
         on engine: isolated some CreationsEngine
     ) async -> CreationMade {
         let refuse = { (text: String) in CreationMade(answer: AgentToolAnswer(text: text, isError: true)) }
@@ -191,6 +193,7 @@ final class WorkspaceCreations {
                 at: place,
                 layout: layout,
                 askedBy: agentID,
+                begunBy: device,
                 on: engine
             )
         }
@@ -228,6 +231,7 @@ final class WorkspaceCreations {
             parentBranch: caller.isMain ? project.main.branch : caller.branch,
             requester: agentID,
             session: agentID.flatMap { engine.sessionID(ofPane: $0) },
+            device: device,
             preferences: preferences,
             waits: waits
         )
@@ -563,6 +567,7 @@ final class WorkspaceCreations {
         /// The caller's pane and session.
         let requester: String?
         let session: String?
+        let device: HostEngine.DeviceID?
         let preferences: ProjectPreferences
         /// True when the children's setup waits for "Run this setup?".
         let waits: Bool
@@ -578,6 +583,7 @@ final class WorkspaceCreations {
             parentBranch: String?,
             requester: String?,
             session: String?,
+            device: HostEngine.DeviceID?,
             preferences: ProjectPreferences,
             waits: Bool
         ) {
@@ -589,6 +595,7 @@ final class WorkspaceCreations {
             self.parentBranch = parentBranch
             self.requester = requester
             self.session = session
+            self.device = device
             self.preferences = preferences
             self.waits = waits
         }
@@ -641,7 +648,8 @@ final class WorkspaceCreations {
                 task: plan.task,
                 agent: agent,
                 requester: creation.requester,
-                model: plan.model
+                model: plan.model,
+                device: creation.device
             )
         }
         let options = WorkspaceOptions(
@@ -731,7 +739,12 @@ final class WorkspaceCreations {
     // MARK: - The agent
 
     /// Starts the child's agent on its task in a session of the machine, placed in its workspace.
+    ///
+    /// That of a workspace a device began, removed since, waits with its task for the user.
     func startAgent(_ start: ChildStart, on engine: isolated some CreationsEngine) async {
+        guard !engine.isRemoved(start.device) else {
+            return holdAgent(start, because: WorkspaceCommandRun.deviceRemoved, on: engine)
+        }
         let folder = start.workspace.path.path(percentEncoded: false)
         let agentID = UUID().uuidString.lowercased()
         let sessionID = start.agent.newSessionID()
@@ -763,18 +776,18 @@ final class WorkspaceCreations {
         )
         let session: TerminalSessionID
         do {
-            // Re-check after await: the workspace may have been deleted meanwhile.
-            guard let opened = try await launch(params, while: { Self.isThere(start) }, on: engine) else {
-                return forgetSetup(at: PathKey.normalized(start.workspace.path), on: engine)
+            // Re-check after await: the workspace may have been deleted, or the device removed, meanwhile.
+            let mayStart = { Self.isThere(start) && !engine.isRemoved(start.device) }
+            guard let opened = try await launch(params, while: mayStart, on: engine) else {
+                guard Self.isThere(start) else {
+                    return forgetSetup(at: PathKey.normalized(start.workspace.path), on: engine)
+                }
+                return holdAgent(start, because: WorkspaceCommandRun.deviceRemoved, on: engine)
             }
             session = opened
         } catch {
             engine.log.error("The agent of a new workspace did not start", error: error)
-            noteAgentNotStarted(start, on: engine)
-            engine.queueWork(
-                ToldWork(change: .setup(workspace: folder, .failed(output: WorkspaceCommandRun.agentDidNotStart))) {}
-            )
-            return
+            return holdAgent(start, because: WorkspaceCommandRun.agentDidNotStart, on: engine)
         }
         // Ready: its agent runs, and holds its creator from now on as any agent does.
         engine.queueWork(ToldWork(change: .setup(workspace: folder, nil)) {})
@@ -804,13 +817,13 @@ final class WorkspaceCreations {
 
     func launch(
         _ params: AgentRunParams,
-        while isThere: () -> Bool = { true },
+        while mayStart: () -> Bool,
         on engine: isolated some CreationsEngine
     ) async throws -> TerminalSessionID? {
         guard params.session.namesOnlyUUIDs else { throw HostError.notFound }
         let agentID = params.placement.agentID
         let launch = try await engine.agentTerminal(for: params)
-        guard isThere() else { return nil }
+        guard mayStart() else { return nil }
         engine.places.place(params.placement)
         engine.followLiveSource(at: launch.liveSourceAddress, ofPane: agentID, kind: params.agent)
         await queueLaunch(of: params, endsWhenIdle: launch.endsWhenIdle, on: engine)

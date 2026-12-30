@@ -37,6 +37,8 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     /// The number of the backlog task the workspace is made for; the task goes in progress there once it
     /// is made, also after "Set up workspaces?" answered.
     package var backlogTask: Int?
+    /// The paired device that asked, ``PairedDevice/id``.
+    package var device: String?
 
     package init(
         branchType: String? = nil,
@@ -51,7 +53,8 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         createdBy: WorkspaceCreator = .user,
         requester: AgentRequester = AgentRequester(),
         startsWithTask: Bool = false,
-        backlogTask: Int? = nil
+        backlogTask: Int? = nil,
+        device: String? = nil
     ) {
         self.branchType = branchType
         self.branchName = branchName
@@ -66,6 +69,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         self.requester = requester
         self.startsWithTask = startsWithTask
         self.backlogTask = backlogTask
+        self.device = device
     }
 }
 

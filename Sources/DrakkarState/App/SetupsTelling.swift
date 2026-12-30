@@ -85,7 +85,7 @@ extension ProjectStore {
         return made + listed
     }
 
-    func act(_ action: WorkspaceSetup.Action, onSetupAt folder: URL) -> Bool {
+    func act(_ action: WorkspaceSetup.Action, onSetupAt folder: URL, by device: String? = nil) -> Bool {
         let key = PathKey.normalized(folder)
         if let pending = creations.pending.first(where: { $0.addedFolder.map(PathKey.normalized) == key }) {
             guard pending.setup.actions.contains(action) else { return false }
@@ -97,8 +97,8 @@ extension ProjectStore {
         else { return false }
         switch action {
         case .stop: Task { await setups.stopSetup(at: workspace.path) }
-        case .runAgain: Task { await setups.runFailedSetupAgain(in: workspace.path, inFront: false) }
-        case .startAgent: setups.startAgentDespiteSetup(in: workspace.path, inFront: false)
+        case .runAgain: Task { await setups.runFailedSetupAgain(in: workspace.path, by: device, inFront: false) }
+        case .startAgent: setups.startAgentDespiteSetup(in: workspace.path, by: device, inFront: false)
         default: return false
         }
         return true

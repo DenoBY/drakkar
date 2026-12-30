@@ -316,7 +316,7 @@ import Testing
             #expect(await setup()?.value.setup == expected)
             let folder = try #require(await setup()?.key)
             let isTaken = await server.engine.isolated {
-                (try? $0.creations.act(.startAgent, onSetupAt: folder, on: $0)) != nil
+                (try? $0.creations.act(.startAgent, onSetupAt: folder, by: nil, on: $0)) != nil
             }
             #expect(isTaken)
             #expect(await eventually { await setup()?.value.setup.agent == nil })

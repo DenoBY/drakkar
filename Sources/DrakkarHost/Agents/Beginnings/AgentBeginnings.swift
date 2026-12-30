@@ -64,12 +64,15 @@ struct AgentBeginnings: Sendable {
         -> AgentBeginAnswer
     {
         do throws(Stop) {
+            try await requirePaired(device)
             if let running = await agentAlready(in: params.what) {
                 return .begun(try await goOn(running, with: params.text, from: device))
             }
             var plan = try await plan(params)
             plan.device = device
             plan.agent = try await agent(for: plan)
+            // Re-check after await: the device may have been removed meanwhile.
+            try await requirePaired(device)
             return .begun(try await begin(plan))
         } catch {
             switch error {
@@ -77,6 +80,11 @@ struct AgentBeginnings: Sendable {
             case .refused(let refusal): return .refused(refusal)
             }
         }
+    }
+
+    private func requirePaired(_ device: HostEngine.DeviceID?) async throws(Stop) {
+        guard let engine = try? engine() else { throw .host(.cancelled) }
+        guard await !engine.isolated({ $0.isRemoved(device) }) else { throw .host(.cancelled) }
     }
 
     private func agentAlready(in what: AgentBeginning) async -> String? {

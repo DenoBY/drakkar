@@ -10,6 +10,7 @@ import DrakkarProtocol
 protocol BeginningsEngine: AreaEngine {
     var mainAgentOfMac: AgentKind? { get }
 
+    func isRemoved(_ device: HostEngine.DeviceID?) -> Bool
     func runsAgent(_ agentID: String) -> Bool
     func say(_ text: String, to agentID: String, from device: HostEngine.DeviceID?, isStarting: Bool)
         async throws(HostError) -> Bool
@@ -52,7 +53,8 @@ extension HostEngine: BeginningsEngine {
             place: plan.place,
             agent: plan.agent,
             model: plan.model,
-            text: plan.hearsTextOnlyOnceItRuns ? nil : plan.text
+            text: plan.hearsTextOnlyOnceItRuns ? nil : plan.text,
+            device: plan.device?.rawValue
         )
         switch await toolApplies.ask(.beginAgent(begin), on: self) {
         case .told(.agentBegun(let begun)): return begun

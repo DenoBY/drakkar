@@ -32,26 +32,27 @@ extension WindowApplies {
         case .newWorkspace(let root, let name, let backlogTask):
             let project = try await project(at: root, in: app)
             let agent = begin.agent ?? project.mainAgent
-            try await check(agent, in: app)
+            try await check(agent, for: begin, in: app)
             let task = TaskWorkspace(
                 title: name,
                 prompt: begin.text ?? name,
                 backlogTask: backlogTask,
                 agent: agent,
-                model: begin.model
+                model: begin.model,
+                device: begin.device
             )
             return try await makeWorkspace(for: task, in: project)
         case .folder(let folder, let root):
             let project = try await project(at: root, in: app)
             let agent = begin.agent ?? project.mainAgent
-            try await check(agent, in: app)
+            try await check(agent, for: begin, in: app)
             return try openTab(of: agent, in: folder, of: project, begin)
         case .scratch:
             let agent = begin.agent ?? app.scratch.mainAgent
-            try await check(agent, in: app)
+            try await check(agent, for: begin, in: app)
             return try begun(await app.scratch.begin(agent, prompt: begin.text, model: begin.model))
         case .session(let session, let root):
-            try await check(session.agent, in: app)
+            try await check(session.agent, for: begin, in: app)
             guard let root else {
                 return try begun(
                     await app.scratch.goOn(withSession: session.id, title: session.title, model: begin.model)
@@ -59,13 +60,22 @@ extension WindowApplies {
             }
             return try await goOn(with: session, in: try await project(at: root, in: app), model: begin.model)
         case .inboxItem(let id):
-            return try await goOn(withItem: id, in: app)
+            return try await goOn(withItem: id, for: begin, in: app)
         }
     }
 
-    private func check(_ agent: AgentKind, in app: any WindowAppliesApp) async throws(Refused) {
-        guard case .unready = await app.agentPrograms.check(agent, .start) else { return }
-        throw Refused(.notReady(agent, on: .mac))
+    private func check(
+        _ agent: AgentKind,
+        for begin: WorkspaceToolApply.BeginAgent,
+        in app: any WindowAppliesApp
+    ) async throws(Refused) {
+        if case .unready = await app.agentPrograms.check(agent, .start) {
+            throw Refused(.notReady(agent, on: .mac))
+        }
+        // Re-check after await: the device may have been removed meanwhile.
+        guard !app.devices.isRemoved(begin.device) else {
+            throw Refused(.notStarted, WorkspaceCommandRun.deviceRemoved)
+        }
     }
 
     private func project(at root: URL, in app: any WindowAppliesApp) async throws(Refused) -> ProjectStore {
@@ -158,8 +168,12 @@ extension WindowApplies {
         }
     }
 
-    private func goOn(withItem id: UUID, in app: any WindowAppliesApp) async throws(Refused) -> Begun {
-        if let agent = app.inbox.item(id)?.agent { try await check(agent, in: app) }
+    private func goOn(
+        withItem id: UUID,
+        for begin: WorkspaceToolApply.BeginAgent,
+        in app: any WindowAppliesApp
+    ) async throws(Refused) -> Begun {
+        if let agent = app.inbox.item(id)?.agent { try await check(agent, for: begin, in: app) }
         if let block = await app.inboxPanes.open(id, inFront: false) { throw Refused(.notStarted, block.reason) }
         guard let pane = app.inboxPanes.pane(ofItem: id) else {
             throw Refused(.notStarted, "This chat is being opened on your Mac. Try again in a moment.")

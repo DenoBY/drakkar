@@ -164,7 +164,8 @@ extension WorkspaceCreation {
                 createdBy: .agent,
                 requester: requester,
                 startsWithTask: true,
-                backlogTask: request.backlogTask
+                backlogTask: request.backlogTask,
+                device: request.device
             )
         )
     }

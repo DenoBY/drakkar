@@ -50,40 +50,47 @@ extension WorkspaceCreations {
         note(child.setup, of: start, on: engine)
     }
 
-    func noteAgentNotStarted(_ start: ChildStart, on engine: isolated some CreationsEngine) {
+    func holdAgent(_ start: ChildStart, because reason: String, on engine: isolated some CreationsEngine) {
         let state = starts.setups[PathKey.normalized(start.workspace.path)]?.setup.state ?? .succeeded
         let setup = WorkspaceSetup(
             state == .preparing ? .succeeded : state,
-            reason: WorkspaceCommandRun.agentDidNotStart,
+            reason: reason,
             agent: .held,
             actions: [.startAgent]
         )
         note(setup, of: start, on: engine)
+        let folder = start.workspace.path.path(percentEncoded: false)
+        engine.queueWork(ToldWork(change: .setup(workspace: folder, .failed(output: reason))) {})
     }
 
-    func act(_ action: WorkspaceSetup.Action, onSetupAt key: String, on engine: isolated some CreationsEngine)
-        throws(HostError)
-    {
+    func act(
+        _ action: WorkspaceSetup.Action,
+        onSetupAt key: String,
+        by device: HostEngine.DeviceID?,
+        on engine: isolated some CreationsEngine
+    ) throws(HostError) {
         guard let child = starts.setups[key], child.setup.actions.contains(action) else {
             throw .refused(.setupMovedOn)
         }
         guard !engine.foldersBeingRemoved.contains(key) else { throw .refused(.setupMovedOn) }
         let isRunByAnAgent = engine.runningSetups()[key] != nil
         guard action == .stop || !isRunByAnAgent else { throw .busy(.setupRunning) }
+        var start = child.start
+        start.device = device
         switch action {
         case .stop:
             engine.stopSetup(at: key)
         case .runAgain:
-            note(WorkspaceSetup(.running, agent: .comes), of: child.start, on: engine)
-            let folder = child.start.workspace.path.path(percentEncoded: false)
+            note(WorkspaceSetup(.running, agent: .comes), of: start, on: engine)
+            let folder = start.workspace.path.path(percentEncoded: false)
             engine.queueWork(ToldWork(change: .setup(workspace: folder, .preparing)) {})
-            engine.background.run { await engine.isolated { await $0.creations.setUp(child.start, on: $0) } }
+            engine.background.run { [start] in await engine.isolated { await $0.creations.setUp(start, on: $0) } }
         case .startAgent:
             var setup = child.setup
             setup.agent = .comes
             setup.actions = []
-            note(setup, of: child.start, on: engine)
-            engine.background.run { await engine.isolated { await $0.creations.startAgent(child.start, on: $0) } }
+            note(setup, of: start, on: engine)
+            engine.background.run { [start] in await engine.isolated { await $0.creations.startAgent(start, on: $0) } }
         default:
             throw .refused(.setupMovedOn)
         }

@@ -587,13 +587,23 @@ package struct AwaitedAgentRecord: Sendable, Hashable, Codable {
     package var model: String?
     package var prompt: String
     package var title: String
+    /// The paired device that last set it going, `nil` for the user at this Mac or an agent.
+    package var device: String?
 
-    package init(workspace: URL, agent: AgentKind, model: String?, prompt: String, title: String) {
+    package init(
+        workspace: URL,
+        agent: AgentKind,
+        model: String?,
+        prompt: String,
+        title: String,
+        device: String? = nil
+    ) {
         self.workspace = workspace
         self.agent = agent
         self.model = model
         self.prompt = prompt
         self.title = title
+        self.device = device
     }
 }
 

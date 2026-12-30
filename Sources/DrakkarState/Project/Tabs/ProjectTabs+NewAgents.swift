@@ -9,6 +9,14 @@ extension ProjectTabs: WorkspaceSetupsTabs {
         return addTab(in: path, kind: .shell, start: nil, activating: !child).orderedPanes.first?.id
     }
 
+    func device(behindAgentAt path: URL) -> String? { creations.agentTasks[PathKey.normalized(path)]?.device }
+
+    func setDevice(_ device: String?, behindAgentAt path: URL) {
+        let key = PathKey.normalized(path)
+        guard creations.agentTasks[key] != nil else { return }
+        creations.agentTasks[key]?.device = device
+    }
+
     /// Opens the agent's tab in a workspace that was just made.
     ///
     /// A child workspace's agent starts with its task sent, in a tab named after the workspace that
