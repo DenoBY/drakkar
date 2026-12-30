@@ -36,6 +36,15 @@ struct CodexTabFollowerTests {
         #expect(silent.answer(to: .models(after: nil), #"{"data":[]}"#).usages.last?.model == "gpt-6-luna")
     }
 
+    @Test("A model given from elsewhere shows once the conversation is read again")
+    func modelChanged() {
+        #expect(CodexTabFollower(pane: "pane-1", told: CodexTold()).readSessionAgain().isEmpty)
+        var tab = Tab(showing: Self.session)
+        #expect(tab.readAgain().asked == [.thread(Self.session)])
+        let read = #"{"thread":\#(Self.thread(Self.session).replacing("gpt-6-luna", with: "gpt-6-sol"))}"#
+        #expect(tab.answer(to: .thread(Self.session), read).usages.last?.model == "gpt-6-sol")
+    }
+
     @Test("A resumed conversation gets the permissions its tab started with, once; without any it keeps its own")
     func rights() throws {
         func resumed(_ options: [String]) throws -> [CodexRequest] {
@@ -355,6 +364,8 @@ struct CodexTabFollowerTests {
         func hook(_ sample: String) throws {
             told.note(try CodexHookEvent(json: Data(sample.utf8), agentID: "pane-1"))
         }
+
+        func readAgain() -> [CodexTabFollower.Step] { follower.readSessionAgain() }
 
         mutating func takeTold() -> [CodexTabFollower.Step] { follower.takeToldContext() }
 

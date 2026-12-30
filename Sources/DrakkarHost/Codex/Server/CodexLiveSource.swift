@@ -104,9 +104,13 @@ struct CodexLiveSource: Sendable {
         }
         try await take([.ask(.initialize)])
         for try await incoming in incoming(over: wire) {
-            guard case .message(let text) = incoming else {
-                try await take(follower.takeToldContext())
+            let text: String
+            switch incoming {
+            case .changed(let change):
+                try await take(change == .context ? follower.takeToldContext() : follower.readSessionAgain())
                 continue
+            case .message(let message):
+                text = message
             }
             guard let message = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) else { continue }
             if let method = message["method"]?.stringValue {
@@ -129,7 +133,7 @@ struct CodexLiveSource: Sendable {
 
     private enum Incoming {
         case message(String)
-        case contextChanged
+        case changed(CodexTold.Change)
     }
 
     private func incoming(over wire: CodexWebSocketWire) -> AsyncThrowingStream<Incoming, any Error> {
@@ -143,7 +147,7 @@ struct CodexLiveSource: Sendable {
                 }
             }
             let hearing = Task {
-                for await _ in told.contextChanges(ofPane: pane) { continuation.yield(.contextChanged) }
+                for await change in told.changes(ofPane: pane) { continuation.yield(.changed(change)) }
             }
             continuation.onTermination = { _ in
                 reading.cancel()

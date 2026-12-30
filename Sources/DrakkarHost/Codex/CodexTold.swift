@@ -16,7 +16,13 @@ final class CodexTold: Sendable {
     }
 
     private let sessions = Mutex<[String: Session]>([:])
-    private let listeners = Mutex<[String: AsyncStream<Void>.Continuation]>([:])
+    enum Change: Sendable {
+        case context
+        /// Codex tells the settings of a conversation only to clients that follow it.
+        case settings
+    }
+
+    private let listeners = Mutex<[String: AsyncStream<Change>.Continuation]>([:])
 
     func note(_ event: CodexHookEvent) {
         sessions.withLock { sessions in
@@ -27,12 +33,16 @@ final class CodexTold: Sendable {
             }
         }
         guard event.contextTokens != nil, let pane = event.agentID else { return }
-        _ = listeners.withLock { $0[pane]?.yield() }
+        tell(.context, ofPane: pane)
+    }
+
+    func tell(_ change: Change, ofPane pane: String) {
+        _ = listeners.withLock { $0[pane]?.yield(change) }
     }
 
     /// For one listener of a pane at a time: a new one ends the stream of the last.
-    func contextChanges(ofPane pane: String) -> AsyncStream<Void> {
-        let (changes, listener) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    func changes(ofPane pane: String) -> AsyncStream<Change> {
+        let (changes, listener) = AsyncStream<Change>.makeStream(bufferingPolicy: .bufferingNewest(16))
         listeners.withLock { $0.updateValue(listener, forKey: pane) }?.finish()
         return changes
     }

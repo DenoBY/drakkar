@@ -77,7 +77,8 @@ struct CodexAgentTests {
     func offered() {
         #expect(AgentKind.offered.contains(.codex))
         let able: Set<AgentAbility> = [.ask, .scratch, .inbox, .automations, .flows, .servers]
-        for ability in AgentAbility.allCases {
+        #expect(AgentKind.offered(for: .modelOfChat, onServer: true) == [.codex])
+        for ability in AgentAbility.allCases where ability != .modelOfChat {
             #expect(AgentKind.offered(for: ability) == (able.contains(ability) ? [.claude, .codex] : [.claude]))
             #expect(AgentKind.offered(for: ability, onServer: true) == AgentKind.offered(for: ability))
         }

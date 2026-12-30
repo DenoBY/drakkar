@@ -15,6 +15,7 @@ protocol AgentActionsEngine: AreaEngine {
     func isRemoved(_ device: HostEngine.DeviceID?) -> Bool
     func turnEntry(of agentID: String) -> AgentTurns.Entry?
     func hand(_ text: String, to agentID: String) async -> Bool
+    func give(model: String, toAgent agentID: String) async throws(HostError)
     func pressed(_ presses: [TerminalPress], ofAgent agentID: String)
 }
 
@@ -23,6 +24,11 @@ final class EngineAgentActions {
         case ready
         case asks
         case starts
+    }
+
+    private enum Sent {
+        case text(String, isStarting: Bool)
+        case model(String)
     }
 
     private struct Sending {
@@ -45,6 +51,25 @@ final class EngineAgentActions {
         isStarting: Bool,
         on engine: isolated some AgentActionsEngine
     ) async throws(HostError) -> Bool {
+        try await send(.text(text, isStarting: isStarting), to: agentID, from: device, on: engine)
+    }
+
+    /// In the line of the messages: the one the user sends after it is for this model.
+    func setModel(
+        _ model: String,
+        of agentID: String,
+        from device: HostEngine.DeviceID?,
+        on engine: isolated some AgentActionsEngine
+    ) async throws(HostError) {
+        _ = try await send(.model(model), to: agentID, from: device, on: engine)
+    }
+
+    private func send(
+        _ what: Sent,
+        to agentID: String,
+        from device: HostEngine.DeviceID?,
+        on engine: isolated some AgentActionsEngine
+    ) async throws(HostError) -> Bool {
         guard !engine.isRemoved(device) else { throw .cancelled }
         let messageItWouldMergeWith = last[agentID].flatMap { sendings[$0]?.task }
         let id = UUID()
@@ -52,7 +77,7 @@ final class EngineAgentActions {
             _ = await messageItWouldMergeWith?.value
             guard let engine else { return Result<Bool, HostError>.failure(.cancelled) }
             return await engine.isolated {
-                await $0.agentActions.deliver(text, to: agentID, isStarting: isStarting, on: $0)
+                await $0.agentActions.deliver(what, to: agentID, on: $0)
             }
         }
         last[agentID] = id
@@ -69,17 +94,24 @@ final class EngineAgentActions {
     }
 
     private func deliver(
-        _ text: String,
+        _ what: Sent,
         to agentID: String,
-        isStarting: Bool,
         on engine: isolated some AgentActionsEngine
     ) async -> Result<Bool, HostError> {
         do throws(HostError) {
-            let text = BracketedPaste.withoutKeys(text)
-            guard !text.trimming(.whitespacesAndNewlines).isEmpty else { return .success(false) }
-            try await waitUntilReady(agentID, isStarting: isStarting, on: engine)
-            guard !Task.isCancelled else { return .failure(.cancelled) }
-            return .success(await engine.hand(text, to: agentID))
+            switch what {
+            case .text(let written, let isStarting):
+                let text = BracketedPaste.withoutKeys(written)
+                guard !text.trimming(.whitespacesAndNewlines).isEmpty else { return .success(false) }
+                try await waitUntilReady(agentID, isStarting: isStarting, on: engine)
+                guard !Task.isCancelled else { return .failure(.cancelled) }
+                return .success(await engine.hand(text, to: agentID))
+            case .model(let model):
+                try await waitUntilReady(agentID, isStarting: false, on: engine)
+                guard !Task.isCancelled else { return .failure(.cancelled) }
+                try await engine.give(model: model, toAgent: agentID)
+                return .success(true)
+            }
         } catch {
             return .failure(error)
         }
@@ -140,6 +172,10 @@ extension HostEngine: AgentActionsEngine {
         -> Bool
     {
         try await agentActions.say(text, to: agentID, from: device, isStarting: isStarting, on: self)
+    }
+
+    func setModel(_ model: String, ofAgent agentID: String, from device: DeviceID?) async throws(HostError) {
+        try await agentActions.setModel(model, of: agentID, from: device, on: self)
     }
 
     func interrupt(_ agentID: String) throws(HostError) -> Bool {

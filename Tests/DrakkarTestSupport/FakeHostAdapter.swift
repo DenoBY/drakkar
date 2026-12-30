@@ -55,6 +55,11 @@
             return { inbox.take($0, for: recipient.seat) }
         }
 
+        package func modelSetter(for seat: AgentSeat) -> AgentModelSetter? {
+            guard let inbox else { return nil }
+            return { model async throws(HostError) in _ = inbox.take("model \(model)", for: seat) }
+        }
+
         package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>? {
             liveStart(address, agentID)
         }

@@ -14,7 +14,7 @@ package enum DeviceRights {
     package static let changes: Set<String> = [
         RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name, RPCMethod.agentSay.name,
         RPCMethod.agentBegin.name, RPCMethod.agentFileUpload.name, RPCMethod.agentInterrupt.name,
-        RPCMethod.agentClose.name,
+        RPCMethod.agentClose.name, RPCMethod.agentModelSet.name,
         RPCMethod.terminalSignal.name,
         RPCMethod.terminalPasteUpload.name,
         BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
@@ -76,7 +76,7 @@ package enum DeviceRights {
         RPCMethod.agentPendingAsk.name, RPCMethod.agentAnswerAsk.name, RPCMethod.agentReturnAsk.name,
         RPCMethod.agentBegin.name, RPCMethod.agentFileUpload.name, RPCMethod.agentSay.name,
         RPCMethod.agentInterrupt.name, RPCMethod.agentClose.name,
-        RPCMethod.agentModels.name,
+        RPCMethod.agentModels.name, RPCMethod.agentModelSet.name,
         AgentSetupCall.authStatus.method,
     ]
 
@@ -160,5 +160,6 @@ package enum DeviceRights {
 extension HostError.RefusalReason {
     package static let tooMuchAtOnce = HostError.RefusalReason(rawValue: "tooMuchAtOnce")
     package static let noRoom = HostError.RefusalReason(rawValue: "noRoom")
+    package static let modelNotOffered = HostError.RefusalReason(rawValue: "modelNotOffered")
     package static let uploadStalled = HostError.RefusalReason(rawValue: "uploadStalled")
 }
