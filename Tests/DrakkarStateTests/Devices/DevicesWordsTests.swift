@@ -84,4 +84,8 @@ struct DevicesWordsTests {
         #expect(DevicesWords.connectTitle(DeviceKind(rawValue: "Vision")) == "Connect this device?")
         #expect(DevicesWords.removeTitle(.iPad) == "Remove iPad?")
     }
+
+    @Test func theAddressToGetTheAppAtOpensItsPage() {
+        #expect(DevicesWords.installPage?.absoluteString == "https://drakkar.run/iphone")
+    }
 }

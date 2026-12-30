@@ -10,8 +10,10 @@ package enum DevicesWords {
     package static let newCode = "New code"
     package static let pairTitle = "Pair a device"
     package static let install: [(text: String, isStrong: Bool)] = [
-        ("Install ", false), ("Drakkar", true), (" from the App Store", false),
+        ("Get ", false), ("Drakkar", true), (" for iPhone at ", false),
     ]
+    package static let installAddress = "drakkar.run/iphone"
+    package static let installPage = URL(string: "https://\(installAddress)")
     package static let scan = "Open it and scan this code"
     package static let alreadyInstalled = "Already have it? Open Settings › Machines there and tap +"
     package static let preparing = "Getting a code…"
