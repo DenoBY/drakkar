@@ -26,13 +26,12 @@ package struct WorkspaceList: Codable, Hashable, Sendable {
         self.renamed = renamed
     }
 
-    /// Work a newer host words in a way this client does not know, such as another phase, reads as none: the list
-    /// stays readable.
+    /// A worktree or work of a newer host this client cannot read, such as work in another phase, is left out.
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         inventory = try container.decode(Inventory.self, forKey: .inventory)
-        work = try? container.decodeIfPresent([WorkspaceWorkStatus].self, forKey: .work)
-        renamed = try container.decodeIfPresent([RenamedWorkspace].self, forKey: .renamed)
+        work = try container.decodeEachIfPresent(WorkspaceWorkStatus.self, forKey: .work)
+        renamed = try container.decodeEachIfPresent(RenamedWorkspace.self, forKey: .renamed)
     }
 }
 

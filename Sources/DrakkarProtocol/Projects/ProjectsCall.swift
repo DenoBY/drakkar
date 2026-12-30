@@ -75,10 +75,10 @@ package struct HostProjectList: Codable, Hashable, Sendable {
         self.agents = agents
     }
 
-    /// An agent of a newer host this client does not know is left out.
+    /// A project or an agent of a newer host this client does not know is left out.
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        projects = try container.decode([HostProject].self, forKey: .projects)
+        projects = try container.decodeEach(HostProject.self, forKey: .projects)
         agents = try container.decodeEachIfPresent(AgentKind.self, forKey: .agents) ?? []
     }
 }

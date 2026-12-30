@@ -246,7 +246,8 @@ package enum HostEventBody: Hashable, Sendable {
     private static func state(of topic: EventTopic, kind: String, payload: JSONValue) -> Self? {
         switch (topic, kind) {
         case (.devices, Kinds.state): (try? payload.decode(DevicesState.self)).map(Self.devices)
-        case (.servers, Kinds.state): (try? payload.decode([ServerOfMac].self)).map(Self.servers)
+        case (.servers, Kinds.state):
+            (try? payload.decode([Lossy<ServerOfMac>].self)).map { .servers($0.compactMap(\.value)) }
         case (.terminals, Kinds.terminalChanged):
             (try? payload.decode(AgentTerminalState.self)).map(Self.terminalChanged)
         case (.terminals, Kinds.closed): .terminalClosed

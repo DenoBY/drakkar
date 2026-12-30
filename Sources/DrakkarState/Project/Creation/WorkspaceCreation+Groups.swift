@@ -84,7 +84,7 @@ extension WorkspaceCreation {
                     Task { @MainActor in self?.noteCopyProgress(copied, of: pending.id) }
                 },
                 added: Self.hop { [weak self] folder in
-                    self?.noteAdded(at: folder, group: groupID, of: pending.id, for: request)
+                    self?.noteAdded(at: folder, workspaceID: groupID, of: pending.id, for: request)
                     onAdded?(folder)
                 }
             )

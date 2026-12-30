@@ -21,7 +21,7 @@ package struct PendingWorkspace: Sendable, Hashable, Identifiable {
     /// are copied.
     package var setupCommand: String?
     var addedFolder: URL?
-    var groupID: UUID?
+    var workspaceID: UUID?
     var awaited: AwaitedAgentRecord?
 
     package init(

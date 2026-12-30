@@ -95,6 +95,12 @@ package struct InboxPage: Codable, Hashable, Sendable {
         rows = left.prefix(Self.limit).map(\.row)
         next = left.count > Self.limit ? left[Self.limit - 1].place : nil
     }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        rows = try container.decodeEach(InboxRow.self, forKey: .rows)
+        next = try container.decodeIfPresent(InboxPlace.self, forKey: .next)
+    }
 }
 
 package enum InboxTaker: Codable, Hashable, Sendable {

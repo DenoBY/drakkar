@@ -244,6 +244,16 @@ package struct NoticesPage: Codable, Hashable, Sendable {
         self.dismissed = dismissed
         self.summary = summary
     }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        position = try container.decode(NoticePosition.self, forKey: .position)
+        complete = try container.decode(Bool.self, forKey: .complete)
+        more = try container.decode(Bool.self, forKey: .more)
+        notices = try container.decodeEach(HostNotice.self, forKey: .notices)
+        dismissed = try container.decode([UUID].self, forKey: .dismissed)
+        summary = try container.decode(NoticeSummary.self, forKey: .summary)
+    }
 }
 
 /// A call of the `notices.*` group: the host's notices.

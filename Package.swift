@@ -139,6 +139,7 @@ let sharedTargets: [Target] = [
     .testTarget(
         name: "DrakkarProtocolTests",
         dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarTestSupport"],
+        exclude: ["Fixtures"],
         swiftSettings: strict
     ),
     .target(

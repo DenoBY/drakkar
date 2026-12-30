@@ -24,11 +24,16 @@ package enum WorkspaceSetupStatus: Sendable, Hashable {
     package var rowNote: String? {
         switch self {
         case .failed(let failure) where !failure.isRunning:
-            (["setup failed"] + (failure.projects.isEmpty ? [] : [failure.projects.joined(separator: ", ")]))
-                .joined(separator: " · ")
-        case .stopped(let stop) where !stop.isRunning: "setup stopped"
+            Self.failedNote(projects: failure.projects)
+        case .stopped(let stop) where !stop.isRunning: Self.stoppedNote
         default: nil
         }
+    }
+
+    static let stoppedNote = "setup stopped"
+
+    static func failedNote(projects: [String]) -> String {
+        (["setup failed"] + (projects.isEmpty ? [] : [projects.joined(separator: ", ")])).joined(separator: " · ")
     }
 }
 

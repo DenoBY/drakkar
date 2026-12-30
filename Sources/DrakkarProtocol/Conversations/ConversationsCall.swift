@@ -108,7 +108,8 @@ package struct ConversationItem: Codable, Hashable, Sendable {
 /// A line of `conversations.follow`.
 ///
 /// The numbers of the items go in their order without gaps, from 0 for the first of the conversation, or from more when
-/// the host told the end before it counted what came before.
+/// the host told the end before it counted what came before. A client goes past a line of a kind it does not know: no
+/// line of a new kind may change what the others build on.
 package enum ConversationLine: Codable, Hashable, Sendable {
     /// The end of the conversation, in place of all that came before.
     case start(ConversationStart)
@@ -123,6 +124,20 @@ package enum ConversationLine: Codable, Hashable, Sendable {
     /// About the most of the first one, for a client on a slow way: under the least window of a stream, so it goes
     /// without a wait for credits.
     package static let mostBytesAtStart = 48 << 10
+}
+
+struct ReadConversationLine: Decodable, Sendable {
+    let line: ConversationLine?
+
+    init(from decoder: any Decoder) throws {
+        line = try ConversationLine.isKnown(in: decoder) ? ConversationLine(from: decoder) : nil
+    }
+}
+
+extension ConversationLine {
+    fileprivate static func isKnown(in decoder: any Decoder) throws -> Bool {
+        try !decoder.container(keyedBy: CodingKeys.self).allKeys.isEmpty
+    }
 }
 
 package struct ConversationStart: Codable, Hashable, Sendable {

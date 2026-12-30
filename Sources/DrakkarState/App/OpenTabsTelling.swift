@@ -10,6 +10,7 @@ protocol OpenTabsApp: AnyObject {
     var scratch: ScratchStore { get }
     var knownProjects: KnownProjects { get }
     var machines: MachineStore { get }
+    var serverAgents: ServerAgents { get }
 }
 
 extension AppStore: OpenTabsApp {}
@@ -65,8 +66,12 @@ final class OpenTabsTelling {
     }
 
     private func tabs(in stores: [ProjectStore], scratchOn host: HostID?, of app: any OpenTabsApp) -> OpenTabs {
+        let told = host.map { app.serverAgents.setupsServersTell[$0] ?? [:] }
         let places = stores.flatMap { store in
-            store.openPlaces(ofProject: app.knownProjects.projectId(ofProjectAt: store.tabStore.project.root))
+            store.openPlaces(
+                ofProject: app.knownProjects.projectId(ofProjectAt: store.tabStore.project.root),
+                toldByServer: told
+            )
         }
         return OpenTabs(places: places + [app.scratch.openPlace(on: host)].compactMap(\.self))
     }
@@ -125,18 +130,43 @@ private final class HostTabsTeller {
 }
 
 extension ProjectStore {
-    fileprivate func openPlaces(ofProject id: ProjectID) -> [OpenPlace] {
+    /// A server's host runs the setups of the workspaces it makes and tells them; on this Mac, `nil`, the window does.
+    fileprivate func openPlaces(ofProject id: ProjectID, toldByServer told: [UUID: WorkspaceSetup]?) -> [OpenPlace] {
         let listed = workspaceTree.map(\.workspace).flatMap { [$0] + agentWorktrees(of: $0) }
-        return ([main] + agentWorktrees(of: main) + listed + model.externalWorktrees).compactMap { copy in
+        let open = { [self] (copy: WorkspaceModel) -> OpenPlace? in
             let tabs = tabs(for: copy).compactMap(openTab)
-            guard let agentID = tabs.first?.agents.first?.agentID else { return nil }
+            guard let agentID = tabs.first?.agents.first?.agentID else {
+                return placeOfAwaitedAgent(in: copy, ofProject: id, toldByServer: told)
+            }
             let note = copy.isMain ? mainRowNote : copy.isWorkspace ? noteWithoutCommands(for: copy) : ""
             return OpenPlace(
                 address: address(of: copy, ofProject: id) ?? .agent(agentID),
+                project: id,
                 name: copy.isMain ? mainRowName : copy.name,
                 note: note.isEmpty ? nil : note,
                 tabs: tabs
             )
+        }
+        return ([main] + agentWorktrees(of: main) + listed).compactMap(open)
+            + (told == nil ? placesBeingCreated(ofProject: id) : []) + model.externalWorktrees.compactMap(open)
+    }
+
+    private func placeOfAwaitedAgent(
+        in copy: WorkspaceModel,
+        ofProject id: ProjectID,
+        toldByServer told: [UUID: WorkspaceSetup]?
+    ) -> OpenPlace? {
+        guard case .workspace(_, let workspace)? = address(of: copy, ofProject: id) else { return nil }
+        let setup =
+            if let told { told[workspace] } else { isBeingCreated(copy) ? nil : setups.told(of: copy) }
+        guard let setup, setup.agent != nil else { return nil }
+        return OpenPlace(workspace: workspace, project: id, name: copy.name, setup: setup)
+    }
+
+    private func placesBeingCreated(ofProject id: ProjectID) -> [OpenPlace] {
+        creations.pending.compactMap { pending in
+            guard pending.agent.isAgent, let workspace = pending.workspaceID else { return nil }
+            return OpenPlace(workspace: workspace, project: id, name: pending.rowName, setup: pending.setup)
         }
     }
 
@@ -153,6 +183,30 @@ extension ProjectStore {
         }
         guard !agents.isEmpty else { return nil }
         return OpenTab(id: tab.id, title: AgentTurn.listedTitle(tabState.title(of: tab)), agents: agents)
+    }
+}
+
+extension OpenPlace {
+    fileprivate init(workspace: UUID, project: ProjectID, name: String, setup: WorkspaceSetup) {
+        self.init(
+            address: .workspace(project: project, id: workspace),
+            project: project,
+            name: name,
+            note: setup.rowNote,
+            tabs: []
+        )
+    }
+}
+
+extension WorkspaceSetup {
+    fileprivate var rowNote: String? {
+        switch state {
+        case .preparing, .waitsForApproval: "creating…"
+        case .running: "setting up"
+        case .failed: WorkspaceSetupStatus.failedNote(projects: projects ?? [])
+        case .stopped: WorkspaceSetupStatus.stoppedNote
+        default: agent == .held ? "agent did not start" : nil
+        }
     }
 }
 

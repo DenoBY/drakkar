@@ -22,7 +22,7 @@ package struct HostAutomations: AutomationStore {
     }
 
     package func listIfRead() async -> [AutomationEntry]? {
-        try? await call(.list, as: [AutomationEntry].self)
+        try? await each(.list, as: AutomationEntry.self)
     }
 
     package func check(_ id: UUID, inFolder slug: String) async -> AutomationCheck {
@@ -146,12 +146,12 @@ package struct HostAutomations: AutomationStore {
 
     /// The runs of an automation, newest first; none when the host did not answer.
     package func runs(of id: UUID) async -> [AutomationRun] {
-        (try? await call(.runs(id: id), as: [AutomationRun].self)) ?? []
+        (try? await each(.runs(id: id), as: AutomationRun.self)) ?? []
     }
 
     /// The runs going on; `nil` when the host did not answer.
     package func running() async -> [AutomationRun]? {
-        try? await call(.running, as: [AutomationRun].self)
+        try? await each(.running, as: AutomationRun.self)
     }
 
     /// What a run printed; nothing when the host did not answer.
@@ -262,6 +262,12 @@ package struct HostAutomations: AutomationStore {
 
     // MARK: - Calls
 
+    private func each<Entry: Codable & Sendable>(_ request: AutomationCall, as type: Entry.Type)
+        async throws(AutomationStoreError) -> [Entry]
+    {
+        try await call(request, as: [Lossy<Entry>].self).compactMap(\.value)
+    }
+
     private func call<Result: Codable & Sendable>(_ call: AutomationCall, as type: Result.Type)
         async throws(AutomationStoreError) -> Result
     {
@@ -315,7 +321,7 @@ package struct HostInbox: Sendable {
 
     /// Every item; `nil` when the host did not answer.
     package func all() async -> [InboxItem]? {
-        try? await call(.list, as: [InboxItem].self)
+        try? await call(.list, as: [Lossy<InboxItem>].self).compactMap(\.value)
     }
 
     /// One item; `nil` when it is gone or the host did not answer.

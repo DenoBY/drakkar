@@ -163,7 +163,7 @@ extension HostClient {
         case .snapshot(_, let snapshots):
             guard let payload = snapshots.first(where: { $0.topic == .agents })?.payload else { return nil }
             do {
-                return .snapshot(try payload.decode([AgentRecord].self))
+                return .snapshot(try payload.decode([Lossy<AgentRecord>].self).compactMap(\.value))
             } catch {
                 return .trouble("The agents' snapshot does not read", error: LoggedError(error))
             }

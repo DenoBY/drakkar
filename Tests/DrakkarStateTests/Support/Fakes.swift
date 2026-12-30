@@ -661,9 +661,12 @@ final class FakeWorktrees: WorktreeManager, Sendable {
             name: name,
             path: project.appending(path: ".worktrees/\(name)", directoryHint: .isDirectory),
             branch: "worktree-\(name)",
-            isMain: false
+            isMain: false,
+            markerID: markerID.withLock { $0 }
         )
     }
+
+    let markerID = Mutex<UUID?>(nil)
 }
 
 /// The inventory of the fake repository: its workspaces, classified like git's list would be, then

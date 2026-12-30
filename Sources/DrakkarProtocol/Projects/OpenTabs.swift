@@ -37,13 +37,23 @@ package struct OpenPlace: Codable, Hashable, Sendable {
 
     /// `nil` for Scratch.
     package var address: WorkspaceAddress?
+    /// Whose place it is, which the address of an agent's copy does not tell; `nil` for Scratch.
+    package var project: ProjectID?
     package var name: String
     /// The second line of its row in the sidebar, such as `merged` or `needs you · 2 tabs`; `nil` when it has none.
     package var note: String?
+    /// Empty for a workspace whose agent waits for its setup: the topic `setups` tells it by the same address.
     package var tabs: [OpenTab]
 
-    package init(address: WorkspaceAddress?, name: String, note: String?, tabs: [OpenTab]) {
+    package init(
+        address: WorkspaceAddress?,
+        project: ProjectID? = nil,
+        name: String,
+        note: String?,
+        tabs: [OpenTab]
+    ) {
         self.address = address
+        self.project = project
         self.name = name
         self.note = note
         self.tabs = tabs
@@ -53,6 +63,7 @@ package struct OpenPlace: Codable, Hashable, Sendable {
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         address = try container.decodeIfPresent(WorkspaceAddress.self, forKey: .address)
+        project = try container.decodeIfPresent(ProjectID.self, forKey: .project)
         name = try container.decode(String.self, forKey: .name)
         note = try container.decodeIfPresent(String.self, forKey: .note)
         tabs = try container.decodeEachIfPresent(OpenTab.self, forKey: .tabs) ?? []

@@ -4,7 +4,7 @@ import Observation
 
 @Observable
 package final class WorkspaceRecord {
-    /// The id of its own marker, `nil` until the inventory lists it.
+    /// The id of its own marker, `nil` until its creation or the inventory tells it.
     var id: UUID?
     /// The branch its marker says it was made on, `nil` without a marker.
     package internal(set) var branch: String?
