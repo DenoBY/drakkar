@@ -124,6 +124,7 @@ struct DeviceCallsTests {
             RPCMethod.agentAnswerAsk.name: RPCMethod.agentAnswerAsk.changesState,
             RPCMethod.agentReturnAsk.name: RPCMethod.agentReturnAsk.changesState,
             RPCMethod.agentBegin.name: RPCMethod.agentBegin.changesState,
+            RPCMethod.agentFileUpload.name: RPCMethod.agentFileUpload.changesState,
             RPCMethod.agentSay.name: RPCMethod.agentSay.changesState,
             RPCMethod.agentInterrupt.name: RPCMethod.agentInterrupt.changesState,
             RPCMethod.agentClose.name: RPCMethod.agentClose.changesState,

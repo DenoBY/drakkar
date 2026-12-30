@@ -390,12 +390,7 @@ extension HostEngine {
                 turns: machine.turnTold,
                 work: machine.workTold,
                 engine: machine.engineLink.narrowed { $0 },
-                beginnings: AgentBeginnings(
-                    lists: conversationLists(given, machine, serving),
-                    places: folders.places,
-                    machine: given.role.machine,
-                    engine: machine.engineLink.narrowed { $0 }
-                )
+                beginnings: beginnings(given, folders, machine, serving)
             ),
             ReviewService(
                 rollbacker: BlockRollbacker(git: folders.git, files: files),
@@ -483,6 +478,21 @@ extension HostEngine {
             )
         }
         return Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
+    }
+
+    private static func beginnings(
+        _ given: Given,
+        _ folders: WorkspaceParts,
+        _ machine: SessionParts,
+        _ serving: ServiceParts
+    ) -> AgentBeginnings {
+        AgentBeginnings(
+            lists: conversationLists(given, machine, serving),
+            places: folders.places,
+            machine: given.role.machine,
+            files: given.platform.terminals.pastes,
+            engine: machine.engineLink.narrowed { $0 }
+        )
     }
 
     private static func conversationLists(

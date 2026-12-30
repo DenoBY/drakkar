@@ -53,11 +53,15 @@ package protocol HostTerminals: Sendable {
     func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
         -> String
 
+    var pastes: PastedFiles? { get }
+
     /// `nil` where the machine makes no copies: only clients that attach to its sessions see its agents' terminals.
     func source(of session: TerminalSessionID) -> (any TerminalSource)?
 }
 
 extension HostTerminals {
+    package var pastes: PastedFiles? { nil }
+
     package func source(of session: TerminalSessionID) -> (any TerminalSource)? { nil }
 }
 
@@ -89,7 +93,7 @@ extension TerminalFeed {
 /// The terminals of a host whose surfaces run their programs themselves, as this Mac's do: `terminal.open`
 /// hands back the command, and there is no session to attach to.
 package struct DirectTerminals: HostTerminals {
-    private let pastes: PastedFiles
+    package let pastes: PastedFiles?
     private let sources: @Sendable (TerminalSessionID) -> (any TerminalSource)?
 
     package init(
@@ -142,7 +146,7 @@ package struct DirectTerminals: HostTerminals {
     package func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
         -> String
     {
-        guard sources(session) != nil else { throw .notFound }
+        guard sources(session) != nil, let pastes else { throw .notFound }
         do {
             return try pastes.keep(bytes, named: name, inFolderOfChecked: session.rawValue)
         } catch {

@@ -26,6 +26,7 @@ import Testing
                 isOpen: Bool = true,
                 session: String? = nil,
                 follows: Bool = true,
+                files: PastedFiles? = nil,
                 outcome: @escaping @Sendable (WorkspaceToolApply.BeginAgent) -> WorkspaceToolApplied.Outcome? = { _ in
                     nil
                 }
@@ -41,7 +42,9 @@ import Testing
                 )
                 let summaries = session.map { [Self.summary(of: $0, in: folder)] } ?? []
                 host = InProcessHost(
-                    platform: RecordingPlatform(terminals: PlayedAgentTerminals()),
+                    platform: RecordingPlatform(
+                        terminals: files.map { DirectTerminals(pastes: $0) } ?? PlayedAgentTerminals()
+                    ),
                     agent: .fake.beside(FakeHostAdapter(summaries: summaries, inbox: inbox)),
                     liveSessions: { AsyncStream { _ in } }
                 )
@@ -93,6 +96,12 @@ import Testing
                 try await phone.call(.agentBegin, AgentBeginParams(what: what, model: model, text: text))
             }
 
+            func upload(_ name: String, _ bytes: [UInt8] = [1]) async throws -> UUID {
+                try await phone.call(uploading: bytes) { stream in
+                    (.agentFileUpload, AgentFileParams(name: name, upload: stream))
+                }.id
+            }
+
             func refusal(_ what: AgentBeginning, _ text: String? = nil, model: String? = nil) async throws
                 -> AgentBeginRefusal.Reason?
             {
@@ -132,6 +141,62 @@ import Testing
             #expect(PathKey.normalized(root) == PathKey.normalized(mac.repository.url))
             #expect(name == " Fix it " && workspace.text == name && workspace.model == "m1" && workspace.agent == nil)
             #expect(folder.text == nil && scratch.place == .scratch && scratch.text == "Hi")
+        }
+
+        @Test func theFirstMessageGoesWithTheFilesOfADevice() async throws {
+            let folder = try TempFolder()
+            let mac = try await Mac(files: PastedFiles(folder: folder.url)) { _ in Self.told("p1", nil) }
+            let files = [try await mac.upload("../my photo.jpg"), try await mac.upload("log.txt", [2, 3])]
+            let new = AgentBeginning.newWorkspace(project: mac.shop.id)
+            for (what, text) in [(new, "Fix it"), (.scratch, " "), (new, nil)] {
+                let params = AgentBeginParams(what: what, text: text, files: files)
+                guard case .begun = try await mac.phone.call(.agentBegin, params) else {
+                    Issue.record("\(what)")
+                    return
+                }
+            }
+            let paths = FirstFiles.paths(in: mac.begun[0].text ?? "")
+            #expect(paths.map { FileManager.default.contents(atPath: $0) } == [Data([1]), Data([2, 3])])
+            #expect(paths.first?.hasSuffix("/my_photo.jpg") == true)
+            #expect(mac.begun[0].text == (["Fix it"] + paths).joined(separator: "\n"))
+            #expect(mac.begun[1].text.map(FirstFiles.paths) == paths)
+            let names = mac.begun.map { begin -> String? in
+                if case .newWorkspace(_, let name, _) = begin.place { name } else { nil }
+            }
+            #expect(names == ["Fix it", nil, "my_photo.jpg"])
+        }
+
+        @Test func aFileThatIsGoneOrTooManyBeginNothing() async throws {
+            let folder = try TempFolder()
+            let mac = try await Mac(files: PastedFiles(folder: folder.url)) { _ in Self.told("p1", nil) }
+            let file = try await mac.upload("a.png")
+            let cases: [([UUID], AgentBeginRefusal.Reason)] = [
+                ([file, UUID()], .fileGone),
+                (Array(repeating: file, count: DeviceRights.mostFirstFiles + 1), .notStarted),
+            ]
+            for (files, reason) in cases {
+                let params = AgentBeginParams(what: .scratch, text: "Hi", files: files)
+                guard case .refused(let refusal) = try await mac.phone.call(.agentBegin, params) else {
+                    Issue.record("\(reason)")
+                    continue
+                }
+                #expect(refusal.reason == reason)
+            }
+            #expect(mac.begun.isEmpty)
+            await #expect(throws: HostError.refused(.tooLarge)) {
+                _ = try await mac.upload("a", [UInt8](repeating: 0, count: TerminalPaste.limit + 1))
+            }
+        }
+
+        @Test func aServerRemovesTheFilesNobodyReadForDays() throws {
+            let folder = try TempFolder()
+            let pastes = PastedFiles(folder: folder.url)
+            let (old, new) = (try pastes.keepFirst([1], named: "a"), try pastes.keepFirst([1], named: "a"))
+            let path = try #require(pastes.pathOfFirst(old))
+            let longAgo = timeval(tv_sec: Int(Date().timeIntervalSince1970) - 8 * 24 * 3600, tv_usec: 0)
+            #expect(utimes(path, [longAgo, longAgo]) == 0)
+            pastes.removeUnreadFirst()
+            #expect(pastes.pathOfFirst(old) == nil && pastes.pathOfFirst(new) != nil)
         }
 
         @Test func whatCannotBeginIsRefusedInWords() async throws {
