@@ -4,6 +4,8 @@ package enum RelayNews: Sendable, Hashable {
     case presence(RelayMember, isOnline: Bool)
     case servers([SigningPublicKey])
     case closed(PairClosure)
+    case push(PushReply)
+    case tokenKept(Bool)
     case arrived(Envelope)
 
     var byteCount: Int {
@@ -11,7 +13,8 @@ package enum RelayNews: Sendable, Hashable {
         case .entered(let welcome): welcome.minApp.utf8.count + welcome.online.count * MachineUse.byteCount
         case .servers(let keys): keys.count * SigningUse.byteCount
         case .arrived(let envelope): Envelope.headerBytes + envelope.body.count
-        case .presence, .closed: 0
+        case .push(let reply): ChannelUse.byteCount + reply.result.rawValue.utf8.count
+        case .presence, .closed, .tokenKept: 0
         }
     }
 }
@@ -67,6 +70,8 @@ struct RelayCore<Side: ChannelSide>: Sendable {
             if !isOnline { side.left(member) }
         case .servers(let keys): news.append(.servers(keys))
         case .closed(let closure): news.append(.closed(closure))
+        case .push(let reply): news.append(.push(reply))
+        case .tokenKept(let isKept): news.append(.tokenKept(isKept))
         case .other: break
         case .challenge, .welcome: throw .violation
         }

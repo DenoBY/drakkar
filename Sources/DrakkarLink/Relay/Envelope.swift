@@ -6,6 +6,8 @@ package struct Envelope: Sendable, Hashable {
         /// The relay does not say that a machine's connection was replaced: without this the phone would talk to a channel
         /// the machine no longer has.
         case noChannel = 0x03
+        /// From a machine to the relay itself, which keeps the token of the device (``PushBody``).
+        case push = 0x80
     }
 
     static let headerBytes = 25

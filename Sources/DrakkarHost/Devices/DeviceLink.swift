@@ -113,7 +113,7 @@ actor DeviceLink {
             isSaidToBeClosed = true
             await source.heard(news, of: pair)
             return await connection.close()
-        case .presence, .arrived: break
+        case .presence, .push, .tokenKept, .arrived: break
         }
         await source.heard(news, of: pair)
     }

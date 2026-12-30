@@ -10,6 +10,8 @@ enum RelayReply: Sendable, Hashable {
     case presence(RelayMember, isOnline: Bool)
     case servers([SigningPublicKey])
     case closed(PairClosure)
+    case push(PushReply)
+    case tokenKept(Bool)
     case other
 
     init(_ text: String) throws {
@@ -29,6 +31,11 @@ enum RelayReply: Sendable, Hashable {
             let body = try decoder.decode(ClosedBody.self, from: data)
             let keys = PairKeys(phone: body.phone, mac: body.mac, owner: body.owner)
             self = .closed(PairClosure(way: body.how, signature: body.signature, keys: keys))
+        // The channels do not end over a word about a notification.
+        case "push":
+            self = (try? decoder.decode(PushReply.self, from: data)).map(Self.push) ?? .other
+        case "push-token":
+            self = (try? decoder.decode(TokenBody.self, from: data)).map { .tokenKept($0.stored) } ?? .other
         default:
             self = .other
         }
@@ -49,6 +56,10 @@ enum RelayReply: Sendable, Hashable {
 
     private struct ServersBody: Decodable {
         var keys: [SigningPublicKey]
+    }
+
+    private struct TokenBody: Decodable {
+        var stored: Bool
     }
 
     private struct ClosedBody: Decodable {

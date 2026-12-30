@@ -68,7 +68,7 @@ actor DeviceCodeLink {
             await line.entered()
             entry.continuation.yield(true)
         case .arrived(let envelope): await hear(.arrived(envelope))
-        case .presence, .servers, .closed: break
+        case .presence, .servers, .closed, .push, .tokenKept: break
         }
     }
 

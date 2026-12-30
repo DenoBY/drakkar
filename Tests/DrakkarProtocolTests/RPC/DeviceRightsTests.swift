@@ -29,6 +29,7 @@ struct DeviceRightsTests {
                 "projects.agentWorktrees", "projects.deleteFacts", "projects.deleteWorkspace", "projects.list",
                 "projects.renameWorkspace",
                 "projects.undoDelete", "projects.workspaces",
+                "push.settings",
                 "review.notes.change", "review.notes.load",
                 "terminal.attach", "terminal.control.take", "terminal.detach", "terminal.list",
                 "terminal.paste.upload", "terminal.resize", "terminal.signal", "terminal.snapshot",
@@ -41,7 +42,7 @@ struct DeviceRightsTests {
         let closed = [
             "preferences.change", "preferences.apply", "agent.settings", "agent.applied", "agent.tool",
             "workspace.settings.save", "workspace.create", "workspace.createGroup", "workspace.script.run",
-            "projects.tellSetups",
+            "projects.tellSetups", "push.userSeen",
         ]
         for method in closed { #expect(!DeviceRights.calls.contains(method), "\(method)") }
         #expect(!DeviceRights.topics.contains(.agentStarts) && !DeviceRights.topics.contains(.preferences))

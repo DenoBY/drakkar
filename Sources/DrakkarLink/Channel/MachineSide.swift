@@ -42,7 +42,12 @@ package struct MachineSide: ChannelSide {
         case .noChannel:
             if number == unproven?.channel.number { unproven = nil }
             table.end(number, .closedThere)
+        case .push: break
         }
+    }
+
+    mutating func push(_ body: PushBody, as number: ChannelNumber) {
+        table.reply(Envelope(.push, machine: machine, channel: number, body: body.bytes))
     }
 
     package mutating func left(_ member: RelayMember) {

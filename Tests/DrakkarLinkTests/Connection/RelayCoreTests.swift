@@ -75,6 +75,10 @@ struct RelayCoreTests {
         try core.receive(.text(#"{"type":"servers","keys":["\#(machines[0].relay)"]}"#), at: .zero)
         try core.receive(.text(#"{"type":"unknown"}"#), at: .zero)
         try core.receive(.text(#"{"type":"push","channel":"00","result":"unavailable"}"#), at: .zero)
+        let reply = PushReply(channel: number, result: .sent)
+        try core.receive(.text(#"{"type":"push","channel":"\#(number)","result":"sent"}"#), at: .zero)
+        try core.receive(.text(#"{"type":"push-token","stored":true}"#), at: .zero)
+        try core.receive(.text(#"{"type":"push-token"}"#), at: .zero)
         try core.receive(.bytes([0x7F]), at: .zero)
         #expect(core.side.table.takeEvents().isEmpty)
         try core.receive(.text(#"{"type":"presence","id":"\#(machine)","online":false}"#), at: .zero)
@@ -82,7 +86,7 @@ struct RelayCoreTests {
         #expect(
             core.takeNews() == [
                 .presence(.machine(machine), isOnline: true), .servers([machines[0].relay]),
-                .presence(.machine(machine), isOnline: false),
+                .push(reply), .tokenKept(true), .presence(.machine(machine), isOnline: false),
             ]
         )
         #expect(throws: RelayEnd.violation) { try core.receive(.text(welcomeText()), at: .zero) }

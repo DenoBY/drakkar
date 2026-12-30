@@ -55,6 +55,7 @@ package struct PhoneSide: ChannelSide {
         case .noChannel:
             fail(number, .closedThere)
             table.end(number, .closedThere)
+        case .push: break
         }
     }
 

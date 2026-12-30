@@ -290,7 +290,7 @@ final class DeviceRegistry {
         case .servers(let servers):
             letIn[device] = Set(servers)
             tell(on: engine)
-        case .presence, .arrived: break
+        case .presence, .push, .tokenKept, .arrived: break
         }
     }
 
