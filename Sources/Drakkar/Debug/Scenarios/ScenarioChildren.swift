@@ -145,6 +145,14 @@ nonisolated final class ScenarioChildren: Sendable {
         }
     }
 
+    static func endPrograms(workingIn root: URL) {
+        let folder = PathKey.real(standardizing: root)
+        for process in DarwinProcessTable().snapshot().processes
+        where process.directory != folder && PathKey.isWithin(process.directory, folder) && process.pid != getpid() {
+            kill(process.pid, SIGKILL)
+        }
+    }
+
     private static func descendants(of pid: pid_t, parents: [pid_t: pid_t]) -> [pid_t] {
         let children = parents.filter { $0.value == pid }.map(\.key)
         return children + children.flatMap { descendants(of: $0, parents: parents) }

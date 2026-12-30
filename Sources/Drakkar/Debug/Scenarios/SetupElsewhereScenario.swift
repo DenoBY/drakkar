@@ -164,10 +164,16 @@ enum SetupElsewhereScenario {
             try await stage.requireHeld()
         }
         await s.shot("held-after-relaunch", of: stage.window)
-        try await s.step("Click the row of main") {
-            try s.user.press(try s.ui.workspaceRow(stage.project.mainName, in: stage.window))
+        try await s.step("Right-click the row of main") {
+            try s.user.rightClick(try s.ui.workspaceRow(stage.project.mainName, in: stage.window))
         } expect: {
-            try s.check(stage.project.activeTab?.workspacePath == stage.project.main.path, "main in front", got: "not")
+            _ = try s.ui.menuItem("Open tab", in: stage.window)
+        }
+        try await s.step("Click Open tab", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Open tab", in: stage.window))
+        } expect: {
+            let tab = try s.found(stage.project.activeTab, "a tab in front")
+            try s.check(stage.project.workspace(of: tab).isMain, "a tab of main", got: tab.workspacePath.path())
         }
         let front = stage.project.activeTab?.id
         try await s.step("They start the agent without the setup", within: .seconds(40)) {
