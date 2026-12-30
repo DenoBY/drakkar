@@ -62,7 +62,7 @@ package struct HostConversations: Sendable {
         let lines = HostLiveLines.lines(
             of: ConversationsCall.follow(address, id: id),
             stop: .stop(id: id),
-            as: ConversationLine.self,
+            as: ReadConversationLine.self,
             on: client,
             buffering: .everyLine,
             gaveUp: { error in refusal.error.withLock { $0 = error } }
@@ -70,7 +70,8 @@ package struct HostConversations: Sendable {
         let updates = AsyncStream<ConversationCopy>(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let task = Task {
                 var copy = ConversationCopy()
-                for await line in lines {
+                for await read in lines {
+                    guard let line = read.line else { continue }
                     guard copy.take(line) else {
                         _ = copy.take(.failed(ErrorText.of(HostError.internal)))
                         break
