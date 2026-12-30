@@ -77,6 +77,10 @@ package enum HostEventBody: Hashable, Sendable {
     case openTabs(OpenTabs?)
     /// `openTabs`: a place among them, in place of the one of its address.
     case openPlace(OpenPlace)
+    /// `setups`, key the workspace's id.
+    case setup(SetupOfWorkspace)
+    /// `setups`, key the workspace's id: there is nothing to tell of its setup any more, as once it was deleted.
+    case setupGone
     /// A kind this build does not know, or a payload it cannot read, as it came.
     case unknown(EventTopic, kind: String, payload: JSONValue)
 
@@ -111,6 +115,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .terminalChanged, .terminalClosed: .terminals
         case .limits: .limits
         case .openTabs, .openPlace: .openTabs
+        case .setup, .setupGone: .setups
         }
     }
 
@@ -148,6 +153,8 @@ package enum HostEventBody: Hashable, Sendable {
         case .connectionDeleteEnded: Kinds.connectionDeleteEnded
         case .devices, .servers, .limits, .openTabs: Kinds.state
         case .openPlace: Kinds.openPlace
+        case .setup: Kinds.setup
+        case .setupGone: Kinds.gone
         case .unknown(_, let kind, _): kind
         }
     }
@@ -195,7 +202,10 @@ package enum HostEventBody: Hashable, Sendable {
         case .limits(let limits): limits
         case .openTabs(let tabs): tabs
         case .openPlace(let place): place
-        case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .terminalClosed, .changed, .unknown: nil
+        case .setup(let setup): setup
+        case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .terminalClosed, .setupGone, .changed,
+            .unknown:
+            nil
         }
     }
 
@@ -237,9 +247,18 @@ package enum HostEventBody: Hashable, Sendable {
             (try? payload.decode(AgentTerminalState.self)).map(Self.terminalChanged)
         case (.terminals, Kinds.closed): .terminalClosed
         case (.limits, Kinds.state): .limits(AgentLimits.list(from: payload))
-        case (.openTabs, Kinds.state) where payload == .null: .openTabs(nil)
-        case (.openTabs, Kinds.state): (try? payload.decode(OpenTabs.self)).map(Self.openTabs)
-        case (.openTabs, Kinds.openPlace): (try? payload.decode(OpenPlace.self)).map(Self.openPlace)
+        case (.openTabs, _): openTabs(kind: kind, payload: payload)
+        case (.setups, Kinds.setup): (try? payload.decode(SetupOfWorkspace.self)).map(Self.setup)
+        case (.setups, Kinds.gone): .setupGone
+        default: nil
+        }
+    }
+
+    private static func openTabs(kind: String, payload: JSONValue) -> Self? {
+        switch kind {
+        case Kinds.state where payload == .null: .openTabs(nil)
+        case Kinds.state: (try? payload.decode(OpenTabs.self)).map(Self.openTabs)
+        case Kinds.openPlace: (try? payload.decode(OpenPlace.self)).map(Self.openPlace)
         default: nil
         }
     }
@@ -334,6 +353,8 @@ package enum HostEventBody: Hashable, Sendable {
         static let terminalChanged = "changed"
         static let state = "state"
         static let openPlace = "place"
+        static let setup = "setup"
+        static let gone = "gone"
         static let deleteRetiring = "workspace.delete.retiring"
         static let deleteEnded = "workspace.delete.ended"
         static let trashPurged = "workspace.trash.purged"

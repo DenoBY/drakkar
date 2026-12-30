@@ -193,7 +193,8 @@ extension WorkspaceCreation {
                         name: name,
                         branch: branch,
                         path: folder,
-                        waitsForApproval: setups.groupSetupNeedsApproval(request)
+                        waitsForApproval: setups.groupSetupNeedsApproval(request),
+                        groupID: pending.first { $0.addedFolder == folder }?.groupID
                     )
                 )
             }

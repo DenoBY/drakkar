@@ -25,6 +25,7 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
     case beginAgent(BeginAgent)
     case closeChat(CloseChat)
     case tellDelete(TellDelete)
+    case actOnSetup(ActOnSetup)
 
     /// What the window reports under.
     package var id: UUID {
@@ -36,6 +37,7 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
         case .beginAgent(let begin): begin.id
         case .closeChat(let close): close.id
         case .tellDelete(let tell): tell.id
+        case .actOnSetup(let act): act.id
         }
     }
 
@@ -85,6 +87,20 @@ package enum WorkspaceToolApply: Codable, Hashable, Sendable {
             self.id = id
             self.project = project
             self.workspace = workspace
+        }
+    }
+
+    package struct ActOnSetup: Codable, Hashable, Sendable {
+        package var id: UUID
+        package var project: URL
+        package var workspace: URL
+        package var action: WorkspaceSetup.Action
+
+        package init(id: UUID, project: URL, workspace: URL, action: WorkspaceSetup.Action) {
+            self.id = id
+            self.project = project
+            self.workspace = workspace
+            self.action = action
         }
     }
 
@@ -237,6 +253,7 @@ package struct WorkspaceToolApplied: Codable, Hashable, Sendable {
         case deleteTold(ToldDelete?)
         /// The window shows the workspace and could not read what its Delete needs, for this reason.
         case deleteNotTold(String)
+        case setupActedOn(Bool)
     }
 
     package struct ToldDelete: Codable, Hashable, Sendable {
@@ -261,8 +278,17 @@ package struct WorkspaceToolApplied: Codable, Hashable, Sendable {
         package var folder: URL?
         package var name: String?
         package var waitsForSetup: Bool
+        /// The id of a workspace of several repositories the host has no record of yet.
+        package var groupID: UUID?
 
-        package init(agentID: String?, folder: URL?, name: String?, waitsForSetup: Bool = false) {
+        package init(
+            agentID: String?,
+            folder: URL?,
+            name: String?,
+            waitsForSetup: Bool = false,
+            groupID: UUID? = nil
+        ) {
+            self.groupID = groupID
             self.agentID = agentID
             self.folder = folder
             self.name = name

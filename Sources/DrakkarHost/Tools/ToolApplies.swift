@@ -99,6 +99,16 @@ final class ToolApplies {
         }
     }
 
+    func askWindow(toActOnSetup act: WorkspaceToolApply.ActOnSetup, on engine: isolated some ToolAppliesEngine)
+        async throws(HostError)
+    {
+        switch await ask(.actOnSetup(act), on: engine) {
+        case .told(.setupActedOn(true)): return
+        case .told: throw .refused(.setupMovedOn)
+        case .silent, .nobody: throw .refused(.windowGone)
+        }
+    }
+
     func windowTold(_ applied: WorkspaceToolApplied, by origin: String) {
         guard asked[applied.id]?.client == origin else { return }
         endAsk(applied.id, with: .told(applied.outcome))

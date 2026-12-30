@@ -142,6 +142,32 @@ struct MachineSetupModelTests {
         #expect(model.step == .signIn(.claude))
     }
 
+    @Test func continueOfInstallWaitsForWhoIsSignedIn() {
+        let model = model()
+        model.isLookingAtSignIns = true
+        model.confirm()
+        #expect(model.step == .install && model.isInstalled && !model.canConfirm)
+        model.confirm()
+        #expect(model.step == .install)
+        model.isLookingAtSignIns = false
+        model.confirm()
+        #expect(model.step == .signIn(.claude))
+    }
+
+    @Test(arguments: AgentKind.agents)
+    func aSignInTheServerHadAlreadySyncsNothingBeforeContinue(agent: AgentKind) {
+        let model = model(agents: [agent])
+        model.resume(at: .signIn(agent))
+        model.signedIn(agent, AgentSignedIn(account: "me@example.com", method: .account))
+        #expect(model.step == .signIn(agent) && model.actionTitle == "Continue" && model.canConfirm)
+        #expect(!setting.calls.contains { $0.hasPrefix("sync") })
+        #expect(model.asksToSyncConnections(at: agent))
+        model.syncConnections = false
+        model.confirm()
+        #expect(setting.calls.contains("sync \(agent.rawValue) true false"))
+        #expect(model.step == .git)
+    }
+
     @Test func fixAsksTheSudoPasswordOnceRunsAndTicksTheLine() {
         let model = model()
         model.askToFix(.linger)
@@ -184,6 +210,7 @@ struct MachineSetupModelTests {
         #expect(signIn.failure == .words("Invalid token"))
         #expect(!signIn.isSigningIn && model.canConfirm && signIn.secret == " sk-ant-oat01-x ")
         model.syncConnections = false
+        model.confirm()
         model.signedIn(.claude, AgentSignedIn(account: "me@example.com", method: .token))
         #expect(signIn.failure == nil && signIn.secret.isEmpty && !signIn.isSigningIn)
         #expect(setting.calls.suffix(2) == ["sync claude true false", "prepare claude none"])
@@ -574,6 +601,7 @@ struct MachineSetupModelTests {
         #expect(setting.calls == [asks, asks])
         #expect(signIn.failure == nil && !model.canConfirm)
 
+        signIn.code = AgentSignInCode("EFGH-5678", page: "https://example.com/device", expiresAt: .distantFuture)
         model.signedIn(agent, AgentSignedIn(account: "me@example.com", method: .account))
         #expect(model.step == .git)
         #expect(

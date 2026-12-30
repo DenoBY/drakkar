@@ -98,7 +98,8 @@ extension WindowApplies {
                 agentID: nil,
                 folder: added.path,
                 name: added.name,
-                waitsForSetup: added.waitsForApproval
+                waitsForSetup: added.waitsForApproval,
+                groupID: added.groupID
             )
         case .finished(.success(let made))?:
             return Begun(

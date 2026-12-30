@@ -26,11 +26,12 @@ package enum DeviceRights {
         ConversationsCall.rename(.agent(""), title: "").method,
         ProjectsCall.deleteWorkspace(.agent(""), agreed: WorkspaceDeleteAgreement(key: "")).method,
         ProjectsCall.undoDelete(id: anyID).method, ProjectsCall.renameWorkspace(.agent(""), name: "").method,
+        ProjectsCall.actOnSetup(.agent(""), .stop).method,
     ]
 
     package static let topics: Set<EventTopic> = [
         .workspaces, .agents, .pendingAsks, .inbox, .notices, .automations, .runs, .backlog, .reviewNotes, .git,
-        .machine, .servers, .terminals, .limits, .openTabs,
+        .machine, .servers, .terminals, .limits, .openTabs, .setups,
     ]
 
     /// The most bytes of a request that did not fit a frame: all a device writes is text the user typed or pasted.
@@ -86,6 +87,7 @@ package enum DeviceRights {
         ProjectsCall.deleteWorkspace(.agent(""), agreed: WorkspaceDeleteAgreement(key: "")).method,
         ProjectsCall.undoDelete(id: anyID).method,
         ProjectsCall.renameWorkspace(.agent(""), name: "").method,
+        ProjectsCall.actOnSetup(.agent(""), .stop).method,
         BacklogCall.load(project: "").method,
         BacklogCall.change(project: "", changes: BacklogChanges(tasks: [], nextNumber: 0)).method,
         ReviewNotesCall.load(project: "").method,
@@ -133,7 +135,7 @@ package enum DeviceRights {
     package static func mayHear(_ body: HostEventBody) -> Bool {
         switch body {
         case .agentNotice, .notice, .awake, .askAppeared, .askClosed, .workspaceListed, .changed, .servers,
-            .terminalChanged, .terminalClosed, .limits, .openTabs, .openPlace:
+            .terminalChanged, .terminalClosed, .limits, .openTabs, .openPlace, .setup, .setupGone:
             true
         // They carry the teardown's command, environment and output.
         case .delete, .trashPurged, .trashRestored: false

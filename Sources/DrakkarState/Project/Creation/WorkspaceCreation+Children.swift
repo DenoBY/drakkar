@@ -114,6 +114,7 @@ package struct AddedChild {
     package let path: URL
     /// True when its setup will wait for "Run this setup?".
     package let waitsForApproval: Bool
+    var groupID: UUID?
 }
 
 /// An ``AddedChild`` with the project that makes it.
@@ -127,6 +128,7 @@ package struct AddedChildWorkspace {
     package var branch: String { child.branch }
     package var path: URL { child.path }
     package var waitsForApproval: Bool { child.waitsForApproval }
+    var groupID: UUID? { child.groupID }
 }
 
 /// Hears how each request of
@@ -149,6 +151,7 @@ package struct ChildCreationObserver: Sendable {
 
 /// The first prompt a new workspace's agent gets, and the title of its tab.
 struct AgentTask {
+    var agent: AgentKind
     var prompt: String
     var model: String?
     var title: String

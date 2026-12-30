@@ -19,6 +19,8 @@ protocol ProjectsEngine: AreaEngine {
     func undoDelete(_ id: UUID) async throws(HostError) -> WorkspaceUndoAnswer
     func countWorkNow() async
     func tellOpenTabs(_ tabs: OpenTabs?, from connection: ObjectIdentifier)
+    func tellSetups(_ told: [ToldSetup], from connection: ObjectIdentifier) async
+    func act(_ action: WorkspaceSetup.Action, onSetupOf found: WorkspaceAddresses.Found) async throws(HostError)
 }
 
 extension HostEngine: ProjectsEngine {}
@@ -45,16 +47,27 @@ struct ProjectsService: CallService {
             return .streamed(try await workspaces(of: project))
         case .agentWorktrees(let address):
             return .streamed(try await agentWorktrees.worktrees(under: address))
+        case .tell, .tellTabs, .tellSetups:
+            try await takeTold(request, call)
+            return .value(Empty())
+        case .deleteFacts, .deleteWorkspace, .undoDelete, .renameWorkspace, .actOnSetup:
+            return try await answerMenu(request, call)
+        }
+    }
+
+    private func takeTold(_ request: ProjectsCall, _ call: HostCall) async throws {
+        switch request {
         case .tell(let told):
             guard call.peer == .window else { throw HostError.unauthorized }
             if projects.changed(to: told) { call.changed(.workspaces, key: "") }
-            return .value(Empty())
         case .tellTabs(let tabs):
             guard call.peer.appliesWindowActions else { throw HostError.unauthorized }
             await (try engine()).tellOpenTabs(tabs, from: ObjectIdentifier(call.connection))
-            return .value(Empty())
-        case .deleteFacts, .deleteWorkspace, .undoDelete, .renameWorkspace:
-            return try await answerMenu(request, call)
+        case .tellSetups(let setups):
+            guard call.peer == .window else { throw HostError.unauthorized }
+            await (try engine()).tellSetups(setups, from: ObjectIdentifier(call.connection))
+        default:
+            throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
     }
 
@@ -75,7 +88,10 @@ struct ProjectsService: CallService {
         case .renameWorkspace(let address, let name):
             try await rename(try await addresses.find(address), to: try GivenName(name), call)
             return .value(Empty())
-        case .list, .workspaces, .agentWorktrees, .tell, .tellTabs:
+        case .actOnSetup(let address, let action):
+            try await (try engine()).act(action, onSetupOf: try await addresses.find(address))
+            return .value(Empty())
+        case .list, .workspaces, .agentWorktrees, .tell, .tellTabs, .tellSetups:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
     }

@@ -62,6 +62,9 @@ final class WindowApplies {
         case .beginAgent(let begin): return await self.begin(begin, in: app)
         case .closeChat(let close): return .chatClosed(closeChat(of: close.agentID, in: app))
         case .tellDelete(let tell): return await toldDelete(tell, in: app)
+        case .actOnSetup(let act):
+            let project = app.appWindows.project(at: act.project)
+            return .setupActedOn(project?.act(act.action, onSetupAt: act.workspace) ?? false)
         case .runSetup, .addProject, .createTrial, .createChildren: return nil
         }
     }

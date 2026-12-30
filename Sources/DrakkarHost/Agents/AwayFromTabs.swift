@@ -4,4 +4,5 @@ struct AwayFromTabs {
     let agentActions = EngineAgentActions()
     let deviceDeletes = EngineDeviceDeletes()
     let openTabs = EngineOpenTabs()
+    let setups: EngineSetups
 }

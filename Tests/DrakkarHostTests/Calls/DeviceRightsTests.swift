@@ -157,7 +157,7 @@ struct DeviceCallsTests {
             ProjectsCall.list, .workspaces(project: ProjectID()), .agentWorktrees(under: .agent("")),
             .deleteFacts(.agent("")),
             .deleteWorkspace(.agent(""), agreed: WorkspaceDeleteAgreement(key: "")), .undoDelete(id: id),
-            .renameWorkspace(.agent(""), name: ""),
+            .renameWorkspace(.agent(""), name: ""), .actOnSetup(.agent(""), .stop),
         ] { changes[call.method] = call.changesState }
         for call in [
             InboxCall.list, .get(id: id), .delete(id: id), .restore(id: id, trashed: ""),

@@ -13,7 +13,7 @@ extension ProjectTabs: WorkspaceSetupsTabs {
     ///
     /// A child workspace's agent starts with its task sent, in a tab named after the workspace that
     /// opens in the background.
-    func startAgent(in workspace: URL, agent: AgentKind) {
+    func startAgent(in workspace: URL, agent: AgentKind, inFront: Bool = true) {
         let key = PathKey.normalized(workspace)
         guard let created = model.workspaces.first(where: { PathKey.normalized($0.path) == key }) else { return }
         // A task kept for an earlier workspace at this path is not this one's.
@@ -28,11 +28,11 @@ extension ProjectTabs: WorkspaceSetupsTabs {
             tab.rename(task.title)
             return
         }
-        addTab(in: created.path, kind: agent, start: agent.isAgent ? .new() : nil)
+        addTab(in: created.path, kind: agent, start: agent.isAgent ? .new() : nil, activating: inFront)
     }
 
     /// Starts the agent in the shell pane that waited for it, or in a new tab.
-    func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?) {
+    func startAgent(at path: URL, agent: AgentKind, replacing shellPaneID: UUID?, inFront: Bool) {
         if agent.isAgent, let pane = setups.shellPane(shellPaneID), let tab = model.tab(of: pane) {
             let task = creations.agentTasks.removeValue(forKey: PathKey.normalized(path))
             // A task kept for an earlier workspace at this path is not this one's.
@@ -43,10 +43,10 @@ extension ProjectTabs: WorkspaceSetupsTabs {
             } else {
                 programs.restart(pane)
             }
-            activate(tab)
+            if inFront { activate(tab) }
             workspace(of: tab).lastRan = agent
         } else {
-            startAgent(in: path, agent: agent)
+            startAgent(in: path, agent: agent, inFront: inFront)
         }
     }
 }

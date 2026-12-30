@@ -470,6 +470,26 @@ struct HostEventBodyTests {
                 #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"place","payload":{"name":"Scratch","tabs":[{"agents":[{"agent":"codex","isRunning":false,"session":"s-1","title":"Trip"}],"id":"11111111-1111-1111-1111-111111111111","title":"Trip"}]},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"openTabs"}"#
         ),
         Sample(
+            name: "setup of a workspace",
+            topic: .setups,
+            body: .setup(
+                SetupOfWorkspace(
+                    project: ProjectID(rawValue: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID()),
+                    id: UUID(uuidString: "11111111-1111-1111-1111-111111111111") ?? UUID(),
+                    setup: WorkspaceSetup(endedWith: .failed(status: 7), holdsAgent: true)
+                )
+            ),
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"setup","payload":{"id":"11111111-1111-1111-1111-111111111111","project":"11111111-1111-1111-1111-111111111111","setup":{"actions":["runAgain","startAgent"],"agent":"held","reason":"It exited with code 7.","state":"failed"}},"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"setups"}"#
+        ),
+        Sample(
+            name: "no setup any more",
+            topic: .setups,
+            body: .setupGone,
+            json:
+                #"{"at":1700000000123,"hostId":"h1","key":"k","kind":"gone","payload":null,"runId":"11111111-1111-1111-1111-111111111111","seq":7,"topic":"setups"}"#
+        ),
+        Sample(
             name: "terminal of a device",
             topic: .terminals,
             body: .terminalChanged(

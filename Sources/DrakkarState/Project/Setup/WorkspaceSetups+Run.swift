@@ -58,6 +58,7 @@ package struct SetupFailure: Sendable, Hashable {
     package var shellPaneID: UUID?
     /// True while Run again runs the setup, or the full setup.
     package var isRunning = false
+    var startsInFront = true
     /// The projects of a workspace of several repositories whose setup failed or was stopped, in the folder's
     /// order; empty in a workspace of one.
     package var projects: [String] = []
@@ -122,16 +123,16 @@ extension WorkspaceSetups {
             )
             return
         }
-        let shellPaneID = currentFailure(at: path)?.shellPaneID
+        let held = currentFailure(at: path)
         switch outcome {
         case .needsApproval(let command, let commands, let origin):
             let waiter = SetupWaiter(workspace: path, agent: agent, startsAgent: !agentRuns)
-            settleApproval(command, commands: commands, origin: origin, for: waiter, replacing: shellPaneID)
+            settleApproval(command, commands: commands, origin: origin, for: waiter, held: held)
         // A setup has no time limit, so it never times out.
         case .finished, .cancelled, .couldNotStart, .keptChanges, .timedOut, nil:
             setStatus(nil, at: path)
             guard !agentRuns else { return }
-            agentTabs?.startAgent(at: path, agent: agent, replacing: shellPaneID)
+            startAgent(agent, at: path, held: held)
         }
     }
 
@@ -141,7 +142,7 @@ extension WorkspaceSetups {
         commands: WorkspaceCommands,
         origin: SetupOrigin,
         for waiter: SetupWaiter,
-        replacing shellPaneID: UUID?
+        held: SetupFailure?
     ) {
         let path = waiter.workspace
         let agentRuns = !waiter.startsAgent
@@ -157,11 +158,20 @@ extension WorkspaceSetups {
         case .skips:
             setStatus(.skipped(SkippedSetup(command: command)), at: path)
             guard !agentRuns else { return }
-            agentTabs?.startAgent(at: path, agent: waiter.agent, replacing: shellPaneID)
+            startAgent(waiter.agent, at: path, held: held)
         case .waits:
             askApproval(command, commands: commands, origin: origin, for: waiter)
             if agentRuns { setStatus(.skipped(SkippedSetup(command: command)), at: path) }
         }
+    }
+
+    func startAgent(_ agent: AgentKind, at path: URL, held: SetupFailure?) {
+        agentTabs?.startAgent(
+            at: path,
+            agent: agent,
+            replacing: held?.shellPaneID,
+            inFront: held?.startsInFront ?? true
+        )
     }
 
     /// What a new workspace's setup does under the user's answers, with the questions open here.
@@ -237,6 +247,8 @@ extension WorkspaceSetups {
             return nil
         }
         let setup = settings.snapshot().setup
+        if !agentRuns, agent.isAgent { agentsToStart.insert(key) }
+        defer { agentsToStart.remove(key) }
         running[key] = Self.firstCommand(of: setup)
         let started = Date()
         let clock = ContinuousClock()
@@ -309,8 +321,9 @@ extension WorkspaceSetups {
     /// full setup (``runFullSetup(in:)``). In a workspace of several repositories, the setups of the projects the strip
     /// names, through ``runGroupSetup(at:projects:waiter:)``; when the commands of one of them wait for the user's
     /// approval, the folder's "Run this setup?" asks first and its answer runs them.
-    package func runFailedSetupAgain(in path: URL) async {
+    package func runFailedSetupAgain(in path: URL, inFront: Bool = true) async {
         await settings.reload()
+        noteStart(inFront: inFront, at: path)
         switch status(at: path) {
         case .fullSetupFailed, .fullSetupStopped:
             await runFullSetup(in: path)
@@ -350,6 +363,12 @@ extension WorkspaceSetups {
                 projects: failure.projects,
                 failures: []
             )
+            return
+        }
+        // Drakkar was closed before the projects' setups began.
+        guard !failure.projects.isEmpty else {
+            markRunningAgain(failure, at: path)
+            await runNewGroupSetup(at: path, waiter: waiter)
             return
         }
         let targets = await groupSetupTargets(of: group, only: Set(failure.projects))
@@ -417,13 +436,26 @@ extension WorkspaceSetups {
     ///
     /// In a workspace of several repositories its failed projects are dropped too; the agent's instructions
     /// name them from the run log.
-    package func startAgentDespiteSetup(in path: URL) {
+    package func startAgentDespiteSetup(in path: URL, inFront: Bool = true) {
+        noteStart(inFront: inFront, at: path)
         guard let failure = currentFailure(at: path), !failure.isRunning else { return }
         setStatus(nil, at: path)
         let key = PathKey.normalized(path)
         if groups[key]?.phase == .failed { groups[key] = nil }
         guard !failure.agentRuns else { return }
-        agentTabs?.startAgent(at: path, agent: failure.agent, replacing: failure.shellPaneID)
+        startAgent(failure.agent, at: path, held: failure)
+    }
+
+    private func noteStart(inFront: Bool, at path: URL) {
+        switch status(at: path) {
+        case .failed(var failure) where !failure.isRunning && failure.startsInFront != inFront:
+            failure.startsInFront = inFront
+            setStatus(.failed(failure), at: path)
+        case .stopped(var failure) where !failure.isRunning && failure.startsInFront != inFront:
+            failure.startsInFront = inFront
+            setStatus(.stopped(failure), at: path)
+        default: break
+        }
     }
 
     /// Stop setup in a workspace row's menu: stops the running setup with its process group and returns

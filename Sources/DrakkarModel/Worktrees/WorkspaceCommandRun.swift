@@ -24,7 +24,17 @@ package struct WorkspaceCommandRun: Sendable, Hashable, Codable {
         case keptChanges(path: String)
         /// It needs the user's approval it does not have, so it did not run.
         case notApproved
+
+        package var holdsAgent: Bool {
+            switch self {
+            case .failed, .couldNotStart, .cancelled, .keptChanges: true
+            case .succeeded, .notApproved: false
+            }
+        }
     }
+
+    package static let cutShort = "Drakkar restarted before the setup ended."
+    package static let agentDidNotStart = "Its agent did not start."
 
     /// Lines of output kept at most.
     package static let outputLines = 60

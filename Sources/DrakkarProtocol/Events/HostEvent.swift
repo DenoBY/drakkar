@@ -55,6 +55,8 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     package static let limits = EventTopic(rawValue: "limits")
     /// The tabs of agents the Mac's window has open on the machine (``OpenTabs``); `null` while no window tells them.
     package static let openTabs = EventTopic(rawValue: "openTabs")
+    /// How the setups of workspaces go and end; its state is a list of ``SetupOfWorkspace``.
+    package static let setups = EventTopic(rawValue: "setups")
 }
 
 /// One entry of a host's event journal.

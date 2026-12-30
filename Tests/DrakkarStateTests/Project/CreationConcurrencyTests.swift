@@ -60,7 +60,7 @@ struct CreationConcurrencyTests {
         let path = harness.root.appending(path: ".worktrees/ws-1", directoryHint: .isDirectory)
         let key = PathKey.normalized(path)
         let gone = WorkspaceModel(path: path, isMain: false, branch: "feature/old", folderName: "ws-1")
-        project.creations.agentTasks[key] = AgentTask(prompt: "Old task", title: "old", workspace: gone)
+        project.creations.agentTasks[key] = AgentTask(agent: .claude, prompt: "Old task", title: "old", workspace: gone)
         project.setups.setStatus(
             .failed(SetupFailure(code: 1, date: Date(), output: "", agent: .claude, agentRuns: false)),
             at: path
@@ -72,7 +72,7 @@ struct CreationConcurrencyTests {
         #expect(project.setups.status(at: path) == nil)
 
         // A task held for another workspace object at the path is not taken either.
-        project.creations.agentTasks[key] = AgentTask(prompt: "Old task", title: "old", workspace: gone)
+        project.creations.agentTasks[key] = AgentTask(agent: .claude, prompt: "Old task", title: "old", workspace: gone)
         project.tabState.startAgent(in: path, agent: .claude)
         #expect(project.tabs(for: fresh).allSatisfy { $0.customTitle != "old" })
     }

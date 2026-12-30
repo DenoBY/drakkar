@@ -809,6 +809,7 @@ extension InboxStoreTests {
         project.tabState.close(tab, answer: .stop)
         fixture.inbox.setTaken(taken, point: 0, of: id)
         project.creations.agentTasks[PathKey.normalized(workspace.path)] = AgentTask(
+            agent: .claude,
             prompt: "Fix the 500",
             title: "fix-the-500",
             workspace: workspace
