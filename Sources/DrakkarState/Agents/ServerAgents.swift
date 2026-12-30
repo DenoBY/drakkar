@@ -58,6 +58,7 @@ package final class ServerAgents {
     /// The setups each server's host runs itself, by host and the normalized path of their workspace: their rows read
     /// as setting up, with Stop setup.
     package internal(set) var serverRunningSetups: [HostID: [String: HostRunningSetup]] = [:]
+    var setupsServersTell: [HostID: [UUID: WorkspaceSetup]] = [:]
     let services: StoreServices
     let machines: MachineStore
     let appSettings: AppSettings

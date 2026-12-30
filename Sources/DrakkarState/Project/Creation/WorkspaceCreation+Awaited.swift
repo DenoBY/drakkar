@@ -18,10 +18,15 @@ extension WorkspaceCreation {
         }
     }
 
-    func noteAdded(at folder: URL, group: UUID? = nil, of id: PendingWorkspace.ID, for request: NewWorkspaceRequest) {
+    func noteAdded(
+        at folder: URL,
+        workspaceID: UUID?,
+        of id: PendingWorkspace.ID,
+        for request: NewWorkspaceRequest
+    ) {
         guard let index = pending.firstIndex(where: { $0.id == id }) else { return }
         pending[index].addedFolder = folder
-        pending[index].groupID = group
+        pending[index].workspaceID = workspaceID
         guard request.startsWithTask, request.agent.isAgent, let task = request.task else { return }
         pending[index].awaited = AwaitedAgentRecord(
             workspace: folder,

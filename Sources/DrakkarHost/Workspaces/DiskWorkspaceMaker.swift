@@ -183,7 +183,8 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
             }
             throw Self.worktreeError(error)
         }
-        return (Workspace(name: name, path: path, branch: branch, isMain: false), marker.ports)
+        let made = Workspace(name: name, path: path, branch: branch, isMain: false, markerID: marker.id)
+        return (made, marker.ports)
     }
 
     /// Adds the worktree on the marker's new branch from its base and leaves the marker; nothing is copied yet.

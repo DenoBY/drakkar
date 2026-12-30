@@ -92,6 +92,55 @@ struct OpenTabsTellingTests {
         #expect(await eventually { await told(harness).last?.note == "setup failed" })
     }
 
+    @Test("A workspace whose agent waits for its setup is told without a tab, by the address its setup is told under")
+    func awaitedAgent() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let id = harness.store.knownProjects.projectId(ofProjectAt: project.project.root)
+        project.tabState.newTab(.claude)
+        let marker = UUID()
+        harness.worktrees.markerID.withLock { $0 = marker }
+        harness.worktrees.setupRunsUntilStopped.withLock { $0 = ("make SECRET", "") }
+        let request = ChildWorkspaceRequest(task: "Fix the cart", name: "cart", agent: .claude)
+        let creation = Task { await project.creations.newChildWorkspaces(parent: project.main, requests: [request]) }
+
+        let address = WorkspaceAddress.workspace(project: id, id: marker)
+        func note(_ note: String) async -> Bool {
+            let place = await told(harness).last
+            return place?.address == address && place?.project == id && place?.note == note && place?.tabs == []
+        }
+        #expect(await eventually { await note("setting up") })
+        #expect(await told(harness).count == 2)
+        let engine = try #require(harness.hooks.engine.withLock { $0 })
+        #expect(await eventually { await engine.isolated { $0.setups.shown[marker]?.address } == address })
+
+        let folder = try #require(project.creations.pending.first?.addedFolder)
+        #expect(project.act(.stop, onSetupAt: folder))
+        #expect(await eventually { await note("setup stopped") })
+        #expect(await eventually { await engine.isolated { $0.setups.shown[marker]?.setup.agent } == .held })
+        _ = await creation.value
+
+        #expect(project.act(.startAgent, onSetupAt: folder))
+        #expect(await eventually { await told(harness).last?.tabs.count == 1 })
+        #expect(await told(harness).last?.address == address)
+    }
+
+    @Test("A workspace without an agent, whose setup runs or not, is not told")
+    func noAgent() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let project = await harness.open()
+        let workspace = try #require(project.workspaces.first)
+        workspace.record.id = UUID()
+        project.tabState.newTab(.claude)
+        #expect(await eventually { await told(harness).count == 1 })
+        project.setups.running[PathKey.normalized(workspace.path)] = "make up"
+        let engine = try #require(harness.hooks.engine.withLock { $0 })
+        #expect(await eventually { await !engine.isolated { $0.setups.shown.isEmpty } })
+        project.tabState.newTab(.claude)
+        #expect(await eventually { await told(harness).first?.tabs.count == 2 })
+        #expect(await told(harness).count == 1)
+    }
+
     @Test("A tab of Scratch is told before its agent starts, with the session it goes on with")
     func scratch() async throws {
         let harness = Harness()

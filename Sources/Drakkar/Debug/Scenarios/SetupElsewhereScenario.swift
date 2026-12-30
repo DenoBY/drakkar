@@ -15,6 +15,7 @@ enum SetupElsewhereScenario {
             "Sources/DrakkarHost/Projects/EngineSetups.swift",
             "Sources/DrakkarHost/Tools/WorkspaceCreations+SetupNews.swift",
             "Sources/DrakkarProtocol/Projects/WorkspaceSetup.swift",
+            "Sources/DrakkarState/App/OpenTabsTelling.swift",
             "Sources/DrakkarState/App/SetupsTelling.swift",
             "Sources/DrakkarState/Project/Creation/WorkspaceCreation+Awaited.swift",
             "Sources/DrakkarState/Project/Setup/WorkspaceSetups+Held.swift",
@@ -23,7 +24,8 @@ enum SetupElsewhereScenario {
         ),
         summary:
             "A second client of the app's engine begins a workspace whose setup fails: it is told so without the "
-            + "command, and the window shows Setup failed. Run again asked there runs it; Drakkar is closed meanwhile. "
+            + "command, among the open tabs too, and the window shows Setup failed. Run again asked there runs it; "
+            + "Drakkar is closed meanwhile. "
             + "The next launch shows the strip again and tells of it, and the agent started elsewhere takes the task "
             + "it was begun with, behind the tab in front",
         launches: 2
@@ -69,8 +71,20 @@ enum SetupElsewhereScenario {
             return setup
         }
 
+        private func place(of setup: SetupOfWorkspace) async throws -> OpenPlace? {
+            for await delivery in client.follow([.openTabs], afterLag: .fromSnapshots) {
+                guard case .snapshot(_, let snapshots) = delivery, let payload = snapshots.first?.payload else {
+                    return nil
+                }
+                return try payload.decode(OpenTabs?.self)?.places.first { $0.address == setup.address }
+            }
+            return nil
+        }
+
         func requireHeld() async throws {
-            _ = try await require(.failed, .held)
+            let setup = try await require(.failed, .held)
+            let place = try s.found(try await place(of: setup), "its place among the open tabs")
+            try s.check(place.tabs.isEmpty && place.note == "setup failed", "setup failed, no tab", got: "\(place)")
             _ = try s.ui.label("Setup failed", in: window)
             let workspace = try s.found(project.workspaces.first, "the workspace")
             try s.check(

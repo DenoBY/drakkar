@@ -178,6 +178,51 @@ struct ServerStartsTests {
         await shown.server.client.disconnect()
     }
 
+    @Test("A workspace the server made itself, its agent held by its setup, is among the open tabs the server is told")
+    func setupTheServerRan() async throws {
+        let shown = try await Shown()
+        let place = try #require(shown.project.places.stores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let workspace = try #require(place.workspaces.first)
+        let id = UUID()
+        workspace.record.id = id
+        let project = shown.app.knownProjects.projectId(ofProjectAt: shown.project.project.root)
+        let setup = WorkspaceSetup(.failed, projects: ["web"], agent: .held, actions: [.runAgain, .startAgent])
+        let failed = try Self.event(
+            .setup(SetupOfWorkspace(project: project, id: id, setup: setup)),
+            key: id.uuidString,
+            on: shown.host
+        )
+        let expected = OpenPlace(
+            address: .workspace(project: project, id: id),
+            project: project,
+            name: workspace.name,
+            note: "setup failed · web",
+            tabs: []
+        )
+        let client = shown.server.client
+        #expect(
+            await eventually {
+                // The server's own snapshot, without a setup, may come in between.
+                shown.app.serverAgents.takeStarts(failed, from: shown.host)
+                return await Self.openTabs(on: client)?.places == [expected]
+            }
+        )
+        shown.app.serverAgents.takeStarts(
+            try Self.event(.setupGone, key: id.uuidString, on: shown.host),
+            from: shown.host
+        )
+        #expect(await eventually { await Self.openTabs(on: client)?.places == [] })
+        await client.disconnect()
+    }
+
+    private static func openTabs(on client: HostClient) async -> OpenTabs? {
+        for await case .snapshot(_, let snapshots) in client.follow([.openTabs], afterLag: .fromSnapshots) {
+            return try? snapshots.first?.payload.decode(OpenTabs.self)
+        }
+        return nil
+    }
+
     @Test(
         "A tab saved with the server's agent is the one that shows it, though the server tells of it before the place"
     )

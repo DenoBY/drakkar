@@ -40,6 +40,7 @@ package struct OpenPlace: Codable, Hashable, Sendable {
     package var name: String
     /// The second line of its row in the sidebar, such as `merged` or `needs you · 2 tabs`; `nil` when it has none.
     package var note: String?
+    /// Empty for a workspace whose agent waits for its setup: the topic `setups` tells it by the same address.
     package var tabs: [OpenTab]
 
     package init(

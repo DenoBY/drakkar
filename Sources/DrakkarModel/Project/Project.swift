@@ -138,12 +138,14 @@ package struct Workspace: Sendable, Hashable, Codable, Identifiable {
     package var branch: String?
     /// True for the main checkout (YOUR BRANCH in the sidebar).
     package var isMain: Bool
+    package var markerID: UUID?
 
-    package init(name: String, path: URL, branch: String?, isMain: Bool) {
+    package init(name: String, path: URL, branch: String?, isMain: Bool, markerID: UUID? = nil) {
         self.name = name
         self.path = path
         self.branch = branch
         self.isMain = isMain
+        self.markerID = markerID
     }
 }
 

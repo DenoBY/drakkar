@@ -75,7 +75,9 @@ final class SetupsTelling {
 extension ProjectStore {
     func toldSetups(ofProject id: ProjectID) -> [ToldSetup] {
         let made = creations.pending.compactMap { pending in
-            pending.addedFolder.map { ToldSetup(project: id, folder: $0, id: pending.groupID, setup: pending.setup) }
+            pending.addedFolder.map {
+                ToldSetup(project: id, folder: $0, id: pending.workspaceID, setup: pending.setup)
+            }
         }
         let listed = model.workspaces.compactMap { workspace -> ToldSetup? in
             guard !isBeingCreated(workspace), let setup = setups.told(of: workspace) else { return nil }
@@ -106,7 +108,7 @@ extension ProjectStore {
 }
 
 extension PendingWorkspace {
-    fileprivate var setup: WorkspaceSetup {
+    var setup: WorkspaceSetup {
         let agent: WorkspaceSetup.AwaitedAgent? = agent.isAgent ? .comes : nil
         return setupCommand == nil
             ? WorkspaceSetup(.preparing, agent: agent) : WorkspaceSetup(.running, agent: agent, actions: [.stop])

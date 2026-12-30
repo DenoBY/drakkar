@@ -40,17 +40,21 @@ extension ServerAgents {
         }
         startsFollowing[host]?.following.cancel()
         let following = Task { [weak self] in
-            for await delivery in client.follow([.agentStarts], afterLag: .fromSnapshots, retryDelay: .seconds(1)) {
+            let topics: Set<EventTopic> = [.agentStarts, .setups]
+            for await delivery in client.follow(topics, afterLag: .fromSnapshots, retryDelay: .seconds(1)) {
                 self?.takeStarts(delivery, from: host)
             }
         }
         startsFollowing[host] = FollowedStartsHost(client: client, following: following)
     }
 
-    /// Takes what the server `host` told of the agents it started and the setups that wait there.
+    /// Takes what the server `host` told of the agents it started and the setups of its own workspaces.
     func takeStarts(_ delivery: EventDelivery, from host: HostID) {
         switch delivery {
         case .snapshot(_, let snapshots):
+            if let payload = snapshots.first(where: { $0.topic == .setups })?.payload {
+                takeSetups(payload, from: host)
+            }
             guard let payload = snapshots.first(where: { $0.topic == .agentStarts })?.payload,
                 let snapshot = try? payload.decode(AgentStartsSnapshot.self)
             else { return }
@@ -94,6 +98,22 @@ extension ServerAgents {
             serverRunningSetups[host]?[event.key] = nil
         case .settingsSave(let save):
             saveSettings(save, of: host)
+        default:
+            takeSetup(event, from: host)
+        }
+    }
+
+    private func takeSetups(_ payload: JSONValue, from host: HostID) {
+        guard let told = try? payload.decode([Lossy<SetupOfWorkspace>].self) else { return }
+        setupsServersTell[host] = Dictionary(told.compactMap(\.value).map { ($0.id, $0.setup) }) { _, last in last }
+    }
+
+    private func takeSetup(_ event: HostEvent, from host: HostID) {
+        switch event.body {
+        case .setup(let told):
+            setupsServersTell[host, default: [:]][told.id] = told.setup
+        case .setupGone:
+            if let id = UUID(uuidString: event.key) { setupsServersTell[host]?[id] = nil }
         default:
             break
         }
