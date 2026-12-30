@@ -116,7 +116,7 @@ struct PushVectorTests {
     }
 
     @Test func messagesAreReadAndWrittenAsInTheVectors() throws {
-        #expect(vectors.messages.count == 8)
+        #expect(vectors.messages.count == 10)
         for (name, text) in vectors.messages {
             let message = try JSONDecoder().decode(PushMessage.self, from: Data(text.utf8))
             #expect(message.host == vectors.host)

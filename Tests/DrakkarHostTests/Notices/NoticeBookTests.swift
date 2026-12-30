@@ -229,6 +229,8 @@ struct TurnNoticesTests {
         let long = notice(.turnEnded(lastMessage: String(repeating: "word ", count: 2000), work: nil), .done)?.body
         #expect(long?.count == HostNotice.bodyLimit)
         #expect(long?.hasSuffix("…") == true)
+        let address = "https://claude.ai/artifact/" + String(repeating: "u", count: 2000)
+        #expect(notice(.turnEnded(lastMessage: "**See** [it](\(address)) now", work: nil), .done)?.body == "See it now")
         let ask = AgentAsk.Draft(verb: .run, subject: .command("make"))
         #expect(notice(.needsUser(activity: "Bash", ask: ask), .needsYou)?.ask == ask)
         #expect(notice(.needsUser(activity: "Bash", ask: ask), .needsYou)?.subject == "agent:p")

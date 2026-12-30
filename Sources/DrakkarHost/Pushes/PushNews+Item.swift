@@ -63,25 +63,44 @@ extension PushDesk.Item {
 }
 
 extension PushNews {
-    init(_ item: PushDesk.Item, placeName: String?, limitReset: String?) {
-        switch item.source {
-        case .ask(let ask): self.init(ask, key: item.key, place: placeName)
-        case .setup(let setup):
-            self.init(key: item.key, kind: .setup, place: placeName, target: .setup(setup.address))
-        case .notice(let notice): self.init(notice, place: placeName, limitReset: limitReset)
+    struct Names {
+        let place: String?
+        let project: String?
+
+        init(place: String? = nil, project: String? = nil) {
+            self.place = place.map { PlainLine($0).text }
+            self.project = project.map { PlainLine($0).text }
         }
     }
 
-    private init(_ ask: PendingAsk, key: String, place: String?) {
+    init(_ item: PushDesk.Item, named names: Names, limitReset: String?) {
+        switch item.source {
+        case .ask(let ask): self = PushNews(ask, key: item.key, named: names).inPlainText
+        case .setup(let setup):
+            self.init(
+                key: item.key,
+                kind: .setup,
+                place: names.place,
+                project: names.project,
+                target: .setup(setup.address)
+            )
+        case .notice(let notice): self.init(notice, named: names, limitReset: limitReset)
+        }
+    }
+
+    private init(_ ask: PendingAsk, key: String, named names: Names) {
         let detail = ask.content.pushed
-        var purpose: String?
-        if case .permission(let permission) = ask.content { purpose = permission.purpose }
+        var (headline, purpose): (String, String?) = (ask.title, nil)
+        if case .permission(let permission) = ask.content {
+            (headline, purpose) = (ask.question, permission.purpose)
+        }
         self.init(
             key: key,
             kind: .ask,
-            place: place,
+            place: names.place,
+            project: names.project,
             agent: ask.agent,
-            headline: ask.title,
+            headline: headline,
             purpose: purpose,
             detail: detail?.text,
             lines: detail?.lineCount ?? 0,
@@ -91,9 +110,14 @@ extension PushNews {
         )
     }
 
-    private init(_ notice: HostNotice, place: String?, limitReset: String?) {
-        let body = notice.kind == .failed ? notice.body.flatMap(AgentTurnWords.failureReason) : notice.body
-        let detail = body ?? notice.ask.map(Self.text)
+    private init(_ notice: HostNotice, named names: Names, limitReset: String?) {
+        let detail =
+            switch notice.kind {
+            case .failed: notice.body.flatMap(AgentTurnWords.failureReason)
+            // Its body is the tool the agent waits on.
+            case .needsYou: notice.ask.map(Self.text) ?? notice.body
+            default: notice.body
+            }
         let target: Target? =
             if let item = notice.inboxItem { .inbox(item) } else if let id = notice.agentID { .agent(id) } else {
                 notice.trouble == nil ? nil : .machine
@@ -101,19 +125,22 @@ extension PushNews {
         self.init(
             key: notice.subject,
             kind: notice.trouble == nil ? Kind(rawValue: notice.kind.rawValue) : .signIn,
-            place: notice.title ?? place,
+            place: notice.title.map { PlainLine($0).text } ?? names.place,
+            project: names.project,
             agent: notice.agent,
             headline: notice.kind == .limit ? AgentTurnWords.usageLimit(limitReset) : nil,
             detail: detail,
             lines: detail.map { PendingAsk.Text($0).lineCount } ?? 0,
             isWhole: (detail?.count ?? 0) < HostNotice.bodyLimit,
+            isPlain: true,
             target: target
         )
     }
 
     private static func text(of ask: AgentAsk.Draft) -> String {
         switch ask.subject {
-        case .text(let text), .command(let text): text
+        case .text(let text): ask.verb == .answer ? PlainMarkdown.text(text) : text
+        case .command(let command): command
         case .path(let path): URL(filePath: path).lastPathComponent
         }
     }

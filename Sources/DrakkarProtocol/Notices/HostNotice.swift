@@ -56,7 +56,8 @@ package struct HostNotice: Codable, Hashable, Sendable {
     package var folder: String?
     /// The headline, such as an automation's name; `nil` where the client makes its own.
     package var title: String?
-    /// What the agent said, or the detail of a failure: the start of it, ``bodyLimit`` characters at most.
+    /// What the agent said, without its Markdown, or the detail of a failure: the start of it, ``bodyLimit`` characters
+    /// at most.
     package var body: String?
     /// What an agent that waits for the user asks.
     package var ask: AgentAsk.Draft?
