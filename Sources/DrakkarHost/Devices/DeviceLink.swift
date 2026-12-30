@@ -1,6 +1,12 @@
 import DrakkarLink
 import DrakkarModel
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 actor DeviceLink {
     private let pair: DevicePair
     private let source: any DevicePairSource
@@ -74,10 +80,24 @@ actor DeviceLink {
             build: build,
             peer: pair.peer
         )
-        return await connection.serve { news in
+        let line = pushLine(over: connection)
+        let end = await connection.serve { news in
             await self.heard(news, over: connection)
+            if case .entered = news { await (try? self.engine())?.pushLineOpened(line, to: self.pair.device) }
         } beside: {
             for await transport in connection.transports { await self.accept(transport) }
+        }
+        await (try? engine())?.pushLineClosed(line.id, to: pair.device)
+        return end
+    }
+
+    private nonisolated func pushLine(over connection: MachineRelayConnection) -> PushLine {
+        let seal = PushSeal(room: pair.room)
+        return PushLine(id: UUID()) { [pair, log] act, text, number in
+            guard let sealed = try? seal.seal(text, from: pair.identity.link, to: pair.push),
+                let body = PushBody(act, sealed: sealed)
+            else { return log.error("A push is not sealed") }
+            await connection.push(body, as: number)
         }
     }
 
@@ -118,7 +138,8 @@ actor DeviceLink {
             isSaidToBeClosed = true
             await source.heard(news, of: pair)
             return await connection.close()
-        case .presence, .arrived: break
+        case .push(let reply): await (try? engine())?.pushReplied(reply, from: pair.device)
+        case .presence, .tokenKept, .arrived: break
         }
         await source.heard(news, of: pair)
     }

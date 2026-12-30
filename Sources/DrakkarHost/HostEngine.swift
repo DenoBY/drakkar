@@ -190,7 +190,8 @@ package actor HostEngine {
         let askSources = PendingAskSources(adapters)
         awayFromTabs = AwayFromTabs(
             pendingAsks: EnginePendingAsks(askSources),
-            setups: EngineSetups(projects: serving.projects)
+            setups: EngineSetups(projects: serving.projects),
+            pushes: EnginePushes(given, standing: notices.standing)
         )
         pairedDevices = Self.pairedDevices(given, machine)
         runLog = machine.runLog
@@ -212,11 +213,6 @@ package actor HostEngine {
 
     /// How long nothing has to work before the machine may sleep again: the gaps between an agent's turns.
     package static let awakeReleaseDelay = Duration.seconds(30)
-
-    /// The folders the list of `project` follows, by their real paths, and how deep.
-    func followedFolders(of project: URL) async -> [String: WatchDepth] {
-        await lists.followedFolders(of: project)
-    }
 
     /// How many connections the engine serves: one ends when either side closes it.
     package var connectionCount: Int { clients.count }
@@ -270,6 +266,7 @@ package actor HostEngine {
 
     private func forget(_ device: DeviceID) -> [Client] {
         agentActions.forget(device)
+        if isRemoved(device) { pushes.forget(device) }
         return forget { $0.device == device }
     }
 
@@ -292,10 +289,6 @@ package actor HostEngine {
 
     var connectedDevices: Set<DeviceID> {
         Set(clients.values.filter(\.isIntroduced).compactMap(\.peer.device))
-    }
-
-    func sourceHasPairs(_ hasPairs: Bool) {
-        if devices == nil { pairedDevicesChanged(hasPairs) }
     }
 
     func pairedDevicesChanged(_ hasPairs: Bool) {
@@ -466,6 +459,9 @@ package actor HostEngine {
         case "events": answerEvents(id, method, incoming.message, from: key)
         case "notices": notices.answer(id, method, incoming.message, on: client.connection, of: self)
         case "power": awake.answer(id, method, incoming.message, on: client.connection, of: self)
+        case "push":
+            let caller = EnginePushes.Caller(id: id, peer: client.peer, connection: client.connection)
+            pushes.answer(method, incoming.message, for: caller, on: self)
         case "flows": flows.answer(id, method, incoming.message, on: client.connection, of: self)
         case DeviceCall.group[...] where devices != nil:
             let caller = DeviceRegistry.Caller(id: id, window: client.origin, connection: client.connection)
@@ -789,6 +785,7 @@ package actor HostEngine {
         for client in clients.values where client.topics.contains(topic) && client.peer.mayHear(body) {
             try? client.connection.sendRPC(json)
         }
+        pushes.take(body, key: key, on: self)
     }
 
     private func handshake() -> InitializeResult {

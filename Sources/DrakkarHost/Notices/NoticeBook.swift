@@ -73,6 +73,8 @@ final class NoticeBook: Sendable {
         change { journal in journal.dismiss(ids).map { [$0] } ?? [] }.first
     }
 
+    var standing: [HostNotice] { journal.withLock { $0.notices } }
+
     /// Whether a notice of `subject` stands.
     func stands(subject: String) -> Bool {
         journal.withLock { journal in journal.notices.contains { $0.subject == subject } }

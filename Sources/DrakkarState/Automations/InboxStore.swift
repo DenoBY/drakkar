@@ -384,7 +384,8 @@ package final class InboxStore {
             .automation(.inboxItem(item: item.id, automation: item.automationName, title: detail, tone: tone)),
             category: category,
             in: app.appNoticeWindow,
-            seen: isScreenOpen
+            seen: isScreenOpen,
+            about: .inboxItem(item.id)
         )
     }
 

@@ -5,6 +5,7 @@ package struct DevicePair: Sendable, Equatable {
     package let room: RoomNumber
     package let identity: LinkIdentity
     package let peer: LinkPeer
+    package let push: AgreementPublicKey
     package let machine: RelayMachine
     package let servers: [SigningPublicKey]
     package let removal: Signature?
@@ -15,6 +16,7 @@ package struct DevicePair: Sendable, Equatable {
         room: RoomNumber,
         identity: LinkIdentity,
         peer: LinkPeer,
+        push: AgreementPublicKey,
         machine: RelayMachine,
         servers: [SigningPublicKey] = [],
         removal: Signature? = nil,
@@ -24,6 +26,7 @@ package struct DevicePair: Sendable, Equatable {
         self.room = room
         self.identity = identity
         self.peer = peer
+        self.push = push
         self.machine = machine
         self.servers = servers
         self.removal = removal
@@ -31,8 +34,8 @@ package struct DevicePair: Sendable, Equatable {
     }
 
     func keepsConnection(of other: DevicePair) -> Bool {
-        device == other.device && room == other.room && peer == other.peer && machine == other.machine
-            && removal == other.removal && identity.publicKeys == other.identity.publicKeys
+        device == other.device && room == other.room && peer == other.peer && push == other.push
+            && machine == other.machine && removal == other.removal && identity.publicKeys == other.identity.publicKeys
     }
 
     package static func == (one: DevicePair, other: DevicePair) -> Bool {

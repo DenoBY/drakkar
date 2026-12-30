@@ -5,4 +5,5 @@ struct AwayFromTabs {
     let deviceDeletes = EngineDeviceDeletes()
     let openTabs = EngineOpenTabs()
     let setups: EngineSetups
+    let pushes: EnginePushes
 }

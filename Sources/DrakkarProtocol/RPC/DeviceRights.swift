@@ -27,6 +27,7 @@ package enum DeviceRights {
         ProjectsCall.deleteWorkspace(.agent(""), agreed: WorkspaceDeleteAgreement(key: "")).method,
         ProjectsCall.undoDelete(id: anyID).method, ProjectsCall.renameWorkspace(.agent(""), name: "").method,
         ProjectsCall.actOnSetup(.agent(""), .stop).method,
+        RPCMethod.pushSettings.name,
     ]
 
     package static let topics: Set<EventTopic> = [
@@ -66,6 +67,7 @@ package enum DeviceRights {
 
     private static let connection = [
         RPCMethod.initialize.name, RPCMethod.eventsSubscribe.name, RPCMethod.eventsUnsubscribe.name,
+        RPCMethod.pushSettings.name,
     ]
 
     private static let agents = [
@@ -145,7 +147,8 @@ package enum DeviceRights {
         case .delete, .trashPurged, .trashRestored: false
         case .flowsSynced, .flowProposed, .flowProposalsTaken, .agentStarted, .agentForgotten, .setupWaiting,
             .setupSettled, .setupRunning, .setupEnded, .settingsSave, .windowApply, .connectionCall, .connectionSignIn,
-            .connectionsChanged, .connectionDeleted, .connectionDeleteEnded, .devices, .unknown:
+            .connectionsChanged, .connectionDeleted, .connectionDeleteEnded, .devices, .noticeShown,
+            .unknown:
             false
         }
     }

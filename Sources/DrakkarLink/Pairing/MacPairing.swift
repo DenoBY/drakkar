@@ -93,6 +93,7 @@ package struct MacPairing: Sendable {
             guard envelope.channel == attempt?.hello.channel else { return nil }
             end()
             return .left
+        case .push: return nil
         }
     }
 

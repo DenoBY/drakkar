@@ -1,0 +1,114 @@
+{
+  "about": "All binary values are lower-case hex; keys are X25519 and used nowhere else.",
+  "keys": {
+    "machineLink": {
+      "private": "5555555555555555555555555555555555555555555555555555555555555555",
+      "public": "38ab664bd86f77d7e66bdd9ae0792913a94fd8b33a1260027e4b46c1f4884c67"
+    },
+    "devicePush": {
+      "private": "6666666666666666666666666666666666666666666666666666666666666666",
+      "public": "219e4d800da968d2a5fcb009c784f4746c7138edb9ee4844b739e830b05cf424"
+    },
+    "ephemeral": {
+      "private": "7777777777777777777777777777777777777777777777777777777777777777",
+      "public": "1cf579aba45a10ba1d1ef06d91fca2aa9ed0a1150515653155405d0b18cb9a67"
+    }
+  },
+  "room": "671cdeb44333fdcf6dccd5e308eba5b3",
+  "host": "6f1d2c3b-4a59-4687-9f0e-1d2c3b4a5968",
+  "prologue": "6472616b6b61722d6c696e6b2f312f70757368671cdeb44333fdcf6dccd5e308eba5b3",
+  "messages": {
+    "ask": "{\"agent\":\"claude\",\"ask\":{\"id\":\"0E0F1011-1213-4415-9617-18191A1B1C1D\",\"offers\":[\"allow\",\"deny\"],\"subject\":\"command\"},\"at\":1767052800000,\"detail\":\"npm test -- cart\\nnpm run lint\",\"headline\":\"Claude wants to run a command\",\"host\":\"6f1d2c3b-4a59-4687-9f0e-1d2c3b4a5968\",\"isWhole\":true,\"key\":\"ask:0e0f1011-1213-4415-9617-18191a1b1c1d\",\"kind\":\"ask\",\"lines\":2,\"place\":\"checkout-totals\",\"purpose\":\"Run the tests of the cart\",\"to\":{\"agent\":\"pane-1\"},\"v\":1}",
+    "askCut": "{\"agent\":\"codex\",\"ask\":{\"id\":\"0E0F1011-1213-4415-9617-18191A1B1C1D\",\"offers\":[\"allow\",\"deny\"],\"subject\":\"edits\"},\"at\":1767052800000,\"detail\":\"Cart.swift\",\"headline\":\"Codex wants to edit a file\",\"host\":\"6f1d2c3b-4a59-4687-9f0e-1d2c3b4a5968\",\"isWhole\":false,\"key\":\"ask:0e0f1011-1213-4415-9617-18191a1b1c1d\",\"kind\":\"ask\",\"lines\":1,\"place\":\"Scratch\",\"to\":{\"agent\":\"pane-1\"},\"v\":1}",
+    "needsYou": "{\"agent\":\"codex\",\"at\":1767052800000,\"host\":\"6f1d2c3b-4a59-4687-9f0e-1d2c3b4a5968\",\"isWhole\":true,\"key\":\"agent:pane-1\",\"kind\":\"needsYou\",\"lines\":0,\"place\":\"checkout-totals\",\"to\":{\"agent\":\"pane-1\"},\"v\":1}",
+    "done": "{\"agent\":\"claude\",\"at\":1767052800000,\"detail\":\"Готово: итоги считаются верно 🎉\",\"host\":\"6f1d2c3b-4a59-4687-9f0e-1d2c3b4a5968\",\"isWhole\":true,\"key\":\"agent:pane-1\",\"kind\":\"done\",\"lines\":1,\"place\":\"checkout-totals\",\"to\":{\"agent\":\"pane-1\"},\"v\":1}",
+    "setup": "{\"at\":1767052800000,\"host\":\"6f1d2c3b-4a59-4687-9f0e-1d2c3b4a5968\",\"isWhole\":true,\"key\":\"setup:b0b1b2b3-b4b5-46b7-b8b9-babbbcbdbebf\",\"kind\":\"setup\",\"lines\":0,\"place\":\"checkout-totals\",\"to\":{\"setup\":{\"workspace\":{\"id\":\"B0B1B2B3-B4B5-46B7-B8B9-BABBBCBDBEBF\",\"project\":\"A0A1A2A3-A4A5-46A7-A8A9-AAABACADAEAF\"}}},\"v\":1}",
+    "signIn": "{\"agent\":\"claude\",\"at\":1767052800000,\"host\":\"6f1d2c3b-4a59-4687-9f0e-1d2c3b4a5968\",\"isWhole\":true,\"key\":\"machine:claudeLogin\",\"kind\":\"signIn\",\"lines\":0,\"to\":{\"machine\":true},\"v\":1}",
+    "automation": "{\"at\":1767052800000,\"detail\":\"3 pull requests wait for you\",\"host\":\"6f1d2c3b-4a59-4687-9f0e-1d2c3b4a5968\",\"isWhole\":true,\"key\":\"inbox:c0c1c2c3-c4c5-46c7-88c9-cacbcccdcecf\",\"kind\":\"automation\",\"lines\":1,\"place\":\"Morning report\",\"to\":{\"inbox\":\"C0C1C2C3-C4C5-46C7-88C9-CACBCCCDCECF\"},\"v\":1}",
+    "over": "{\"at\":1767052800000,\"host\":\"6f1d2c3b-4a59-4687-9f0e-1d2c3b4a5968\",\"over\":[\"ask:0e0f1011-1213-4415-9617-18191a1b1c1d\",\"agent:pane-1\"],\"v\":1}"
+  },
+  "seals": [
+    {
+      "message": "ask",
+      "sealed": "1cf579aba45a10ba1d1ef06d91fca2aa9ed0a1150515653155405d0b18cb9a675199706dbde7910b42028e29367662ff5edfbf53c510da84313fc0bab4c31f56f18f3f45f5774878a855be99240274a6ea3c199b26b2a1998139a204c9b13b421276f9e00f58ed1f584821684619c81b969402e8ec73957a0a3fc3d0eced05aa6259269c23cd23ed9f43c064745311738d736ff07311057437716b6587f0721290e5d4422a2bd23ab0b9e7521973ee140cb0bba9bf44a223e444617dd523481a1f53d881ec6a3bb543ab47e52432ab6b3df2aa5a99519bf8b6cc49a93bb1ed68b956a1dd07712df940adecfe0916bbc79c9519ac4c4757a871cc8527ddfb6f6bcf1f26029ce935eb96a7aaf4fbec7b752b064aeae34feba2c53c062906323d9888c73fb59e039a4dd301cf423231e30b86e637d61c59e3c4f7eabc0ecba3fb063e80974e5a3c2d6706c6b37d5977c6774e8c4af18f4a716ba3139bd9fa28811a7b0c1967bae0086482ea3e44e664b269484af9d00a2074e3ea8006708fa2ee36b803da7098a25d4173db74e7fec004e951d49295e2e3e4760212719fc32c82735b8d0289807af8a417385449d6b8249b2f566aa82b91517b33b612cf0b6b9473d901c64f0922c5b039d0d6d8ebe0b4ec213d61d11a30a162256458a7f50875b984aab867d80da0c0d5a921e19ceea1"
+    },
+    {
+      "message": "over",
+      "sealed": "1cf579aba45a10ba1d1ef06d91fca2aa9ed0a1150515653155405d0b18cb9a675199707efab3d41e4e17dd70653b36aa4cc3ad1e941397cd3e3f93fca09f0c0286dc4a16e8721860a04abb9c31016daeb921458026e1becb8a6aaf54bdb94f4b736b9fad551ff05b0476717a1748a90992c808b6ab6088755f689c9ae3841db924017dc077997afe9d509a3a780f122c8a6076fe7d521031682e2869c0a1294585e4c62f3639883aeeedee2139d1eef70013dd4f74c82b7b8ee130"
+    }
+  ],
+  "collapses": [
+    {
+      "key": "ask:0e0f1011-1213-4415-9617-18191a1b1c1d",
+      "collapse": "10b4c865e6d419af653d3fd534c12b6c"
+    },
+    {
+      "key": "machine:claudeLogin",
+      "collapse": "9ba4fc9426349cd5265613ddd9674886"
+    }
+  ],
+  "bodies": [
+    {
+      "act": "show",
+      "lifetime": 43200,
+      "collapse": "10b4c865e6d419af653d3fd534c12b6c",
+      "sealed": "1cf579aba45a10ba1d1ef06d91fca2aa9ed0a1150515653155405d0b18cb9a675199706dbde7910b42028e29367662ff5edfbf53c510da84313fc0bab4c31f56f18f3f45f5774878a855be99240274a6ea3c199b26b2a1998139a204c9b13b421276f9e00f58ed1f584821684619c81b969402e8ec73957a0a3fc3d0eced05aa6259269c23cd23ed9f43c064745311738d736ff07311057437716b6587f0721290e5d4422a2bd23ab0b9e7521973ee140cb0bba9bf44a223e444617dd523481a1f53d881ec6a3bb543ab47e52432ab6b3df2aa5a99519bf8b6cc49a93bb1ed68b956a1dd07712df940adecfe0916bbc79c9519ac4c4757a871cc8527ddfb6f6bcf1f26029ce935eb96a7aaf4fbec7b752b064aeae34feba2c53c062906323d9888c73fb59e039a4dd301cf423231e30b86e637d61c59e3c4f7eabc0ecba3fb063e80974e5a3c2d6706c6b37d5977c6774e8c4af18f4a716ba3139bd9fa28811a7b0c1967bae0086482ea3e44e664b269484af9d00a2074e3ea8006708fa2ee36b803da7098a25d4173db74e7fec004e951d49295e2e3e4760212719fc32c82735b8d0289807af8a417385449d6b8249b2f566aa82b91517b33b612cf0b6b9473d901c64f0922c5b039d0d6d8ebe0b4ec213d61d11a30a162256458a7f50875b984aab867d80da0c0d5a921e19ceea1",
+      "body": "01000000a8c010b4c865e6d419af653d3fd534c12b6c1cf579aba45a10ba1d1ef06d91fca2aa9ed0a1150515653155405d0b18cb9a675199706dbde7910b42028e29367662ff5edfbf53c510da84313fc0bab4c31f56f18f3f45f5774878a855be99240274a6ea3c199b26b2a1998139a204c9b13b421276f9e00f58ed1f584821684619c81b969402e8ec73957a0a3fc3d0eced05aa6259269c23cd23ed9f43c064745311738d736ff07311057437716b6587f0721290e5d4422a2bd23ab0b9e7521973ee140cb0bba9bf44a223e444617dd523481a1f53d881ec6a3bb543ab47e52432ab6b3df2aa5a99519bf8b6cc49a93bb1ed68b956a1dd07712df940adecfe0916bbc79c9519ac4c4757a871cc8527ddfb6f6bcf1f26029ce935eb96a7aaf4fbec7b752b064aeae34feba2c53c062906323d9888c73fb59e039a4dd301cf423231e30b86e637d61c59e3c4f7eabc0ecba3fb063e80974e5a3c2d6706c6b37d5977c6774e8c4af18f4a716ba3139bd9fa28811a7b0c1967bae0086482ea3e44e664b269484af9d00a2074e3ea8006708fa2ee36b803da7098a25d4173db74e7fec004e951d49295e2e3e4760212719fc32c82735b8d0289807af8a417385449d6b8249b2f566aa82b91517b33b612cf0b6b9473d901c64f0922c5b039d0d6d8ebe0b4ec213d61d11a30a162256458a7f50875b984aab867d80da0c0d5a921e19ceea1"
+    },
+    {
+      "act": "withdraw",
+      "lifetime": 0,
+      "collapse": "00000000000000000000000000000000",
+      "sealed": "1cf579aba45a10ba1d1ef06d91fca2aa9ed0a1150515653155405d0b18cb9a675199707efab3d41e4e17dd70653b36aa4cc3ad1e941397cd3e3f93fca09f0c0286dc4a16e8721860a04abb9c31016daeb921458026e1becb8a6aaf54bdb94f4b736b9fad551ff05b0476717a1748a90992c808b6ab6088755f689c9ae3841db924017dc077997afe9d509a3a780f122c8a6076fe7d521031682e2869c0a1294585e4c62f3639883aeeedee2139d1eef70013dd4f74c82b7b8ee130",
+      "body": "010100000000000000000000000000000000000000001cf579aba45a10ba1d1ef06d91fca2aa9ed0a1150515653155405d0b18cb9a675199707efab3d41e4e17dd70653b36aa4cc3ad1e941397cd3e3f93fca09f0c0286dc4a16e8721860a04abb9c31016daeb921458026e1becb8a6aaf54bdb94f4b736b9fad551ff05b0476717a1748a90992c808b6ab6088755f689c9ae3841db924017dc077997afe9d509a3a780f122c8a6076fe7d521031682e2869c0a1294585e4c62f3639883aeeedee2139d1eef70013dd4f74c82b7b8ee130"
+    }
+  ],
+  "envelope": {
+    "machine": "1325b850c2871916eae203f0efc3c898",
+    "channel": "0102030405060708",
+    "bytes": "801325b850c2871916eae203f0efc3c8980102030405060708010100000000000000000000000000000000000000001cf579aba45a10ba1d1ef06d91fca2aa9ed0a1150515653155405d0b18cb9a675199707efab3d41e4e17dd70653b36aa4cc3ad1e941397cd3e3f93fca09f0c0286dc4a16e8721860a04abb9c31016daeb921458026e1becb8a6aaf54bdb94f4b736b9fad551ff05b0476717a1748a90992c808b6ab6088755f689c9ae3841db924017dc077997afe9d509a3a780f122c8a6076fe7d521031682e2869c0a1294585e4c62f3639883aeeedee2139d1eef70013dd4f74c82b7b8ee130"
+  },
+  "replies": [
+    {
+      "text": "{\"type\":\"push\",\"channel\":\"0102030405060708\",\"result\":\"sent\"}",
+      "channel": "0102030405060708",
+      "result": "sent"
+    },
+    {
+      "text": "{\"type\":\"push\",\"channel\":\"0102030405060708\",\"result\":\"no-token\"}",
+      "channel": "0102030405060708",
+      "result": "no-token"
+    },
+    {
+      "text": "{\"type\":\"push\",\"channel\":\"0102030405060708\",\"result\":\"later\"}",
+      "channel": "0102030405060708",
+      "result": "later"
+    },
+    {
+      "text": "{\"type\":\"push\",\"channel\":\"0102030405060708\",\"result\":\"refused\"}",
+      "channel": "0102030405060708",
+      "result": "refused"
+    },
+    {
+      "text": "{\"type\":\"push\",\"channel\":\"0102030405060708\",\"result\":\"unavailable\"}",
+      "channel": "0102030405060708",
+      "result": "unavailable"
+    },
+    {
+      "text": "{\"type\":\"push\",\"channel\":\"0102030405060708\",\"result\":\"shown\"}",
+      "channel": "0102030405060708",
+      "result": "shown"
+    }
+  ],
+  "tokens": [
+    {
+      "token": "abababababababababababababababababababababababababababababababab",
+      "environment": "production",
+      "text": "{\"environment\":\"production\",\"token\":\"abababababababababababababababababababababababababababababababab\",\"type\":\"push-token\"}"
+    },
+    {
+      "text": "{\"type\":\"push-token\"}"
+    }
+  ],
+  "tokenKept": "{\"type\":\"push-token\",\"stored\":true}"
+}

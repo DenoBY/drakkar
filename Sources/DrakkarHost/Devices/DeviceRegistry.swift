@@ -291,7 +291,7 @@ final class DeviceRegistry {
         case .servers(let servers):
             letIn[device] = Set(servers)
             tell(on: engine)
-        case .presence, .arrived: break
+        case .presence, .push, .tokenKept, .arrived: break
         }
     }
 
@@ -390,6 +390,7 @@ final class DeviceRegistry {
                 room: pair.room,
                 identity: identity,
                 peer: LinkPeer(link: pair.link, relay: pair.keys.phone),
+                push: pair.push,
                 machine: .mac(creating: .pair(phone: pair.keys.phone, owner: pair.keys.owner)),
                 servers: servers,
                 removal: removal

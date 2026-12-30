@@ -219,4 +219,18 @@ struct DeviceInboxTests {
             #expect(try await subjects().isEmpty)
         }
     }
+
+    @Test func noticeOfAnItemTheWindowShowedGoes() async throws {
+        let stand = try await Stand()
+        let notices = HostNotices(client: stand.phone)
+        let inbox = HostInbox(client: stand.window)
+        let item = try stand.item(.digest)
+        let subject = HostNotice.subject(ofInboxItem: item)
+        await stand.host.engine.post(HostNotice(at: Timestamp(Date()), kind: .automation, subject: subject))
+        try await inbox.update(item) { $0.title = "Another" }
+        #expect(try await notices.list(after: nil).notices.map(\.subject) == [subject])
+        try await inbox.update(item) { $0.isSeen = true }
+        #expect(try await notices.list(after: nil).notices.isEmpty)
+        #expect(stand.inbox.item(item)?.isSeen == true)
+    }
 }

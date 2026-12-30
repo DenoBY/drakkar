@@ -34,6 +34,13 @@ package final class FakeRelay: Sendable {
         var ignoresRemoval = false
         var hidesClosure = false
         var leastBuild: String?
+        var pushes: [Push] = []
+        var pushResult: PushReply.Result? = .sent
+    }
+
+    package struct Push: Sendable {
+        package let channel: ChannelNumber
+        package let body: PushBody
     }
 
     private struct Entrant {
@@ -101,6 +108,22 @@ package final class FakeRelay: Sendable {
     package var leastBuild: String? {
         get { state.withLock { $0.leastBuild } }
         set { state.withLock { $0.leastBuild = newValue } }
+    }
+
+    package var pushes: [Push] { state.withLock { $0.pushes } }
+
+    /// What it answers to a push; `nil` leaves it without an answer.
+    package var pushResult: PushReply.Result? {
+        get { state.withLock { $0.pushResult } }
+        set { state.withLock { $0.pushResult = newValue } }
+    }
+
+    package func answer(_ push: Push, _ result: PushReply.Result) {
+        lie(Self.text(of: result, to: push))
+    }
+
+    private static func text(of result: PushReply.Result, to push: Push) -> String {
+        #"{"type":"push","channel":"\#(push.channel.hex)","result":"\#(result.rawValue)"}"#
     }
 
     package var memberCount: Int { state.withLock { $0.members.count } }
@@ -197,6 +220,16 @@ package final class FakeRelay: Sendable {
 
     private func pass(_ message: [UInt8], from name: String, _ socket: FakeRelaySocket, in state: inout State) {
         var bytes = message
+        if bytes.first == 0x80, name != "phone", let channel = ChannelNumber(bytes[17..<25]),
+            let body = PushBody(Array(bytes[25...]))
+        {
+            let push = Push(channel: channel, body: body)
+            state.pushes.append(push)
+            if let result = state.pushResult {
+                send(.message(.text(Self.text(of: result, to: push))), to: socket, in: &state)
+            }
+            return
+        }
         guard bytes.count >= 25, bytes.count <= 65536, (1..<0x80).contains(bytes[0]) else {
             drop(socket, code: 4400, in: &state)
             return

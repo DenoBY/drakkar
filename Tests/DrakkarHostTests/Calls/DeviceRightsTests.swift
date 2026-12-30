@@ -119,6 +119,7 @@ struct DeviceCallsTests {
             RPCMethod.initialize.name: RPCMethod.initialize.changesState,
             RPCMethod.eventsSubscribe.name: RPCMethod.eventsSubscribe.changesState,
             RPCMethod.eventsUnsubscribe.name: RPCMethod.eventsUnsubscribe.changesState,
+            RPCMethod.pushSettings.name: RPCMethod.pushSettings.changesState,
             RPCMethod.agentPendingAsk.name: RPCMethod.agentPendingAsk.changesState,
             RPCMethod.agentAnswerAsk.name: RPCMethod.agentAnswerAsk.changesState,
             RPCMethod.agentReturnAsk.name: RPCMethod.agentReturnAsk.changesState,

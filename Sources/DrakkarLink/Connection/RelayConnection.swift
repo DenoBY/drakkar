@@ -292,6 +292,12 @@ extension RelayConnection where Side == MachineSide {
     }
 
     package nonisolated var transports: AsyncStream<LinkTransport> { arrivals }
+
+    package func push(_ body: PushBody, as number: ChannelNumber) {
+        guard end == nil else { return }
+        core.side.push(body, as: number)
+        settle()
+    }
 }
 
 extension RelayConnection where Side == PlainSide {

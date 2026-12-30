@@ -51,7 +51,7 @@ package struct PhonePairing: Sendable {
         hello = Envelope(
             .handshake,
             machine: MachineID(leading: Array(repeating: 0, count: MachineUse.byteCount)),
-            channel: ChannelNumber(leading: cryptography.randomBytes(ChannelUse.byteCount)),
+            channel: .random(cryptography),
             body: body
         )
         code = PairingMessage.code(of: state.hash, cryptography)

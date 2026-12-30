@@ -204,6 +204,7 @@ final class DiskWorkspaces {
                 flowPlugins: self.flows?.plugins
             )
             : .inProcess(
+                processes: runner,
                 hooks: played,
                 turnTimings: turns,
                 liveSessions: registry,
@@ -399,6 +400,7 @@ final class DiskWorkspaces {
                 flowPlugins: self.flows?.plugins
             )
             : .inProcess(
+                processes: runner,
                 hooks: played,
                 turnTimings: turns,
                 liveSessions: registry,

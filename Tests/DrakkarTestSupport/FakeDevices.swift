@@ -10,6 +10,7 @@ package struct DeviceStand: Sendable {
     package let phone: LinkIdentity
     package let keys: PairKeys
     package let owner: SigningKey
+    package let push: AgreementKey
     package let pair: DevicePair
 
     package init(_ name: String = "one") throws {
@@ -24,6 +25,7 @@ package struct DeviceStand: Sendable {
         phone = try identity()
         let machine = try identity()
         owner = cryptography.newSigningKey()
+        push = cryptography.newAgreementKey()
         keys = PairKeys(
             phone: phone.publicKeys.relay,
             mac: machine.publicKeys.relay,
@@ -34,6 +36,7 @@ package struct DeviceStand: Sendable {
             room: keys.room(cryptography),
             identity: machine,
             peer: phone.publicKeys,
+            push: try cryptography.publicKey(of: push),
             machine: .mac(creating: .pair(phone: keys.phone, owner: keys.owner))
         )
     }

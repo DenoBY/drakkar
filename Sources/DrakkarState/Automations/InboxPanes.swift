@@ -419,7 +419,7 @@ package final class InboxPanes: InboxSessions {
     }
 
     /// Tells the user that the agent of `pane` needs them, finished or failed, unless they look at its terminal.
-    func notify(_ kind: AgentStateNotice.Kind, pane: PaneModel) -> UUID? {
+    func notify(_ kind: AgentStateNotice.Kind, pane: PaneModel, about news: NoticeNews) -> UUID? {
         guard let app, let id = item(of: pane), let item = app.inbox.item(id) else { return nil }
         let tone: NoticeMessage.Tone =
             switch kind {
@@ -431,7 +431,8 @@ package final class InboxPanes: InboxSessions {
         return app.noticeCenter.post(
             .automation(.inboxItem(item: id, automation: item.automationName, title: item.title, tone: tone)),
             category: kind.category,
-            in: app.appNoticeWindow
+            in: app.appNoticeWindow,
+            about: news
         )
     }
 

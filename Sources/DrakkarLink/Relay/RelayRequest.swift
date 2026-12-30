@@ -9,6 +9,8 @@ package enum RelayRequest: Sendable, Hashable {
     case remove(Signature)
     case close(Signature)
     case burn
+    /// From a phone; `nil` has the relay forget the token it keeps.
+    case pushToken(PushToken?)
 
     package static func remove(
         _ keys: PairKeys,
@@ -32,6 +34,8 @@ package enum RelayRequest: Sendable, Hashable {
         case .remove(let signature): RelayText.of(Body(type: "remove", signature: signature))
         case .close(let signature): RelayText.of(Body(type: "close", signature: signature))
         case .burn: RelayText.of(Body(type: "burn"))
+        case .pushToken(let token):
+            RelayText.of(Body(type: "push-token", token: token?.hex, environment: token?.environment))
         }
     }
 
@@ -39,6 +43,8 @@ package enum RelayRequest: Sendable, Hashable {
         var type: String
         var keys: [SigningPublicKey]?
         var signature: Signature?
+        var token: String?
+        var environment: PushToken.Environment?
     }
 }
 

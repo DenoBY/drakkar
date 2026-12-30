@@ -1,0 +1,21 @@
+{
+  "devices" : {
+    "8a2e491356cfdb05a1d13785e0794d7c" : {
+      "sent" : {
+        "agent:pane-1" : 1800000000000,
+        "ask:0e0f1011-1213-4415-9617-18191a1b1c1d" : 1800000001000
+      },
+      "settings" : {
+        "automation" : false,
+        "done" : true,
+        "needsMe" : true,
+        "onlyAway" : true
+      },
+      "since" : {
+        "done" : 1799999999000,
+        "needsMe" : 1799999999000
+      }
+    }
+  },
+  "version" : 1
+}

@@ -7,12 +7,12 @@ struct EnvelopeTests {
 
     @Test
     func kindsOfThisVersionAreRead() {
-        for kind in [Envelope.Kind.handshake, .message, .noChannel] {
+        for kind in [Envelope.Kind.handshake, .message, .noChannel, .push] {
             #expect(Envelope([kind.rawValue] + header)?.kind == kind)
         }
     }
 
-    @Test(arguments: [0x00, 0x04, 0x7F, 0x80, 0xFF] as [UInt8])
+    @Test(arguments: [0x00, 0x04, 0x7F, 0x81, 0xFF] as [UInt8])
     func anotherKindIsDropped(kind: UInt8) {
         #expect(Envelope([kind] + header + [1]) == nil)
     }

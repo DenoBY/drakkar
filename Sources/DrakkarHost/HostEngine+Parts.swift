@@ -630,6 +630,11 @@ extension HostEngine {
         }
     }
 
+    /// The folders the list of `project` follows, by their real paths, and how deep.
+    func followedFolders(of project: URL) async -> [String: WatchDepth] {
+        await lists.followedFolders(of: project)
+    }
+
     /// Tells the subscribers of `workspaces` that a workspace of a project came, changed or went.
     private func publish(_ news: WorkspaceLists.News) {
         // A workspace that came or went may be a child that holds its agent.

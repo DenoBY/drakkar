@@ -14,6 +14,12 @@ extension MachineID {
     }
 }
 
+extension ChannelNumber {
+    package static func random(_ cryptography: any LinkCryptography) -> ChannelNumber {
+        ChannelNumber(leading: cryptography.randomBytes(ChannelUse.byteCount))
+    }
+}
+
 package enum RelayMember: Sendable, Hashable, Codable {
     case phone
     case machine(MachineID)

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
@@ -28,8 +29,7 @@ package final class NoticeCenter {
     ///
     /// In the background notices go to macOS instead of the stacks.
     @ObservationIgnored package var isAppActive = true
-    package static let userIsAwayAfter = Duration.seconds(120)
-    @ObservationIgnored private let sinceLastInput: @Sendable () -> Duration
+    @ObservationIgnored let sinceLastInput: @Sendable () -> Duration
     /// The app state that knows the unsolved problems and what actions still act on, and gets the sounds, the banners
     /// and the notices the user answered.
     @ObservationIgnored package weak var domain: (any NoticeDomain)?
@@ -45,6 +45,7 @@ package final class NoticeCenter {
     @ObservationIgnored package var clock: NoticeClock
     @ObservationIgnored private var timers: [UUID: Countdown] = [:]
     @ObservationIgnored private var held: Set<NoticeWindow> = []
+    @ObservationIgnored private(set) var rings = NoticeRings()
     @ObservationIgnored private var wake: Task<Void, Never>?
     /// When the terminal bell last played its sound.
     @ObservationIgnored private var lastBell: ContinuousClock.Instant?
@@ -133,7 +134,7 @@ package final class NoticeCenter {
 
     var userIsAway: Bool { timeUntilUserIsAway == .zero }
 
-    var timeUntilUserIsAway: Duration { max(.zero, Self.userIsAwayAfter - sinceLastInput()) }
+    var timeUntilUserIsAway: Duration { max(.zero, UserPresence.awayAfter - sinceLastInput()) }
 
     // MARK: - Posting
 
@@ -151,6 +152,7 @@ package final class NoticeCenter {
     ///   - lifetime: How long it stays; `nil` for its kind's own.
     ///   - domainDeadline: When the thing its actions act on goes, such as a deleted task's Undo.
     ///   - seen: True when the user sees what it tells already: it goes to the history, not missed.
+    ///   - news: What the host tells the user's devices too: with the user away, one of them that shows it is ring enough.
     /// - Returns: The notice that shows it: a new one, the one it joined, or the burst it folded into.
     @discardableResult
     package func post(
@@ -160,7 +162,8 @@ package final class NoticeCenter {
         in window: NoticeWindow?,
         lifetime: NoticeLifetime? = nil,
         actionsLastUntil domainDeadline: ContinuousClock.Instant? = nil,
-        seen: Bool = false
+        seen: Bool = false,
+        about news: NoticeNews? = nil
     ) -> UUID {
         let now = clock.now()
         var notice = Notice(
@@ -174,14 +177,20 @@ package final class NoticeCenter {
             lifetime: lifetime ?? content.defaultLifetime
         )
         notice.domainDeadline = domainDeadline
-        return take(notice, in: window, seen: seen, at: now)
+        return take(notice, in: window, seen: seen, about: news, at: now)
     }
 
-    private func take(_ notice: Notice, in window: NoticeWindow?, seen: Bool, at now: ContinuousClock.Instant) -> UUID {
+    private func take(
+        _ notice: Notice,
+        in window: NoticeWindow?,
+        seen: Bool,
+        about news: NoticeNews?,
+        at now: ContinuousClock.Instant
+    ) -> UUID {
         let shown = settings(of: notice.category)
         if isAppActive, shown.inWindow, !seen, let window {
             let placed = place(notice, in: window, at: now)
-            if placed.isNew, shown.sound != .none { domain?.perform(.sound(shown.sound)) }
+            if placed.isNew, shown.sound != .none { ring(.sound(shown.sound), of: placed.id, about: news, at: now) }
             reschedule()
             return placed.id
         }
@@ -189,9 +198,26 @@ package final class NoticeCenter {
         if let index = recentRow(repeating: notice, at: now) {
             return joinRow(at: index, with: notice, unanswered: !seen, at: now)
         }
-        if !isAppActive, shown.macOS, !seen { domain?.perform(.banner(notice, sound: shown.sound)) }
+        if !isAppActive, shown.macOS, !seen {
+            ring(.banner(notice, sound: shown.sound), of: notice.id, about: news, at: now)
+        }
         file(notice, unanswered: !seen, at: now)
         return notice.id
+    }
+
+    private func ring(_ effect: NoticeEffect, of notice: UUID, about news: NoticeNews?, at now: ContinuousClock.Instant)
+    {
+        guard let news, userIsAway, domain?.hasDevices == true else {
+            domain?.perform(effect)
+            return
+        }
+        rings.hold(effect, of: notice, about: news, at: now)
+        reschedule()
+    }
+
+    func shownOnDevice(_ news: NoticeNews) {
+        rings.shownOnDevice(news, at: clock.now())
+        reschedule()
     }
 
     /// Plays the terminal category's sound for a program ringing the terminal bell: nothing with None or with the
@@ -328,6 +354,7 @@ package final class NoticeCenter {
     package func dismiss(_ id: UUID, reason: NoticeDismissal) {
         guard let (window, index) = locate(id), let notice = stacks[window]?.remove(at: index) else { return }
         timers[id] = nil
+        if reason != .expired, reason != .overflowed { rings.over(id) }
         file(notice, unanswered: [.expired, .overflowed].contains(reason), at: clock.now())
         reschedule()
         if [.closed, .acted, .seen].contains(reason) { answered(notice) }
@@ -338,6 +365,7 @@ package final class NoticeCenter {
         if case .burst(let burst) = notice.content {
             burst.members.forEach(answered)
         } else {
+            rings.over(notice.id)
             domain?.answered(notice.id)
         }
     }
@@ -364,6 +392,7 @@ package final class NoticeCenter {
     /// Takes back notice `id`, whose news is over elsewhere, such as a question the agent's user answered on another
     /// client: it leaves the stack for the history, and is missed there no more; ``domain`` hears nothing of it.
     package func withdraw(_ id: UUID) {
+        rings.over(id)
         if locate(id) != nil {
             dismiss(id, reason: .replaced)
         } else if let index = history.firstIndex(where: { $0.id == id }) {
@@ -515,16 +544,17 @@ package final class NoticeCenter {
             if case .running(let until) = timer, until <= now { id } else { nil }
         }
         for id in due { dismiss(id, reason: .expired) }
+        for effect in rings.due(at: now) { domain?.perform(effect) }
         reschedule()
     }
 
-    /// Wakes for the next notice whose time comes.
+    /// Wakes for the next notice whose time comes, or sound held long enough.
     private func reschedule() {
         wake?.cancel()
-        let next = timers.values.compactMap { timer in
+        let ends = timers.values.compactMap { timer in
             if case .running(let until) = timer { until } else { nil }
-        }.min()
-        guard let next else {
+        }
+        guard let next = (ends + [rings.next].compactMap(\.self)).min() else {
             wake = nil
             return
         }

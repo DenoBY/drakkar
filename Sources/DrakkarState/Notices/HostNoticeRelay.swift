@@ -40,7 +40,7 @@ extension AgentRuns: HostNoticeAgents {}
 
 @MainActor
 protocol HostNoticeAgentNotices: AnyObject {
-    func notifyAgent(_ kind: AgentStateNotice.Kind, of pane: PaneModel) -> UUID?
+    func notifyAgent(_ kind: AgentStateNotice.Kind, of pane: PaneModel, about news: NoticeNews) -> UUID?
 }
 
 extension AppNotices: HostNoticeAgentNotices {}
@@ -77,6 +77,9 @@ package final class HostNoticeRelay {
     weak var app: (any HostNoticeRelayApp)?
     let asks: PendingAsksStore
     let terminalCovers = TerminalCovers()
+    private lazy var presence = UserPresenceTelling { [weak self] in
+        self?.app?.noticeCenter.sinceLastInput() ?? UserPresence.awayAfter
+    }
     /// Gets what the servers posted: their notices as they come and go, and what they posted while this Mac was away.
     package weak var delegate: (any HostNoticeRelayDelegate)?
     /// How long an agent's notice waits for its pane to show the status it tells: past it, it shows anyway.
@@ -133,6 +136,7 @@ package final class HostNoticeRelay {
         questionsInSight = [:]
         asks.stop()
         terminalCovers.stop()
+        presence.stop()
     }
 
     /// The servers' caches were read: their feeds may start.
@@ -157,6 +161,7 @@ package final class HostNoticeRelay {
         }
         asks.follow(wanted)
         terminalCovers.follow(wanted)
+        presence.follow(wanted)
         for (id, feed) in feeds where wanted[id] !== feed.client {
             feed.stop()
             feeds[id] = nil
@@ -167,6 +172,7 @@ package final class HostNoticeRelay {
                 client: client,
                 position: position(of: id),
                 onDelivery: { [weak self] delivery in self?.take(delivery, of: id) },
+                onShown: { [weak self] shown in self?.take(shown) },
                 onPosition: { [weak self] position in self?.keep(position, of: id) }
             )
             feeds[id] = feed
@@ -202,6 +208,10 @@ package final class HostNoticeRelay {
         // What this Mac's own host kept from before the app started is old news: its agents ended with it.
         guard host != app.services.thisMacId, !delivery.complete, !delivery.missed.isEmpty else { return }
         delegate?.cameBack(host: host, NoticeSummary(of: delivery.missed))
+    }
+
+    private func take(_ shown: NoticeShown) {
+        app?.noticeCenter.shownOnDevice(shown.inboxItem.map(NoticeNews.inboxItem) ?? .host(shown.id))
     }
 
     /// Shows an agent's notice as the window shows its own, once the pane shows the status it tells; a server's agent
@@ -242,7 +252,7 @@ package final class HostNoticeRelay {
 
     private func show(_ kind: AgentStateNotice.Kind, of pane: PaneModel, key: Key) {
         guard let app else { return }
-        guard let local = app.agentNotices.notifyAgent(kind, of: pane) else {
+        guard let local = app.agentNotices.notifyAgent(kind, of: pane, about: .host(key.id)) else {
             if kind == .needsYou, !pane.isQuietAfterRestore { return askAgainOnceAway(pane, key: key) }
             // Not shown: the user looks at the agent, or it is a restored session's old news. Over on every client.
             feeds[key.host]?.dismiss([key.id])
@@ -270,7 +280,9 @@ package final class HostNoticeRelay {
         let left = app.noticeCenter.timeUntilUserIsAway
         guard left == .zero else { return left }
         questionsInSight[key] = nil
-        if let local = app.agentNotices.notifyAgent(.needsYou, of: pane) { remember(local, for: key) }
+        if let local = app.agentNotices.notifyAgent(.needsYou, of: pane, about: .host(key.id)) {
+            remember(local, for: key)
+        }
         return nil
     }
 
@@ -316,7 +328,8 @@ package final class HostNoticeRelay {
                 tabTitle: notice.title ?? folder,
                 agent: notice.agent
             ),
-            in: project.flatMap(app.windowsApp.project(at:)).flatMap(app.noticeWindow(for:)) ?? app.appNoticeWindow
+            in: project.flatMap(app.windowsApp.project(at:)).flatMap(app.noticeWindow(for:)) ?? app.appNoticeWindow,
+            about: .host(key.id)
         )
         remember(local, for: key)
     }
