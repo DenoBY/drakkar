@@ -65,6 +65,13 @@
             }
 
             func pass(_ time: Duration) async {
+                // Moved before the engine's timer sleeps, the clock would have it sleep past its moment.
+                #expect(
+                    await eventually {
+                        let isTimed = await host.engine.isolated { $0.pushes.desk.next != nil }
+                        return clock.sleeping == (isTimed ? 1 : 0)
+                    }
+                )
                 clock.advance(by: time)
                 #expect(
                     await eventually {

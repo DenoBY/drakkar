@@ -65,8 +65,9 @@ final class UserPresenceTelling {
         guard looking == nil else { return }
         looking = Task { [weak self, sleep] in
             while (try? await sleep(Self.lookInterval)) != nil {
-                guard let self else { return }
-                for host in Array(following.keys) { await tell(host) }
+                guard let hosts = self?.following.keys else { return }
+                // Not one after another: a server that does not answer would leave the others without the word.
+                for host in hosts { Task { await self?.tell(host) } }
             }
         }
     }
