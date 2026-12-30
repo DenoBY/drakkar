@@ -196,7 +196,7 @@ import Testing
             let path = try #require(pastes.pathOfFirst(old))
             let longAgo = timeval(tv_sec: Int(Date().timeIntervalSince1970) - 8 * 24 * 3600, tv_usec: 0)
             #expect(utimes(path, [longAgo, longAgo]) == 0)
-            pastes.removeUnreadFirst()
+            _ = try pastes.keepFirst([1], named: "b")
             #expect(pastes.pathOfFirst(old) == nil && pastes.pathOfFirst(new) != nil)
         }
 

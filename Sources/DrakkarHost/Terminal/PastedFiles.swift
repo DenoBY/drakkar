@@ -48,6 +48,7 @@ package struct PastedFiles: Sendable {
     package var first: FirstFiles { FirstFiles(inPastes: folder) }
 
     package func keepFirst(_ bytes: [UInt8], named name: String) throws -> UUID {
+        removeUnreadFirst()
         let kept = firstFolders
         let taken = kept.reduce(0) { $0 + Int(Self.file(in: $1).flatMap(Self.status)?.st_size ?? 0) }
         guard kept.count < Self.mostFirstFiles, taken + bytes.count <= Self.mostFirstBytes else {
