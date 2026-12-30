@@ -145,7 +145,8 @@ import Testing
 
         @Test func theFirstMessageGoesWithTheFilesOfADevice() async throws {
             let folder = try TempFolder()
-            let mac = try await Mac(files: PastedFiles(folder: folder.url)) { _ in Self.told("p1", nil) }
+            let pastes = PastedFiles(folder: folder.url)
+            let mac = try await Mac(files: pastes) { _ in Self.told("p1", nil) }
             let files = [try await mac.upload("../my photo.jpg"), try await mac.upload("log.txt", [2, 3])]
             let new = AgentBeginning.newWorkspace(project: mac.shop.id)
             for (what, text) in [(new, "Fix it"), (.scratch, " "), (new, nil)] {
@@ -155,11 +156,11 @@ import Testing
                     return
                 }
             }
-            let paths = FirstFiles.paths(in: mac.begun[0].text ?? "")
+            let paths = pastes.first.named(in: mac.begun[0].text ?? "")
             #expect(paths.map { FileManager.default.contents(atPath: $0) } == [Data([1]), Data([2, 3])])
             #expect(paths.first?.hasSuffix("/my_photo.jpg") == true)
             #expect(mac.begun[0].text == (["Fix it"] + paths).joined(separator: "\n"))
-            #expect(mac.begun[1].text.map(FirstFiles.paths) == paths)
+            #expect(mac.begun[1].text.map(pastes.first.named) == paths)
             let names = mac.begun.map { begin -> String? in
                 if case .newWorkspace(_, let name, _) = begin.place { name } else { nil }
             }

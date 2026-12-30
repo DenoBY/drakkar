@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -52,6 +53,7 @@ enum HostAgentLaunch {
         /// True when the session to resume lies in the folder named after the workspace's id, where a move put it.
         var sessionByWorkspaceID: Bool
         var automationSession: AutomationSessionLaunch?
+        var firstFiles: FirstFiles?
     }
 
     /// The terminal that runs the agent of `params`.
@@ -86,6 +88,7 @@ enum HostAgentLaunch {
         let request = AgentCommandRequest(
             session: params.session,
             addedFolders: added,
+            filesReadWithoutAsking: params.session.prompt.flatMap { parts.firstFiles?.named(in: $0) } ?? [],
             profile: profile,
             folder: cwd,
             flowFolders: parts.flowFolders,

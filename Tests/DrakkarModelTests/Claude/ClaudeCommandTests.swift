@@ -24,24 +24,28 @@ import Testing
     }
 
     @Test(arguments: [AgentLaunchProfile.regular, .clean(permissionMode: .manual)])
-    func itReadsTheFilesOfItsFirstMessageWithoutAsking(_ profile: AgentLaunchProfile) throws {
-        let file = "/private/tmp/pastes/first_files/\(UUID().uuidString)/photo.jpg"
-        let text = FirstFiles.text("See /etc/hosts\n/etc/first_files/x/hosts", naming: [file])
+    func itReadsWithoutAskingOnlyFilesWhosePathsAreNothingElseInARule(_ profile: AgentLaunchProfile) throws {
+        let files = ["/private/tmp/My Pastes/1/photo.jpg", "/tmp/фото.jpg"]
+        let bad = [
+            "/a),Bash(*),Read(/x", "/a/*", "/a/?", "/a/[b]", "/a/{b,c}", "/!a", "/a\\b", "/a\"b", "/a'b", "/a`b", "/a\tb",
+            "/a\u{1B}b", "/a\u{202E}b", "/a\u{A0}b", "a", "",
+        ]
         let settings = URL(filePath: "/files/settings.json")
-        let files = ClaudeLaunchFiles(settings: settings, mcpConfig: settings, cleanSettings: settings)
+        let written = ClaudeLaunchFiles(settings: settings, mcpConfig: settings, cleanSettings: settings)
         let request = AgentCommandRequest(
-            session: .request(sessionID: "s1", prompt: text),
+            session: .request(sessionID: "s1", prompt: "Look"),
             addedFolders: [],
+            filesReadWithoutAsking: files + bad,
             profile: profile,
             flowFolders: [],
-            files: AgentOwnValue(files),
+            files: AgentOwnValue(written),
             agentID: "pane-1",
             hookURL: "http://127.0.0.1:9/hook",
             token: "t0k"
         )
         let arguments = try ClaudeAgent().command(for: request).arguments
-        let rule = ["--allowedTools", "Read(/\(file))"]
-        #expect(arguments.suffix(6) == rule + ["--settings", "/files/settings.json", "--", text])
-        #expect(arguments.count { $0.hasPrefix("Read(") } == 1)
+        let rules = files.flatMap { ["--allowedTools", "Read(/\($0))"] }
+        #expect(arguments.suffix(8) == rules + ["--settings", "/files/settings.json", "--", "Look"])
+        #expect(arguments.count { $0.hasPrefix("Read(") } == 2 && !arguments.contains { $0.contains("Bash") })
     }
 }

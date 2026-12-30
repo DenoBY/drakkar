@@ -7,6 +7,7 @@ package struct ClaudeAdapter: AgentAdapter {
     package let agent: any AgentDefinition = ClaudeAgent()
     package let locator: any AgentLocator
     private let writeHookFiles: @Sendable (HookEndpoint, _ env: [String: String]) throws -> ClaudeLaunchFiles
+    private let firstFiles: FirstFiles?
     private let userSettings: @Sendable (_ environment: [String: String]) -> [String: String]
 
     /// Creates the adapter.
@@ -18,11 +19,14 @@ package struct ClaudeAdapter: AgentAdapter {
     ///     only when the hook file was not written.
     ///   - userSettings: The proxy variables of `env` in the user's own `settings.json`, as `claude` started in an
     ///     environment finds it (``ClaudeSettingsEnvironment/variables(environment:)``); none by default.
+    ///   - firstFiles: The files of the first message, which `claude` reads without asking.
     package init(
         locator: any AgentLocator,
         writeHookFiles: @escaping @Sendable (HookEndpoint, _ env: [String: String]) throws -> ClaudeLaunchFiles,
-        userSettings: @escaping @Sendable (_ environment: [String: String]) -> [String: String] = { _ in [:] }
+        userSettings: @escaping @Sendable (_ environment: [String: String]) -> [String: String] = { _ in [:] },
+        firstFiles: FirstFiles? = nil
     ) {
+        self.firstFiles = firstFiles
         self.locator = locator
         self.writeHookFiles = writeHookFiles
         self.userSettings = userSettings
@@ -47,6 +51,7 @@ package struct ClaudeAdapter: AgentAdapter {
         return ClaudeLauncher(
             endpoint: endpoint,
             files: files,
+            firstFiles: firstFiles,
             environment: environment
         )
     }

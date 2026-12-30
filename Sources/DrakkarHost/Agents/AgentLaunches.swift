@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -11,6 +12,7 @@ struct AgentLaunches: Sendable {
     let adapters: HostAgentAdapters
     let files: AgentLaunchFileKeeper
     let sessions: AutomationSessions
+    let firstFiles: FirstFiles?
 
     /// The terminal of the agent `params` asks the host to launch.
     ///
@@ -79,7 +81,8 @@ struct AgentLaunches: Sendable {
                 flowFolders: flowFolders,
                 environment: secrets.filter { !$0.key.hasPrefix("DRAKKAR_") }
                     .merging(setup.agentEnvironment()) { _, setup in setup },
-                sessionByWorkspaceID: Self.liesByWorkspaceID(params, setup: setup)
+                sessionByWorkspaceID: Self.liesByWorkspaceID(params, setup: setup),
+                firstFiles: firstFiles
             )
         )
         if let scratchFolder { engine.startedInScratch(params.placement.agentID, folder: scratchFolder) }

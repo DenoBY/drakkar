@@ -45,7 +45,7 @@ package struct PastedFiles: Sendable {
     private static let mostFirstBytes = 2 << 30
     private static let mostFirstFiles = 2000
 
-    private var firstFiles: URL { folder.appending(path: FirstFiles.folderName, directoryHint: .isDirectory) }
+    package var first: FirstFiles { FirstFiles(inPastes: folder) }
 
     package func keepFirst(_ bytes: [UInt8], named name: String) throws -> UUID {
         let kept = firstFolders
@@ -54,7 +54,7 @@ package struct PastedFiles: Sendable {
             throw HostError.refused(.noRoom)
         }
         let id = UUID()
-        let own = firstFiles.appending(path: id.uuidString, directoryHint: .isDirectory)
+        let own = first.folder.appending(path: id.uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(
             at: own,
             withIntermediateDirectories: true,
@@ -67,7 +67,7 @@ package struct PastedFiles: Sendable {
 
     /// The path has no links: Claude allows a file only when a rule names it and what it links to.
     package func pathOfFirst(_ id: UUID) -> String? {
-        let own = firstFiles.appending(path: id.uuidString, directoryHint: .isDirectory)
+        let own = first.folder.appending(path: id.uuidString, directoryHint: .isDirectory)
         return Self.file(in: own).flatMap { PathKey.realIfPresent($0) }
     }
 
@@ -80,9 +80,10 @@ package struct PastedFiles: Sendable {
     }
 
     private var firstFolders: [URL] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: firstFiles.path(percentEncoded: false))) ?? []
+        let kept = first.folder.path(percentEncoded: false)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: kept)) ?? []
         return names.filter { UUID(uuidString: $0) != nil }
-            .map { firstFiles.appending(path: $0, directoryHint: .isDirectory) }
+            .map { first.folder.appending(path: $0, directoryHint: .isDirectory) }
     }
 
     private static func file(in folder: URL) -> URL? {
