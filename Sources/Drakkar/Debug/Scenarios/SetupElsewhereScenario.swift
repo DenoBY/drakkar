@@ -144,6 +144,7 @@ enum SetupElsewhereScenario {
             let told = try await stage.require(.running, .comes)
             try s.check(told.setup.actions == [.stop], "Stop offered", got: "\(told.setup.actions)")
         }
+        try await s.quitForNextLaunch(from: stage.window)
     }
 
     // MARK: - Second launch
