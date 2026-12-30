@@ -38,6 +38,7 @@ struct OpenTabsTellingTests {
         #expect(await eventually { await told(harness).map { [$0.name] + $0.tabs.map(\.title) } == listed(project) })
         let places = await told(harness)
         #expect(places.first?.address == .main(project: id))
+        #expect(places.allSatisfy { $0.project == id })
         #expect(places.first?.tabs.map(\.id) == [first.id, second.id])
         #expect(places.first?.tabs.map(\.title) == ["New session", "New session 2"])
         #expect(places.last?.note == project.rowNote(for: workspace))

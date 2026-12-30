@@ -133,6 +133,7 @@ extension ProjectStore {
             let note = copy.isMain ? mainRowNote : copy.isWorkspace ? noteWithoutCommands(for: copy) : ""
             return OpenPlace(
                 address: address(of: copy, ofProject: id) ?? .agent(agentID),
+                project: id,
                 name: copy.isMain ? mainRowName : copy.name,
                 note: note.isEmpty ? nil : note,
                 tabs: tabs
