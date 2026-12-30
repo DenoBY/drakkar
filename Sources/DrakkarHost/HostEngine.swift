@@ -544,7 +544,7 @@ package actor HostEngine {
     }
 
     private func wentOut(_ stream: UInt32, to key: ObjectIdentifier) {
-        clients[key]?.unsentStreams.remove(stream)
+        clients[key]?.unread.taken(stream)
     }
 
     /// Delivers the outcome of `call` and tells the subscribers of what it changed.
@@ -643,9 +643,14 @@ package actor HostEngine {
             clients[key] = client
             send(RPCFailure(id: id, error: error), on: connection)
         case .streamed(let bytes):
+            let device = client.peer.device
+            let unread = clients.values.filter { $0.peer.device == device }.map(\.unread)
+            guard device == nil || UnreadAnswers.mayAdd(bytes.count, to: unread) else {
+                return deliver(.failure(RPCErrorObject(.refused(.tooMuchAtOnce))), to: id, from: key)
+            }
             let stream = client.nextStream
             client.nextStream += 1
-            if client.peer.device != nil { client.unsentStreams.insert(stream) }
+            if device != nil { client.unread.add(stream, size: bytes.count) }
             clients[key] = client
             reply(id, StreamedAnswer(streamId: stream), on: connection)
             // swiftlint:disable:next unowned_task - the call's own work
@@ -660,7 +665,7 @@ package actor HostEngine {
             client.nextStream += 1
             let live = LiveStream(id: stream, connection: connection)
             client.liveStreams[stream] = live
-            if client.peer.device != nil { client.unsentStreams.insert(stream) }
+            if client.peer.device != nil { client.unread.add(stream) }
             client.live[stream] = Task {
                 await run(live)
                 self.stopped(live, from: key)
@@ -1003,9 +1008,9 @@ private struct Client {
     let standing = Standing()
     /// A client may repeat an id, so ``running`` does not tell how many run.
     var callCount = 0
-    var unsentStreams: Set<UInt32> = []
+    var unread = UnreadAnswers()
 
-    var workCount: Int { callCount + unsentStreams.count }
+    var workCount: Int { callCount + unread.count }
 }
 
 private final class Standing: Sendable {

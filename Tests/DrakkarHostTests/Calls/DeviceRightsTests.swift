@@ -333,6 +333,43 @@ struct DeviceWorkTests {
         #expect(await eventually { try await load(5000) != nil })
     }
 
+    @Test func largeAnswersTheDeviceDoesNotTakeAreFew() async throws {
+        let host = InProcessHost()
+        let project = try await host.knownProject()
+        let size = 9 << 20
+        try await host.addTask("t", body: String(repeating: "b", count: size), to: project)
+        var configuration = FrameConnection.Configuration.inMemory
+        configuration.orphanTimeout = .seconds(3600)
+        let devices = [
+            try await RawDevice(host, configuration: configuration),
+            try await RawDevice(host, configuration: configuration),
+        ]
+        func load(_ number: Int, by device: RawDevice) async throws -> UInt32? {
+            let request = RPCRequest(
+                id: RequestID(rawValue: Int64(number)),
+                method: "backlog.load",
+                params: BacklogCall.load(project: project)
+            )
+            let answer = try await device.message(after: request)
+            if let refused = try? RPCCoding.decode(RPCFailure.self, from: answer) {
+                #expect(refused.error.data == .refused(.tooMuchAtOnce))
+                return nil
+            }
+            return try RPCCoding.decode(RPCSuccess<StreamedAnswer>.self, from: answer).result.streamId
+        }
+        let most = DeviceRights.mostUnreadBytes / size
+        var streams: [(device: RawDevice, id: UInt32)] = []
+        for number in 0..<most + 3 {
+            let device = devices[number % 2]
+            if let stream = try await load(10 + number, by: device) { streams.append((device, stream)) }
+        }
+        #expect(streams.count == most)
+        let other = try await RawDevice(host, as: .otherDevice, configuration: configuration)
+        #expect(try await load(50, by: other) != nil)
+        for stream in streams { await stream.device.discard(stream.id) }
+        #expect(await eventually { try await load(60, by: devices[0]) != nil })
+    }
+
     @Test(arguments: [true, false])
     func callBegunBeforeItsDeviceWentIsNotRun(hasKey: Bool) async throws {
         let git = HeldGit()

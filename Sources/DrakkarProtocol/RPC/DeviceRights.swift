@@ -59,6 +59,8 @@ package enum DeviceRights {
     package static let mostKeptChanges = 2 * mostWork
     /// More than the relay lets through in one burst: only a device that floods the host gets here.
     package static let mostUnreadMessages = 2048
+    /// Of the answers a device has not taken yet: an answer may have megabytes, and it may ask for ``mostWork``.
+    package static let mostUnreadBytes = 64 << 20
 
     package static let uploadPatience: Duration = .seconds(30)
 
