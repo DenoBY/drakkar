@@ -10,16 +10,6 @@ package struct AgentSayParams: Codable, Hashable, Sendable {
     }
 }
 
-package struct AgentModelParams: Codable, Hashable, Sendable {
-    package var agentID: String
-    package var model: String
-
-    package init(agentID: String, model: String) {
-        self.agentID = agentID
-        self.model = model
-    }
-}
-
 package struct AgentInterruptParams: Codable, Hashable, Sendable {
     package var agentID: String
 
@@ -57,10 +47,6 @@ extension HostError.RefusalReason {
 
 extension RPCMethod where Params == AgentSayParams, Result == AgentHandAnswer {
     package static var agentSay: Self { Self("agent.say", changesState: true) }
-}
-
-extension RPCMethod where Params == AgentModelParams, Result == Empty {
-    package static var agentModelSet: Self { Self("agent.model.set", changesState: true) }
 }
 
 extension RPCMethod where Params == AgentInterruptParams, Result == AgentInterruptAnswer {

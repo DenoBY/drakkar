@@ -190,13 +190,6 @@ struct AgentService: CallService {
                 isStarting: false
             )
             return .value(AgentHandAnswer(isTaken: isTaken))
-        case RPCMethod.agentModelSet.name:
-            let params = try call.params(AgentModelParams.self)
-            guard AgentModelName.isUsable(params.model) else { throw HostError.refused(.modelNotOffered) }
-            let place = try said.begin(of: call.peer, atMost: call.peer.mostMessages)
-            defer { place.end() }
-            try await (try engine()).setModel(params.model, ofAgent: params.agentID, from: call.peer.device)
-            return .value(Empty())
         case RPCMethod.agentBegin.name:
             let params = try call.params(AgentBeginParams.self)
             try Self.check([params.text, params.name, params.model].compactMap(\.self), from: call.peer)

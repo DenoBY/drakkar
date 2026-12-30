@@ -1,5 +1,4 @@
 import DrakkarModel
-import DrakkarProtocol
 
 extension HostEngine {
     /// Hands the agent `agentID` a text of the user through its adapter's courier, whatever its turn does: the agent keeps it until
@@ -15,14 +14,5 @@ extension HostEngine {
         )
         guard let courier = adapters[followedAgent(of: agentID)]?.courier(to: recipient) else { return false }
         return await courier(text)
-    }
-
-    func give(model: String, toAgent agentID: String) async throws(HostError) {
-        guard let turn = openTurns[agentID], turn.exit == nil else { throw .notFound }
-        let seat = AgentSeat(pane: agentID, session: turn.sessionID)
-        guard let set = adapters[followedAgent(of: agentID)]?.modelSetter(for: seat) else {
-            throw .refused(.notOnThisMachine)
-        }
-        try await set(model)
     }
 }

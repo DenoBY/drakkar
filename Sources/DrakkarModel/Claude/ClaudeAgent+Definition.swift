@@ -29,8 +29,7 @@ extension ClaudeAgent {
     package var takesTypedText: Bool { true }
     package var minimumVersion: AgentVersion? { nil }
     package var updateCommand: String { "claude update" }
-    /// Its `/model <name>` changes the model of every new session too.
-    package var abilities: Set<AgentAbility> { Set(AgentAbility.allCases).subtracting([.modelOfChat]) }
+    package var abilities: Set<AgentAbility> { Set(AgentAbility.allCases) }
     package var instructionFiles: String { "CLAUDE.md, skills, agents and commands" }
     package var instructionFolders: [String] { ["~/.claude"] }
     package var profile: AgentProfile { Self.profile }
