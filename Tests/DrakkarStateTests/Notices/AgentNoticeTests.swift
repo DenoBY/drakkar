@@ -105,7 +105,7 @@ struct AgentNoticeTests {
         let agent = try #require(await hiddenAgent(harness))
         harness.store.appWindows.keyWindowID = harness.store.appWindows.window(of: agent.project)?.id
         agent.project.tabState.activate(agent.tab)
-        harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter - .milliseconds(20)
+        harness.userInput.sinceLast = UserPresence.awayAfter - .milliseconds(20)
         askPermission(harness, agent.pane)
         await harness.noticesTold()
         #expect(harness.store.notices.isEmpty)
@@ -113,15 +113,15 @@ struct AgentNoticeTests {
             ClaudeHookEvent(name: .postToolUse, sessionID: agent.pane.hookSession, agentID: agent.pane.agentID)
         )
         await harness.noticesTold()
-        harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter
+        harness.userInput.sinceLast = UserPresence.awayAfter
         try await Task.sleep(for: .milliseconds(100))
         #expect(harness.store.notices.isEmpty)
 
-        harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter - .milliseconds(20)
+        harness.userInput.sinceLast = UserPresence.awayAfter - .milliseconds(20)
         askPermission(harness, agent.pane)
         await harness.noticesTold()
         #expect(harness.store.notices.isEmpty)
-        harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter
+        harness.userInput.sinceLast = UserPresence.awayAfter
         #expect(await eventually { harness.store.notices.map(\.kind) == [.needsYou] })
     }
 

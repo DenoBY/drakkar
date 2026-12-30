@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
@@ -28,8 +29,7 @@ package final class NoticeCenter {
     ///
     /// In the background notices go to macOS instead of the stacks.
     @ObservationIgnored package var isAppActive = true
-    package static let userIsAwayAfter = Duration.seconds(120)
-    @ObservationIgnored private let sinceLastInput: @Sendable () -> Duration
+    @ObservationIgnored let sinceLastInput: @Sendable () -> Duration
     /// The app state that knows the unsolved problems and what actions still act on, and gets the sounds, the banners
     /// and the notices the user answered.
     @ObservationIgnored package weak var domain: (any NoticeDomain)?
@@ -133,7 +133,7 @@ package final class NoticeCenter {
 
     var userIsAway: Bool { timeUntilUserIsAway == .zero }
 
-    var timeUntilUserIsAway: Duration { max(.zero, Self.userIsAwayAfter - sinceLastInput()) }
+    var timeUntilUserIsAway: Duration { max(.zero, UserPresence.awayAfter - sinceLastInput()) }
 
     // MARK: - Posting
 

@@ -124,7 +124,7 @@ extension AppNotices: AgentViewer {
 
 extension AppNotices {
     /// Tells the user that the agent of `pane` needs them, finished or failed, as its host told, unless they look at
-    /// it: in its tab, Scratch or the Inbox, with a key or the mouse used within ``NoticeCenter/userIsAwayAfter``.
+    /// it: in its tab, Scratch or the Inbox, with a key or the mouse used within ``UserPresence/awayAfter``.
     ///
     /// The category's settings say where: the window, a macOS banner while Drakkar is in the background, or
     /// only the history.

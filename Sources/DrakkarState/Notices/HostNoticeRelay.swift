@@ -77,6 +77,9 @@ package final class HostNoticeRelay {
     weak var app: (any HostNoticeRelayApp)?
     let asks: PendingAsksStore
     let terminalCovers = TerminalCovers()
+    private lazy var presence = UserPresenceTelling { [weak self] in
+        self?.app?.noticeCenter.sinceLastInput() ?? UserPresence.awayAfter
+    }
     /// Gets what the servers posted: their notices as they come and go, and what they posted while this Mac was away.
     package weak var delegate: (any HostNoticeRelayDelegate)?
     /// How long an agent's notice waits for its pane to show the status it tells: past it, it shows anyway.
@@ -133,6 +136,7 @@ package final class HostNoticeRelay {
         questionsInSight = [:]
         asks.stop()
         terminalCovers.stop()
+        presence.stop()
     }
 
     /// The servers' caches were read: their feeds may start.
@@ -157,6 +161,7 @@ package final class HostNoticeRelay {
         }
         asks.follow(wanted)
         terminalCovers.follow(wanted)
+        presence.follow(wanted)
         for (id, feed) in feeds where wanted[id] !== feed.client {
             feed.stop()
             feeds[id] = nil

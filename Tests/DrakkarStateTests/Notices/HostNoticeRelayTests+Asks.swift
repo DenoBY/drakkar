@@ -125,7 +125,7 @@
 
         @Test func aQuestionInSightOfAUserWhoIsAwayIsToldAndHeldUntilTheyAreBack() async throws {
             let app = try await Asked(isTabInFront: true)
-            app.harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter
+            app.harness.userInput.sinceLast = UserPresence.awayAfter
             let question = await app.ask()
             #expect(app.kinds == [.needsYou])
             #expect(await question.isHeld())
