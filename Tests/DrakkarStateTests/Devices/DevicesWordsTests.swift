@@ -86,6 +86,6 @@ struct DevicesWordsTests {
     }
 
     @Test func theAddressToGetTheAppAtOpensItsPage() {
-        #expect(DevicesWords.installPage?.absoluteString == "https://drakkar.run/iphone")
+        #expect(DevicesWords.installPage?.absoluteString == "https://drakkar.run/mobile")
     }
 }

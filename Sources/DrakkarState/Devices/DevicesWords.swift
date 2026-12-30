@@ -12,7 +12,7 @@ package enum DevicesWords {
     package static let install: [(text: String, isStrong: Bool)] = [
         ("Get ", false), ("Drakkar", true), (" for iPhone at ", false),
     ]
-    package static let installAddress = "drakkar.run/iphone"
+    package static let installAddress = "drakkar.run/mobile"
     package static let installPage = URL(string: "https://\(installAddress)")
     package static let scan = "Open it and scan this code"
     package static let alreadyInstalled = "Already have it? Open Settings › Machines there and tap +"
