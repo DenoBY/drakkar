@@ -49,6 +49,51 @@ struct ClaudeHookTranslatorTests {
         try hook("Stop", session: session, #""background_tasks":[\#(tasks.joined(separator: ","))]"#)
     }
 
+    @Test(
+        "What a tool does names its file, its command or what it looks for",
+        arguments: [
+            ("Edit", #""file_path":"/shop/src/CouponField.vue","old_string":"a""#, "Edit CouponField.vue"),
+            ("MultiEdit", #""file_path":"/shop/a b.txt""#, "Edit a b.txt"),
+            ("NotebookEdit", #""notebook_path":"/shop/run.ipynb""#, "Edit run.ipynb"),
+            ("Write", #""file_path":"notes.txt""#, "Write notes.txt"),
+            ("Read", #""file_path":"/shop/README.md""#, "Read README.md"),
+            ("Bash", #""command":"swift test""#, "swift test"),
+            ("Bash", #""command":"cd /tmp/repo && export A=b && \n npm  test\nnpm run lint""#, "npm test"),
+            ("Bash", #""command":"cd /tmp && ls""#, "cd /tmp && ls"),
+            ("Bash", #""command":"  ""#, "Bash"),
+            ("Grep", #""pattern":"coupon\\w+","path":"/shop""#, #"Search coupon\w+"#),
+            ("Glob", #""pattern":"**/*.vue""#, "Search **/*.vue"),
+            ("WebSearch", #""query":"vat rounding""#, "Search vat rounding"),
+            ("WebFetch", #""url":"https://example.com/a?key=1""#, "WebFetch"),
+            ("Edit", #""file_path":7"#, "Edit"),
+            ("mcp__drakkar__backlog_list", "", "drakkar › backlog_list"),
+        ]
+    )
+    func activity(tool: String, input: String, told: String) throws {
+        let translator = Translator()
+        let fields = #""tool_name":"\#(tool)","tool_input":{\#(input)}"#
+        #expect(try translator.translate(Self.hook("PreToolUse", fields))?.kind == .working(activity: told))
+        guard case .needsUser(let asked, _)? = try translator.translate(Self.hook("PermissionRequest", fields))?.kind
+        else {
+            Issue.record("not asked")
+            return
+        }
+        #expect(asked == told)
+    }
+
+    @Test("A long command is cut at a word")
+    func longActivity() throws {
+        let command = String(repeating: "word ", count: 100)
+        let kind = try Translator().translate(
+            Self.hook("PreToolUse", #""tool_name":"Bash","tool_input":{"command":"\#(command)"}"#)
+        )?.kind
+        guard case .working(let told?)? = kind else {
+            Issue.record("not told")
+            return
+        }
+        #expect(told.count <= AgentAsk.subjectLimit + 1 && told.hasSuffix("word…"))
+    }
+
     @Test("Every hook Drakkar follows comes out as its agent event, with the pane, session and subagent")
     func kinds() throws {
         let translator = Translator()
