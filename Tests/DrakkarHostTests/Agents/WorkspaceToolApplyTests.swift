@@ -448,7 +448,6 @@ struct WorkspaceToolApplyTests {
         let fixture = try await fixture()
         let engine = fixture.server.engine
         await engine.setSetupAnswerLimit(.milliseconds(100))
-        await engine.setApplyLifetime(.milliseconds(300))
         let first = try #require(await Self.trial(fixture).apply)
         let shown = await fixture.server.engine.answerClientTool(
             AgentToolParams(
@@ -473,7 +472,7 @@ struct WorkspaceToolApplyTests {
         let held = await Self.trial(fixture)
         #expect(held.apply == nil && held.text == WorkspaceSettingsWords.trialStillRuns(seconds: 0))
 
-        try await Task.sleep(for: .milliseconds(300))
+        await engine.setApplyLifetime(.zero)
         let next = try #require(await Self.trial(fixture).apply)
         #expect(next.id != first.id)
         let late = await Self.trial(fixture, applied: WorkspaceToolApplied(id: first.id, outcome: .trialFailed("busy")))
