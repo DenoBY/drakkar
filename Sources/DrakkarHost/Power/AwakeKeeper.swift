@@ -2,8 +2,9 @@ import DrakkarModel
 import DrakkarProtocol
 
 /// Keeps the machine awake while its own work goes on, when the user's setting asks for it, and lets it sleep a while
-/// after the work stops: the pause covers the gaps between an agent's turns, so the hold does not flap. An agent that
-/// waits for an answer a paired phone may give holds it too.
+/// after the work stops: the pause covers the gaps between an agent's turns, so the hold does not flap.
+///
+/// An agent that waits for an answer a paired phone may give holds it too.
 ///
 /// A process that ends releases its hold with it, so a crashed host never keeps the machine awake.
 final class AwakeKeeper {
