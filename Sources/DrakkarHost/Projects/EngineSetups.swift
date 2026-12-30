@@ -47,6 +47,7 @@ extension HostEngine: SetupsEngine {
 final class EngineSetups {
     private let projects: EngineProjects
     private var told: [(connection: ObjectIdentifier, setups: [SetupOfWorkspace])] = []
+    private(set) var folderNames: [UUID: String] = [:]
     private(set) var shown: [UUID: SetupOfWorkspace] = [:]
     private var isLookQueued = false
 
@@ -66,6 +67,7 @@ final class EngineSetups {
             if id == nil { id = await engine.workspaceID(at: setup.folder) }
             guard let id else { continue }
             known.append(SetupOfWorkspace(project: setup.project, id: id, setup: setup.setup))
+            folderNames[id] = setup.folder.lastPathComponent
         }
         told.removeAll { $0.connection == connection }
         if engine.isOpen(connection) { told.append((connection, known)) }
@@ -115,7 +117,9 @@ final class EngineSetups {
         for child in engine.childSetups.values {
             guard let id = child.start.workspaceID, let project = ids[child.start.project] ?? nil else { continue }
             now[id] = SetupOfWorkspace(project: project, id: id, setup: child.setup)
+            folderNames[id] = child.start.workspace.path.lastPathComponent
         }
+        folderNames = folderNames.filter { now[$0.key] != nil }
         let before = shown
         shown = now
         for (id, setup) in now where before[id] != setup { engine.publish(.setup(setup), key: id.uuidString) }

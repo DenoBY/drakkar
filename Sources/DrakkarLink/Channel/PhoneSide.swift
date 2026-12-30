@@ -19,7 +19,7 @@ package struct PhoneSide: ChannelSide {
 
     mutating func open(to peer: LinkPeer, at now: Duration) throws(ChannelEnd) -> ChannelNumber {
         let machine = MachineID(of: peer.relay, cryptography: cryptography)
-        let number = ChannelNumber(leading: cryptography.randomBytes(ChannelUse.byteCount))
+        let number = ChannelNumber.random(cryptography)
         let prologue = ChannelHandshake.prologue(room: room, phone: identity.publicKeys.relay, machine: peer.relay)
         do {
             var state = try HandshakeState(

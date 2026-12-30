@@ -190,7 +190,8 @@ package actor HostEngine {
         let askSources = PendingAskSources(adapters)
         awayFromTabs = AwayFromTabs(
             pendingAsks: EnginePendingAsks(askSources),
-            setups: EngineSetups(projects: serving.projects)
+            setups: EngineSetups(projects: serving.projects),
+            pushes: EnginePushes(given, standing: notices.standing)
         )
         pairedDevices = Self.pairedDevices(given, machine)
         runLog = machine.runLog
@@ -270,6 +271,7 @@ package actor HostEngine {
 
     private func forget(_ device: DeviceID) -> [Client] {
         agentActions.forget(device)
+        if isKnownRemoved(device) { pushes.forget(device) }
         return forget { $0.device == device }
     }
 
@@ -284,10 +286,9 @@ package actor HostEngine {
     }
 
     /// A channel of a device removed this moment may still be on its way here.
-    private func isRemoved(_ peer: Peer) -> Bool {
-        guard let device = peer.device else { return false }
-        return pairedDevices.isPaired(device) == false
-    }
+    private func isRemoved(_ peer: Peer) -> Bool { peer.device.map(isKnownRemoved) ?? false }
+
+    func isKnownRemoved(_ device: DeviceID) -> Bool { pairedDevices.isPaired(device) == false }
 
     private func close(_ gone: [Client]) async {
         for client in gone {
@@ -471,6 +472,9 @@ package actor HostEngine {
         case "events": answerEvents(id, method, incoming.message, from: key)
         case "notices": notices.answer(id, method, incoming.message, on: client.connection, of: self)
         case "power": awake.answer(id, method, incoming.message, on: client.connection, of: self)
+        case "push":
+            let caller = EnginePushes.Caller(id: id, peer: client.peer, connection: client.connection)
+            pushes.answer(method, incoming.message, for: caller, on: self)
         case "flows": flows.answer(id, method, incoming.message, on: client.connection, of: self)
         case DeviceCall.group[...] where devices != nil:
             let caller = DeviceRegistry.Caller(id: id, window: client.origin, connection: client.connection)
@@ -793,6 +797,7 @@ package actor HostEngine {
         for client in clients.values where client.topics.contains(topic) && client.peer.mayHear(body) {
             try? client.connection.sendRPC(json)
         }
+        pushes.take(body, key: key, on: self)
     }
 
     private func handshake() -> InitializeResult {

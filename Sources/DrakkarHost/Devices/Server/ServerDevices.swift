@@ -95,6 +95,7 @@ final class ServerDevices {
                     room: room,
                     identity: identity,
                     peer: LinkPeer(link: device.link, relay: device.relay),
+                    push: device.push,
                     machine: .server,
                     timesNamed: timesNamed[mac.owner, default: 0]
                 )

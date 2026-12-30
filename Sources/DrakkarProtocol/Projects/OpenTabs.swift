@@ -33,6 +33,8 @@ package struct OpenTabs: Codable, Hashable, Sendable {
 }
 
 package struct OpenPlace: Codable, Hashable, Sendable {
+    package static let scratchName = "Scratch"
+
     /// `nil` for Scratch.
     package var address: WorkspaceAddress?
     package var name: String

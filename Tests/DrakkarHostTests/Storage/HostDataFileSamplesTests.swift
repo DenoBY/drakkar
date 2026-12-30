@@ -160,6 +160,7 @@ struct HostDataFileSamplesTests {
         .of("workspace-runs.json") { try await some(WorkspaceRunFile(folder: $0, log: .silent).file) },
         .of("agent-starts.json") { try state(EngineChildStarts.File.self, EngineChildStarts.fileName, in: $0) },
         .of("devices.json") { try some(DeviceBookFile(folder: $0, log: .silent).stored) },
+        .of("pushes.json") { try state(PushesFile.self, PushesFile.name, in: $0) },
         .of("trusted-macs.json") { ServerDeviceFiles(folder: $0).macsFile },
         .of("device-keys.json") { ServerDeviceFiles(folder: $0).keysFile },
     ]

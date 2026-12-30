@@ -39,7 +39,7 @@ package protocol ScratchWindowDelegate: AnyObject {
 @Observable
 package final class ScratchStore {
     /// The window's name.
-    package static let name = "Scratch"
+    package static let name = OpenPlace.scratchName
     /// The title of a session that has no transcript yet.
     package static let newSessionTitle = PaneModel.newSessionTitle
 
