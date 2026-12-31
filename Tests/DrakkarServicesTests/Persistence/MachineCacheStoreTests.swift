@@ -319,6 +319,48 @@ struct MachineCacheStoreTests {
         #expect(await FileMachineCache(folder: AppSupportFolder(url: folder.url)).load(host) == read)
     }
 
+    @Test func aServerForgottenLosesItsFolderAndItsNeighbourKeepsEveryByte() async throws {
+        let folder = try TempFolder()
+        let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
+        let (gone, kept) = (HostID(rawValue: "6f1c"), HostID(rawValue: "7a2d"))
+        let cache = MachineCache(
+            places: [PlaceSnapshot(root: "/srv/sundial", home: "/home/dev", branch: "main")],
+            notices: NoticePlace(journal: UUID(), seq: 42)
+        )
+        await store.save(cache, for: gone)
+        await store.save(cache, for: kept)
+        _ = try folder.write("a copy", to: "machines/6f1c/cache.v6.json")
+
+        await store.forget(gone)
+        await store.forget(gone)
+        await store.forget(HostID(rawValue: ".."))
+        await store.forget(HostID(rawValue: ""))
+        let machines = folder.url.appending(path: "machines").path(percentEncoded: false)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: machines) == ["7a2d"])
+        #expect(await store.load(kept) == cache)
+
+        await store.save(cache, for: gone)
+        #expect(await store.load(gone) == cache)
+    }
+
+    @Test func aLinkInPlaceOfAServersFolderStaysWithWhatItLeadsTo() async throws {
+        let (folder, outside) = (try TempFolder(), try TempFolder())
+        _ = try outside.write("mine", to: "6f1c/cache.json")
+        let files = FileManager.default
+        let machines = folder.url.appending(path: "machines", directoryHint: .notDirectory)
+        try files.createDirectory(at: machines, withIntermediateDirectories: true)
+        let link = machines.appending(path: "6f1c", directoryHint: .notDirectory)
+        try files.createSymbolicLink(at: link, withDestinationURL: outside.url.appending(path: "6f1c"))
+        let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
+        await store.forget(HostID(rawValue: "6f1c"))
+        #expect(try files.contentsOfDirectory(atPath: machines.path(percentEncoded: false)) == ["6f1c"])
+
+        try files.removeItem(at: machines)
+        try files.createSymbolicLink(at: machines, withDestinationURL: outside.url)
+        await store.forget(HostID(rawValue: "6f1c"))
+        #expect(files.fileExists(atPath: outside.url.appending(path: "6f1c/cache.json").path(percentEncoded: false)))
+    }
+
     @Test func notesHeldForAPlaceOutliveALostCache() async throws {
         let folder = try TempFolder()
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))

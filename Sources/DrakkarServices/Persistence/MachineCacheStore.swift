@@ -187,11 +187,14 @@ package protocol MachineCacheStoring: Sendable {
     func load(_ host: HostID) async -> MachineCache?
     /// Keeps `cache` for the server `host` in place of what was.
     func save(_ cache: MachineCache, for host: HostID) async
+    func forget(_ host: HostID) async
 }
 
 /// What this Mac last knew of each machine, in `machines/<host id>/` of the data folder: the cache in `cache.json`,
 /// the notes held for its places in `held-notes.json`, what this Mac read and told of it in `seen.json`.
 package actor FileMachineCache: MachineCacheStoring {
+    private static let foldersName = "machines"
+
     private let folder: URL
     /// The files of each server this run must not write over: of another layout, unreadable, or the source of a split
     /// not yet written apart.
@@ -205,7 +208,7 @@ package actor FileMachineCache: MachineCacheStoring {
 
     /// - Parameter folder: Drakkar's data folder.
     package init(folder: AppSupportFolder) {
-        self.folder = folder.url.appending(path: "machines", directoryHint: .isDirectory)
+        self.folder = folder.url.appending(path: Self.foldersName, directoryHint: .isDirectory)
     }
 
     package func load(_ host: HostID) -> MachineCache? {
@@ -268,6 +271,30 @@ package actor FileMachineCache: MachineCacheStoring {
             MachineCacheFile(places: places, inbox: cache.inbox, automations: cache.automations),
             to: cacheFile(in: folder)
         )
+    }
+
+    package func forget(_ host: HostID) {
+        keptFiles[host] = nil
+        // A link in place of either folder may lead out of the data folder.
+        guard let folder = folder(of: host), Self.isFolder(self.folder), Self.isFolder(folder) else { return }
+        do {
+            try FileManager.default.removeItem(atPath: PathKey.plain(folder))
+            Self.log.notice("What was kept of a server was removed", detail: host.rawValue)
+        } catch {
+            Self.log.error("What was kept of a server was not removed", error: error, context: host.rawValue)
+        }
+    }
+
+    static func hosts(in folder: AppSupportFolder) -> [HostID] {
+        let machines = folder.url.appending(path: foldersName, directoryHint: .isDirectory)
+        guard isFolder(machines) else { return [] }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: PathKey.plain(machines))) ?? []
+        return names.map(HostID.init(rawValue:))
+    }
+
+    private static func isFolder(_ url: URL) -> Bool {
+        let kind = try? FileManager.default.attributesOfItem(atPath: PathKey.plain(url))[.type] as? FileAttributeType
+        return kind == .typeDirectory
     }
 
     /// The content of `file` and the version it was read at, written at once when it came from the file it was split

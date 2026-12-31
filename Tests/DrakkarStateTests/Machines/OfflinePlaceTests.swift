@@ -269,6 +269,40 @@ struct OfflinePlaceTests {
         await opened.server.client.disconnect()
     }
 
+    @Test func aServerRemovedWhileAwayLosesWhatThisMacKeptOfItAndItsNeighbourKeepsAll() async throws {
+        let opened = try await opened()
+        let (store, host) = (opened.harness.store, opened.result.hostId)
+        let neighbour = HostID(rawValue: "neighbour")
+        var saved = SavedServer(name: "dev-2", address: "dev@dev-2")
+        saved.hostId = neighbour.rawValue
+        // A client of its own, never connected: notices read through a live one would move the place kept below.
+        let away = PlaceStoresTests.Server(workspaces: []).client
+        store.machines.add(saved, link: PlaceStoresTests.Link(client: away))
+        store.machines.caches[neighbour] = MachineCache(notices: NoticePlace(journal: UUID(), seq: 7))
+        store.keepCacheSoon(of: neighbour)
+        let review = Self.review(of: opened.place, in: store)
+        await review.notebook.notesReady()
+        review.review(opened.place.workspaces[0])
+        store.machines.noteUnreached(opened.server.name)
+        review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Never sent")
+        let kept = await eventually {
+            let saved = await opened.server.cache.saved
+            return saved[host]?.places.first?.heldNotes != nil && saved[neighbour]?.notices?.seq == 7
+        }
+        #expect(kept, "A server that only does not answer keeps all")
+
+        store.serverPlaces.keepCache(of: host)
+        await store.machines.remove(opened.server.name)
+        #expect(store.machines.caches[host] == nil)
+        review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "two", text: "After")
+        await store.serverPlaces.keepPlaceCaches()
+        let left = await opened.server.cache.saved
+        #expect(left[host] == nil)
+        #expect(left[neighbour]?.notices?.seq == 7)
+        #expect(Set(left.keys).isSubset(of: [neighbour, store.services.thisMacId]))
+        await opened.server.client.disconnect()
+    }
+
     @Test func notesHeldAtQuitComeBackFromTheCacheAndGoOnceTheServerAnswers() async throws {
         let opened = try await opened()
         let key = PathKey.normalized(opened.place.workspaces[0].path)

@@ -140,20 +140,20 @@ let window: [DataFile] = [
         "machines/<host>/cache.json",
         "DrakkarServices/Persistence/MachineCacheStore.swift",
         "MachineCacheFile.Versions",
-        lives: "stays after Remove server",
+        lives: "until Remove server",
         except: .keys(sharedType)
     ),
     .versioned(
         "machines/<host>/held-notes.json",
         "DrakkarServices/Persistence/MachineCacheStore.swift",
         "HeldNotesFile.Versions",
-        lives: "stays after Remove server"
+        lives: "until Remove server"
     ),
     .versioned(
         "machines/<host>/seen.json",
         "DrakkarServices/Persistence/MachineCacheStore.swift",
         "SeenFile.Versions",
-        lives: "stays after Remove server"
+        lives: "until Remove server"
     ),
     .versioned(
         "connections.json",
