@@ -58,6 +58,7 @@ package final class ScratchStore {
     package internal(set) var dialog: ScratchDialog?
     package private(set) var renaming: UUID?
     private var sessions: [ScratchSessionRecord] = []
+    @ObservationIgnored private var historyTold: HistoryTold?
     /// Tabs closed this run, the last one last: what ⇧⌘T brings back.
     private var closedTabs: [(tab: ScratchTabRecord, place: ClosedTabPlace)] = []
 
@@ -210,23 +211,39 @@ package final class ScratchStore {
     /// Those their machine does not know any more are left out; a server that does not answer lists its sessions as it
     /// last did.
     package func history() async -> [ScratchHistoryRow] {
-        var byID: [String: SessionSummary] = [:]
-        var answered: Set<HostID?> = []
-        for (machine, records) in Dictionary(grouping: sessions, by: \.machine) {
-            guard let store = servers.sessions(of: machine) else { continue }
-            let folders = Array(Set(records.map(\.folder)))
-            let listed = await store.sessions(in: SessionScope(directories: folders))
-            // A server whose list failed answers none: its sessions show as it last told them.
-            if machine == nil || !listed.isEmpty { answered.insert(machine) }
-            for summary in listed where byID[summary.id] == nil { byID[summary.id] = summary }
+        var told = HistoryTold()
+        await withTaskGroup(of: (HostID?, [SessionSummary]).self) { group in
+            for (machine, records) in Dictionary(grouping: sessions, by: \.machine) {
+                guard let store = servers.sessions(of: machine) else { continue }
+                let folders = Array(Set(records.map(\.folder)))
+                group.addTask { (machine, await store.sessions(in: SessionScope(directories: folders))) }
+            }
+            for await (machine, listed) in group {
+                // A server whose list failed answers none: its sessions show as it last told them.
+                if machine == nil || !listed.isEmpty { told.answered.insert(machine) }
+                for summary in listed where told.byID[summary.id] == nil { told.byID[summary.id] = summary }
+            }
         }
         // Read after the awaits: the sessions and the tabs may have changed meanwhile.
-        rememberTitles(byID)
+        rememberTitles(told.byID)
+        historyTold = told
+        return historyRows(of: told)
+    }
+
+    package var knownHistory: [ScratchHistoryRow]? { historyTold.map(historyRows) }
+
+    private struct HistoryTold {
+        var byID: [String: SessionSummary] = [:]
+        var answered: Set<HostID?> = []
+    }
+
+    private func historyRows(of history: HistoryTold) -> [ScratchHistoryRow] {
         let open = Set(tabs.compactMap(\.session))
         let rows: [ScratchHistoryRow] = sessions.filter { !open.contains($0.id) }.compactMap { record in
-            let told = byID[record.id].map { ScratchSessionTitle(title: $0.title, date: $0.updatedAt) }
+            let told = history.byID[record.id].map { ScratchSessionTitle(title: $0.title, date: $0.updatedAt) }
             // A machine that answered without it no longer knows it; one that did not answer shows what it told.
-            guard let known = told ?? (answered.contains(record.machine) ? nil : record.known) else { return nil }
+            let isGone = history.answered.contains(record.machine)
+            guard let known = told ?? (isGone ? nil : record.known) else { return nil }
             return ScratchHistoryRow(id: record.id, title: known.title, date: known.date, machine: record.machine)
         }
         return rows.sorted { $0.date > $1.date }
@@ -297,7 +314,10 @@ package final class ScratchStore {
         if wasHidden { isShown = true }
         wantsKeyboard = true
         if let tab { activate(tab) }
-        if wasHidden { if tabs.isEmpty { newTab(.agent, on: lastMachine) } else { activeTab?.cameForward() } }
+        if wasHidden {
+            if tabs.isEmpty { newTab(.agent, on: lastMachine) } else { activeTab?.cameForward() }
+            Task { _ = await history() }
+        }
         app?.visibilityChanged()
     }
 
