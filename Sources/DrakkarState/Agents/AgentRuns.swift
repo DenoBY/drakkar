@@ -152,6 +152,9 @@ extension AgentRuns {
         switch notice {
         case .event(let event): handle(event)
         case .usage(let agentID, let agent, let usage): noteUsage(usage, by: agent, ofAgent: agentID)
+        case .turn(let agentID, .exited, nil) where runningAgent(agentID)?.pane.command != nil:
+            // The pane sees its terminal end itself, and knows the code.
+            break
         case .turn(let agentID, let fact, let origin) where origin != own: take(fact, ofAgent: agentID)
         case .turn: break
         case .caution(let agentID, let caution): runningAgent(agentID)?.pane.launch.caution = caution

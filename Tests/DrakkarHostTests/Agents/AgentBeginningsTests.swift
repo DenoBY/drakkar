@@ -367,6 +367,31 @@ import Testing
             guard case .begun(let deaf) = try await mac.begin(what, "Lost") else { return }
             #expect(!deaf.isTextTaken)
         }
+
+        @Test("A text waits for the answer to what the start asks; refused, it is not taken", arguments: [true, false])
+        func aTextWaitsForTheAnswerToWhatTheStartAsks(isAllowed: Bool) async throws {
+            let pane = UUID().uuidString.lowercased()
+            let started = try #require(HostSuites.TerminalConformanceTests.agent([]).sessionID)
+            let mac = try await Mac(session: started) { _ in Self.told(pane, nil) }
+            let what = AgentBeginning.session(AgentSession(agent: .fake, id: started), in: .project(mac.shop.id))
+            async let begun = mac.begin(what, "Go on")
+            #expect(await eventually { mac.begun.count == 1 })
+            try await mac.window.startAgent(.fake, in: pane)
+            func tell(_ fact: AgentTurnFact) async throws {
+                _ = try await mac.window.call(.agentTurn, AgentTurnParams(agentID: pane, fact: fact))
+            }
+            try await tell(.startAsks("Trust?"))
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(mac.inbox.texts(of: pane).isEmpty)
+            if isAllowed {
+                await mac.tell(.sessionStarted, of: pane, session: started)
+            } else {
+                try await tell(.exited(code: 1))
+            }
+            guard case .begun(let agent) = try await begun else { return }
+            #expect(agent.agentID == pane && agent.isTextTaken == isAllowed)
+            #expect(mac.inbox.texts(of: pane) == (isAllowed ? ["Go on"] : []))
+        }
     }
 
     // MARK: - A server

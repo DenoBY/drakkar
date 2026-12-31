@@ -59,10 +59,18 @@ extension HostEngine: AgentTerminalsEngine {
             await self.isolated {
                 switch news {
                 case .leftByLastRun(let session, let agent): $0.resume(agent, in: session)
-                case .ended(let session): $0.agentTerminals.sessionEnded(session, on: $0)
+                case .ended(let session): $0.terminalEnded(session)
                 }
             }
         }
+    }
+
+    private func terminalEnded(_ session: TerminalSessionID) {
+        guard let agentID = agentTerminals.sessionEnded(session, on: self),
+            turnEntry(of: agentID)?.turn.isStarting == true
+        else { return }
+        // No hook tells the end of an agent whose session never started, and no window may be there to tell its code.
+        turns.take(.exited(code: 1), of: agentID, origin: nil, on: self)
     }
 
     private func resume(_ agent: TerminalAgent, in session: TerminalSessionID) {

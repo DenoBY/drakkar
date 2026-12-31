@@ -317,9 +317,11 @@ package struct AgentTimings: Sendable, Hashable {
     package var wakeGrace: Duration
     /// How long an agent launched with its prompt may start before that prompt is submitted.
     package var promptGrace: Duration
+    package var startGrace: Duration?
 
-    package init(wakeGrace: Duration, promptGrace: Duration) {
+    package init(wakeGrace: Duration, promptGrace: Duration, startGrace: Duration? = nil) {
         self.wakeGrace = wakeGrace
         self.promptGrace = promptGrace
+        self.startGrace = startGrace
     }
 }

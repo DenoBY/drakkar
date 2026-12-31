@@ -158,6 +158,10 @@ extension HostEngine {
         _ = hooks.order.enqueue { await self.isolated { $0.turns.lapsePrompt(of: agentID, launch: launch, on: $0) } }
     }
 
+    nonisolated func queueStartLapse(of agentID: String, launch: Int) {
+        _ = hooks.order.enqueue { await self.isolated { $0.turns.lapseStart(of: agentID, launch: launch, on: $0) } }
+    }
+
     /// The workspace the client placed the agent pane `agentID` in, `nil` for a pane placed in none or not placed.
     package nonisolated func workspace(ofAgent agentID: String) -> AgentWorkspace? {
         places.workspace(of: agentID)
