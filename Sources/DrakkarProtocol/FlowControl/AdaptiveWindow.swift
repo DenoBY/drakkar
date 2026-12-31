@@ -72,14 +72,11 @@ package struct AdaptiveWindow: Sendable {
     /// Counted bytes sent and not yet confirmed.
     package var inFlight: Int { Int(sent - consumed) }
 
-    /// Bytes per second the receiver processes, `nil` before the first sample.
-    package var deliveryRate: Double? { rates.maximum }
-
     /// The window in bytes.
     package var size: Int {
-        guard let rate = rates.maximum, let minRTT else { return configuration.minimum }
+        guard let deliveryRate = rates.maximum, let minRTT else { return configuration.minimum }
         let gain = startup.isOver ? 1 : configuration.startupGain
-        let bytes = rate * (minRTT + configuration.allowance).seconds * gain
+        let bytes = deliveryRate * (minRTT + configuration.allowance).seconds * gain
         let maximum = min(configuration.maximum, Self.largestWindow)
         guard bytes.isFinite else { return maximum }
         return Int(min(max(bytes, Double(configuration.minimum)), Double(maximum)))

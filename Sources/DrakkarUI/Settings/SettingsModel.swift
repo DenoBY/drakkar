@@ -286,12 +286,6 @@ package final class SettingsModel {
 
     // MARK: - Search
 
-    /// Pages in the list: all of them, or the ones with a match while searching.
-    var visiblePages: [SettingsPage] {
-        visibleGroups.flatMap(\.self)
-    }
-
-    /// The list's groups of ``visiblePages``; a group with no page shown is left out.
     var visibleGroups: [[SettingsPage]] {
         SettingsPage.groups.map { $0.filter(isVisible) }.filter { !$0.isEmpty }
     }

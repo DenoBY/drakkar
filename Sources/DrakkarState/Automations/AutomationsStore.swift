@@ -147,11 +147,6 @@ package final class AutomationsStore {
         entries.first { $0.automation?.id == id }
     }
 
-    /// The current moment.
-    var currentMoment: Date {
-        services?.now() ?? Date()
-    }
-
     /// True when any automation of this Mac has its tick: only they need this Mac's background program.
     package var hasTicks: Bool {
         ownEntries.contains(where: \.isEnabled)
