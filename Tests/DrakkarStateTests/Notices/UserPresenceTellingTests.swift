@@ -129,7 +129,6 @@ struct UserPresenceTellingTests {
         stand.clock.advance(by: .seconds(60))
         let touched = stand.touch()
         await stand.look()
-        await stand.look()
         #expect(await eventually { await stand.heard == touched })
     }
 }
