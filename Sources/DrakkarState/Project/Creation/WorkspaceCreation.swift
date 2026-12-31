@@ -27,6 +27,7 @@ extension AppStore: WorkspaceCreationApp {}
 protocol WorkspaceCreationDelegate: AnyObject {
     var dialog: ProjectDialog? { get set }
     var notice: ProjectNotice? { get set }
+    var isPlaceLive: Bool { get }
     func workspace(at path: URL) -> WorkspaceModel?
     func toolName(of workspace: WorkspaceModel) -> String
     func countBase(of parentPath: URL) -> String

@@ -1152,13 +1152,15 @@ final class FakeFiles: FileProbe, Sendable {
     private let known = Mutex<[String: FileKind]>([:])
     /// Runs before each answer, with the path asked about: what changes there changes while the caller waits.
     let beforeAnswer = Mutex<(@Sendable (URL) async -> Void)?>(nil)
+    let unknown = Mutex<Set<String>>([])
 
     func add(_ url: URL, _ kind: FileKind) {
         known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] = kind }
     }
 
-    func kind(of url: URL) async -> FileKind? {
+    func kind(of url: URL) async throws(FileProbeError) -> FileKind? {
         if let hook = beforeAnswer.withLock({ $0 }) { await hook(url) }
+        if unknown.withLock({ $0.contains(PathKey.normalized(url)) }) { throw .unknown }
         return known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] }
     }
 

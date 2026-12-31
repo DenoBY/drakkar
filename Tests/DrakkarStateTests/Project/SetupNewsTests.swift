@@ -145,6 +145,46 @@ struct SetupNewsTests {
         try await requireTask(project, workspace)
     }
 
+    private enum Absence: CaseIterable {
+        case machineCannotTell, diskAway, removed
+    }
+
+    @Test(
+        "An agent that waits is forgotten at a launch only when its workspace is known to be gone",
+        arguments: Absence.allCases
+    )
+    private func workspaceNotListedAtALaunch(_ absence: Absence) async throws {
+        let harness = Harness()
+        harness.worktrees.createSetup.withLock { $0 = exits(7) }
+        let folder = try await begin(in: await harness.open()).path
+        let listed = harness.git.repository.withLock { $0.workspaces }
+        if absence == .diskAway {
+            harness.inventory.goneWorkspaces.withLock { $0 = [folder.lastPathComponent] }
+        } else {
+            harness.git.repository.withLock { $0.workspaces = [] }
+        }
+        if absence == .machineCannotTell { harness.files.unknown.withLock { $0 = [PathKey.normalized(folder)] } }
+        let (app, project) = try await relaunch(harness)
+        defer { withExtendedLifetime(app) {} }
+        await project.creations.holdingRestored?.value
+        #expect(project.workspaces.isEmpty)
+        let kept = project.layout().awaitedAgents
+        guard absence != .removed else {
+            #expect(kept == nil)
+            return
+        }
+        #expect(kept?.map(\.prompt) == [Self.task])
+
+        harness.files.unknown.withLock { $0 = [] }
+        harness.inventory.goneWorkspaces.withLock { $0 = [] }
+        harness.git.repository.withLock { $0.workspaces = listed }
+        await project.refreshGit()
+        #expect(await eventually { told(project) == [Self.held] })
+        let workspace = try #require(project.workspaces.first)
+        project.setups.startAgentDespiteSetup(in: workspace.path)
+        try await requireTask(project, workspace)
+    }
+
     @Test("Drakkar closed while the setup ran: Setup stopped holds the agent, and Run again starts it on its task")
     func closedWhileItRan() async throws {
         let harness = Harness()

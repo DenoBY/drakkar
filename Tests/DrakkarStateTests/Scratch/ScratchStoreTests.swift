@@ -131,11 +131,11 @@ struct ScratchStoreTests {
     func firstOpen() async throws {
         let fixture = try await fixture()
         #expect(fixture.scratch.activeTab?.pane == nil)
-        #expect(await fixture.harness.files.kind(of: Self.defaultFolder) == nil)
+        #expect(try await fixture.harness.files.kind(of: Self.defaultFolder) == nil)
 
         let pane = try await fixture.openWindow()
 
-        #expect(await fixture.harness.files.kind(of: Self.defaultFolder) == .folder)
+        #expect(try await fixture.harness.files.kind(of: Self.defaultFolder) == .folder)
         #expect(pane.directory == Self.defaultFolder)
         let command = try #require(pane.command?.command)
         #expect(command.contains("--permission-mode default"))
@@ -728,7 +728,7 @@ struct ScratchStoreTests {
                 fixture.scratch.activeTab?.screen == .didNotStart(.folderNotFound(folder, home: .homeDirectory))
             }
         )
-        #expect(await fixture.harness.files.kind(of: folder) == nil)
+        #expect(try await fixture.harness.files.kind(of: folder) == nil)
     }
 
     @Test("Without the settings of a clean start the agent does not start, and a project's agent does")

@@ -612,7 +612,12 @@ struct PlaceStoresTests {
             place.tabState.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         )
         #expect(await eventually { shell.serverSession != nil })
-        let saved = try #require(project.layout().places?.first)
+        var saved = try #require(project.layout().places?.first)
+        let late = server.root.appending(path: ".worktrees/late", directoryHint: .isDirectory)
+        let folders = [late, place.workspaces[0].path]
+        saved.awaitedAgents = folders.map {
+            AwaitedAgentRecord(workspace: $0, agent: .claude, model: nil, prompt: "Fix it", title: "fix")
+        }
         harness.store.machines.noteUnreached(server.name)
         #expect(await eventually { await server.cache.saved[result.hostId] != nil })
         let kept = try #require(await server.cache.saved[result.hostId])
@@ -630,15 +635,26 @@ struct PlaceStoresTests {
         #expect(reopened.strip.tabs.map(\.tab).count == 1)
         #expect(waiting.launch.waiting != nil)
         #expect(waiting.command == nil)
+        await cached.creations.holdingRestored?.value
+        #expect(cached.setups.status(at: folders[1]) == nil)
         // Quit now: the tab is saved as it was.
         #expect(reopened.layout().places?.first?.workspaces == saved.workspaces)
+        #expect(reopened.layout().places?.first?.awaitedAgents == saved.awaitedAgents)
         let opened = server.terminals.opened.withLock { $0.count }
 
         // It answers: the pane starts in a session there.
+        server.git.repository.withLock { $0.workspaces.append("late") }
         server.answers(relaunch, result)
         #expect(await eventually { waiting.command != nil })
         #expect(waiting.launch.waiting == nil)
-        #expect(server.terminals.opened.withLock { $0.count } == opened + 1)
+        #expect(await eventually { folders.allSatisfy { cached.setups.status(at: $0) != nil } })
+        #expect(cached.creations.agentTasks.count == folders.count)
+        let (savedShell, shellInPlaceOfTheHeldAgent) = (1, 1)
+        #expect(
+            await eventually {
+                server.terminals.opened.withLock { $0.count } == opened + savedShell + shellInPlaceOfTheHeldAgent
+            }
+        )
         await server.client.disconnect()
     }
 }
