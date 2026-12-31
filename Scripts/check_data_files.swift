@@ -5,12 +5,14 @@ struct Exception {
         case version
         case dates
         case keys
+        case mode
 
         var word: String? {
             switch self {
             case .version: "stamp: .implied"
             case .dates: ".secondsSince2001"
             case .keys: nil
+            case .mode: "mode: nil"
             }
         }
     }
@@ -37,6 +39,10 @@ struct Exception {
 
     static func secondsInValues(_ reason: String) -> Exception {
         Exception(.dates, reason, word: nil, source: nil)
+    }
+
+    static func systemMode(_ reason: String, in source: String? = nil) -> Exception {
+        Exception(.mode, reason, word: Rule.mode.word, source: source)
     }
 
     static func keys(_ reason: String) -> Exception {
@@ -98,6 +104,7 @@ let outlivesAutomation = "for good: an entry stays when its automation is delete
 let oldLayout = "released without the key; the version after 1 states it"
 let nonObject = "its root is no object, so it stays at version 1 and a new layout is a new file"
 let handEdited = "people and agents edit it"
+let ofRepository = "in the repository's folders, whose modes are its owner's"
 let askedAt = "`saved_at` of AgentChangeAuthor, a type of the protocol"
 let sharedType = "a type of the protocol, which the phone and other machines read"
 let toolParameters = "parameters of the MCP tools"
@@ -229,7 +236,8 @@ let window: [DataFile] = [
         "FileFlowStore.ManifestVersions",
         sample: "flows--flow.json",
         lives: "with the flow",
-        except: .noVersion(handEdited, in: "DrakkarServices/Flows/FileFlowStore+Flows.swift")
+        except: .noVersion(handEdited, in: "DrakkarServices/Flows/FileFlowStore+Flows.swift"),
+        .systemMode(handEdited, in: "DrakkarServices/Flows/FileFlowStore+Flows.swift")
     ),
     .versioned(
         "flow-history/<flow>/<line>/.authors.json",
@@ -689,28 +697,32 @@ let repositories: [DataFile] = [
         "WorkspaceSettingsDisk.ConfigVersions",
         sample: "workspace.json",
         lives: "with the repository",
-        except: .noVersion(handEdited)
+        except: .noVersion(handEdited),
+        .systemMode(ofRepository)
     ),
     .versioned(
         "<gitdir>/drakkar-parent.json",
         "DrakkarHost/Workspaces/DiskWorktreeInventory.swift",
         "DiskWorktreeInventory.LearnedParentVersions",
         lives: "with the worktree",
-        except: .noVersion(oldLayout)
+        except: .noVersion(oldLayout),
+        .systemMode(ofRepository)
     ),
     .versioned(
         "<gitdir>/drakkar-folder.json",
         "DrakkarHost/Workspaces/WorktreeMarkers.swift",
         "WorktreeMarkers.CopiedFolderNoteVersions",
         lives: "with the worktree",
-        except: .noVersion(oldLayout)
+        except: .noVersion(oldLayout),
+        .systemMode(ofRepository)
     ),
     .versioned(
         "<gitdir>/root-copies.json",
         "DrakkarHost/Workspaces/RootFiles.swift",
         "RootCopyNotes.RecordVersions",
         lives: "with the worktree",
-        except: .noVersion(oldLayout)
+        except: .noVersion(oldLayout),
+        .systemMode(ofRepository)
     ),
     .versioned(
         "<workspaces>/.drakkar-workspace-numbers.json",
@@ -949,7 +961,10 @@ for row in tests.components(separatedBy: ".of(").dropFirst() {
     let sample = row.components(separatedBy: "\"").dropFirst().first ?? ""
     let excused = registry.filter { $0.sample == sample }.flatMap(\.exceptions).map(\.rule)
     let old = matches(#"\.excusing\(([^)]*)\)"#, in: row).first ?? ""
-    for (word, rule) in [(".snakeOrIdKeys", Exception.Rule.keys), (".secondsSince2001", .dates)]
+    let excuses: [(String, Exception.Rule)] = [
+        (".snakeOrIdKeys", .keys), (".secondsSince2001", .dates), (".systemMode", .mode),
+    ]
+    for (word, rule) in excuses
     where old.contains(word) && !excused.contains(rule) {
         problems.append("The test of \(sample) excuses \(word), which the registry gives no reason for")
     }
@@ -962,10 +977,14 @@ let exceptions = registry.flatMap { file in
         }
     }
 }
+func says(_ word: String, ofDataFile source: String) -> Bool {
+    word != Exception.Rule.mode.word || source.contains("VersionedFile(")
+}
 let ownWords: Set<String> = ["DrakkarLocalFiles/VersionedFile.swift"]
 for word in Set(exceptions.map(\.word)) {
     let allowed = Set(exceptions.filter { $0.word == word }.map(\.source))
-    let used = Set(sources.filter { $0.value.contains(word) }.keys).subtracting(ownWords)
+    let used = Set(sources.filter { $0.value.contains(word) && says(word, ofDataFile: $0.value) }.keys)
+        .subtracting(ownWords)
     for source in used.subtracting(allowed) {
         problems.append("Sources/\(source) says `\(word)`, which no file of the registry has a reason for there")
     }

@@ -93,7 +93,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         url: URL,
         versions: Versions.Type,
         stamp: Stamp = .field,
-        mode: mode_t? = nil,
+        mode: mode_t? = 0o600,
         temporaryFolder: URL? = nil,
         coding: Coding = .readable,
         replacesNewer: Bool = false,

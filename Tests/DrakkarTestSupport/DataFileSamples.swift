@@ -15,8 +15,8 @@ package struct DataFileSamples: Sendable, CustomTestStringConvertible {
     package let sample: String
     /// The name of the kind, when its samples are another kind's: a file split off it.
     private let name: String?
-    private var old: Set<OldLayoutPart> = []
-    private let verify: @Sendable (_ samples: [Data], _ old: Set<OldLayoutPart>) async throws -> Void
+    private var old: Set<Exemption> = []
+    private let verify: @Sendable (_ samples: [Data], _ old: Set<Exemption>) async throws -> Void
 
     package var testDescription: String { name ?? sample }
 
@@ -32,9 +32,10 @@ package struct DataFileSamples: Sendable, CustomTestStringConvertible {
         case keysDropped(Set<String>)
     }
 
-    package enum OldLayoutPart: Sendable {
+    package enum Exemption: Sendable {
         case snakeOrIdKeys
         case secondsSince2001
+        case systemMode
     }
 
     /// The samples `sample` of the kind whose file `file` makes in a fresh folder.
@@ -67,7 +68,7 @@ package struct DataFileSamples: Sendable, CustomTestStringConvertible {
         }
     }
 
-    package func excusing(_ parts: OldLayoutPart...) -> DataFileSamples {
+    package func excusing(_ parts: Exemption...) -> DataFileSamples {
         var samples = self
         samples.old = Set(parts)
         return samples
@@ -93,7 +94,7 @@ private struct Check<Content: Codable & Sendable> {
     let ofSplitFrom: Bool
     let make: @Sendable (URL) async throws -> VersionedFile<Content>
     let writer: @Sendable (Content, VersionedFile<Content>) throws -> Void
-    let old: Set<DataFileSamples.OldLayoutPart>
+    let old: Set<DataFileSamples.Exemption>
 
     func run(_ given: [Data]) async throws {
         let decoding = try TempFolder()
@@ -102,6 +103,7 @@ private struct Check<Content: Codable & Sendable> {
         let newest = samples.last { reader.decode($0).content != nil }
         let content = newest.flatMap { reader.decode($0).content }
         var written: [Data] = []
+        var modes: Set<Int?> = []
         for sample in samples {
             let folder = try TempFolder()
             let file = try await make(folder.url)
@@ -110,6 +112,7 @@ private struct Check<Content: Codable & Sendable> {
             if let split = file.splitFrom, let own = file.version(splitFrom: stated) {
                 try splitOff(sample, of: stated, readsAs: own, file: file, from: split.url)
                 written.append(try Data(contentsOf: file.url))
+                modes.insert(try Self.mode(of: file.url))
                 continue
             }
             try #require(stated <= file.version, "A sample of version \(stated), newer than \(file.version)")
@@ -118,12 +121,15 @@ private struct Check<Content: Codable & Sendable> {
             } else if stated < file.version {
                 try upgraded(sample, of: stated, file: file)
                 written.append(try Data(contentsOf: file.url))
+                modes.insert(try Self.mode(of: file.url))
             } else {
                 try current(sample, file: file)
                 written.append(try Data(contentsOf: file.url))
+                modes.insert(try Self.mode(of: file.url))
             }
         }
         try standard(written)
+        #expect(modes.isEmpty || (modes == [0o600]) != old.contains(.systemMode), "Modes: \(modes)")
         guard let newest, let content else { return }
         try await newer(newest, content: content)
         try await older(newest, content: content)
@@ -280,6 +286,10 @@ private struct Check<Content: Codable & Sendable> {
     private static func isOwn(_ sample: Data, of file: VersionedFile<Content>) throws -> Bool {
         guard let stated = try statedVersion(of: sample, stamp: file.stamp) else { return true }
         return file.version(splitFrom: stated) != nil || stated < file.oldestVersion
+    }
+
+    private static func mode(of file: URL) throws -> Int? {
+        try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[.posixPermissions] as? Int
     }
 
     private static func put(_ data: Data, at url: URL) throws {

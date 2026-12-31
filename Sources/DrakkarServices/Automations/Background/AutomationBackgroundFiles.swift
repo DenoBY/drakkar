@@ -46,7 +46,11 @@ package final class AutomationBackgroundLock: Sendable {
     package static func claim(_ folder: AppSupportFolder) throws(InstanceError) -> AutomationBackgroundLock? {
         let path = MacAutomationFiles(folder: folder).backgroundLock.path(percentEncoded: false)
         do {
-            try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: folder.url,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
         } catch {
             throw .lockFailed(path: path, reason: ErrorText.of(error))
         }

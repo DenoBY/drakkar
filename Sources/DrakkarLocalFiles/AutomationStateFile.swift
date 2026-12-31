@@ -22,7 +22,6 @@ package struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
         self.empty = empty
     }
 
-    // The process's umask decides its mode: these files hold no secret.
     package var stored: VersionedFile<Value> {
         VersionedFile(url: url, versions: versions)
     }

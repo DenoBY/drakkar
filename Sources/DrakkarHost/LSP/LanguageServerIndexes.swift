@@ -38,7 +38,7 @@ package struct LanguageServerIndexes: Sendable {
         guard Self.root(notedIn: file) != root else { return }
         do {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-            try AtomicFile.write(Data(root.utf8), to: URL(filePath: file))
+            try AtomicFile.write(Data(root.utf8), to: URL(filePath: file), mode: 0o600)
         } catch {
             log.error("Noting a language server's index failed", error: error)
         }

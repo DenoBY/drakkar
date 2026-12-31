@@ -171,8 +171,10 @@ struct HostDataFileSamplesTests {
     ]
 
     private static let workspacesSamples: [DataFileSamples] = [
-        .of("drakkar-parent.json") { DiskWorktreeInventory.learnedParent(gitdir: $0) },
-        .of("root-copies.json") { RootCopyNotes.record(at: $0.appending(path: "root-copies.json")) },
+        .of("drakkar-parent.json") { DiskWorktreeInventory.learnedParent(gitdir: $0) }.excusing(.systemMode),
+        .of("root-copies.json") { RootCopyNotes.record(at: $0.appending(path: "root-copies.json")) }.excusing(
+            .systemMode
+        ),
         .of(".drakkar-workspace-numbers.json") { WorkspaceNumbers.file(in: $0) },
         .of(
             "workspace.json",
@@ -185,8 +187,9 @@ struct HostDataFileSamplesTests {
                 }
                 try WorkspaceSettingsDisk.encoded(config, file: file.url).write(to: file.url)
             }
-        ),
-        .of("drakkar-folder.json") { WorktreeMarkers.copiedFolderNote(at: $0.appending(path: "drakkar-folder.json")) },
+        ).excusing(.systemMode),
+        .of("drakkar-folder.json") { WorktreeMarkers.copiedFolderNote(at: $0.appending(path: "drakkar-folder.json")) }
+            .excusing(.systemMode),
     ]
 
     @Test(
