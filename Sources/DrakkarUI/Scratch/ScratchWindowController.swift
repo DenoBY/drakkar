@@ -394,26 +394,37 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
     // MARK: - History
 
     private func showHistory() {
+        let known = store.scratch.knownHistory
+        let shown = known.flatMap(showHistoryMenu)
         Task { [weak self] in
-            guard let self else { return }
-            let rows = await store.scratch.history()
-            // Re-check after await: the window may have hidden meanwhile.
-            guard store.scratch.isShown, let window else { return }
-            let button = content.header.history
-            let entries = ScratchHistoryMenu.entries(
-                rows: rows,
-                now: Date(),
-                calendar: .current,
-                server: { [weak self] row in self?.machine?.server(of: row) },
-                pick: { [weak self] row in self?.store.scratch.open(session: row.id, title: row.title) }
-            )
-            button.isOn = true
-            PopupMenu(entries, width: ScratchWindowMetrics.menuWidth).show(
-                in: window,
-                anchor: button.convert(button.bounds, to: nil),
-                placement: .belowTrailing
-            ) { [weak button] in button?.isOn = false }
+            guard let rows = await self?.store.scratch.history(), rows != known else { return }
+            if let shown {
+                if let entries = self?.historyEntries(rows) { shown.refresh(entries) }
+            } else {
+                self?.showHistoryMenu(rows)
+            }
         }
+    }
+
+    @discardableResult
+    private func showHistoryMenu(_ rows: [ScratchHistoryRow]) -> PopupMenu? {
+        guard store.scratch.isShown, let window else { return nil }
+        let button = content.header.history
+        button.isOn = true
+        let menu = PopupMenu(historyEntries(rows), width: ScratchWindowMetrics.menuWidth)
+        let anchor = button.convert(button.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowTrailing) { [weak button] in button?.isOn = false }
+        return menu
+    }
+
+    private func historyEntries(_ rows: [ScratchHistoryRow]) -> [MenuEntry] {
+        ScratchHistoryMenu.entries(
+            rows: rows,
+            now: Date(),
+            calendar: .current,
+            server: { [weak self] row in self?.machine?.server(of: row) },
+            pick: { [weak self] row in self?.store.scratch.open(session: row.id, title: row.title) }
+        )
     }
 }
 
