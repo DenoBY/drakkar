@@ -46,7 +46,6 @@ final class HookDelivery<Answer: SettledAnswer>: Sendable {
         return await settled.first { _ in true } ?? false
     }
 
-    /// Gives the answer, once; one that nobody takes any more is settled as never written.
     func give(_ answer: Answer?) {
         let (taker, lost): (CheckedContinuation<Answer?, Never>?, Answer?) =
             phase.withLock { phase in
@@ -88,7 +87,6 @@ final class HookDelivery<Answer: SettledAnswer>: Sendable {
         }
     }
 
-    /// The caller is gone: its wait ends, and an answer given meanwhile is settled as never written.
     private func drop() {
         let (taker, lost): (CheckedContinuation<Answer?, Never>?, Answer?) =
             phase.withLock { phase in

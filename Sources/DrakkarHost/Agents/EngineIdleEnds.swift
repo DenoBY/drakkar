@@ -25,8 +25,7 @@ protocol IdleEndsEngine: AreaEngine {
 
 /// Ends an agent ``AgentTurnTimings/idleLimit`` after its turn ended or its pane left every client's sight, the later.
 ///
-/// A host that runs the terminals ends it itself; elsewhere the window does, told by the fact. It lives on its engine's
-/// actor: what reads or changes it takes that engine.
+/// A host that runs the terminals ends it itself; elsewhere the window does, told by the fact.
 final class EngineIdleEnds {
     private struct Agent {
         var record: IdleEndRecord

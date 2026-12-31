@@ -41,8 +41,6 @@ struct WorkspaceWorkWaits {
 /// The engine counts the workspaces that hold their agent, tells each count that changed a turn on the `agents` topic
 /// as a fact (`children`), makes their reports, answers the agents' waits for them (`/reports`) and tells a starting
 /// session what it missed, with or without a client.
-///
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EngineWork {
     /// What holds each agent, and the reports of the workspaces it created.
     private(set) var kept = WorkspaceWork()

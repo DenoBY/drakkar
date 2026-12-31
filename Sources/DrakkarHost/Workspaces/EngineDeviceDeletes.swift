@@ -29,8 +29,6 @@ protocol DeviceDeletesEngine: ToolProjectEngine {
 
 /// The Deletes of workspaces a client without the machine's paths asks for: it sees what a Delete takes in numbers and
 /// names, and agrees to it by the key of what it saw.
-///
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EngineDeviceDeletes {
     typealias Found = WorkspaceAddresses.Found
 

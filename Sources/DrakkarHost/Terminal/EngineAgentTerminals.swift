@@ -13,8 +13,6 @@ import DrakkarProtocol
 /// A terminal belongs to its owner, the window that shows it or, on a machine without one, nobody. A client takes
 /// control until another takes it or it leaves, which gives the terminal and its size back. Each change has a new
 /// number, never used again: input and sizes that carry another go nowhere.
-///
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EngineAgentTerminals {
     /// A session of one run of its agent: the next run in the same pane may have the same id.
     private struct Key: Hashable {

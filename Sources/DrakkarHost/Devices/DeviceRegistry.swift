@@ -8,7 +8,6 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class DeviceRegistry {
     struct Code {
         let id = UUID()

@@ -8,8 +8,6 @@ import DrakkarProtocol
 #endif
 
 /// Holds an agent only while somebody could answer: without them the ask lives in the agent's terminal alone.
-///
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EnginePendingAsks {
     private struct Kept {
         let ask: PendingAsk

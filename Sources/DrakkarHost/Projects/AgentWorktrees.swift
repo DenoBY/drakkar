@@ -315,7 +315,6 @@ extension AgentWorktree.State {
 }
 
 extension ToolProject {
-    /// The worktrees agents made in it.
     var agentWorktrees: [ToolWorkspace] {
         others.compactMap { other in
             if case .agent = other.entry?.kind { return other }

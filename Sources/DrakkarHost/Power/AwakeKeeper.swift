@@ -4,8 +4,6 @@ import DrakkarProtocol
 /// Keeps the machine awake while its own work goes on, when the user's setting asks for it, and lets it sleep a while
 /// after the work stops: the pause covers the gaps between an agent's turns, so the hold does not flap.
 ///
-/// An agent that waits for an answer a paired phone may give holds it too.
-///
 /// A process that ends releases its hold with it, so a crashed host never keeps the machine awake.
 final class AwakeKeeper {
     /// What works on the machine.
@@ -46,12 +44,10 @@ final class AwakeKeeper {
         if heldFor != nil { hold?.release() }
     }
 
-    /// Whether the setting lets work hold the machine by the power it runs from now.
     private var mayHold: Bool {
         setting.enabled && (setting.onBattery || power?.current != .battery)
     }
 
-    /// What the host tells of it, with what closing the machine's lid does and what powers it.
     var status: AwakeStatus {
         let power = power?.current
         return AwakeStatus(
@@ -67,7 +63,6 @@ final class AwakeKeeper {
         )
     }
 
-    /// Changes the user's setting; ``settle()`` applies it.
     func set(_ setting: KeepAwake) {
         self.setting = setting
     }

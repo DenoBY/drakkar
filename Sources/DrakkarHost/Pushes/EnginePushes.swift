@@ -13,7 +13,6 @@ struct PushLine: Sendable {
     let push: @Sendable (_ act: PushBody.Act, _ text: [UInt8], _ number: ChannelNumber) async -> Void
 }
 
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EnginePushes {
     private let role: HostEngine.Role
     private let files: StateFiles

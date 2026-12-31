@@ -162,7 +162,6 @@ extension HostPlatform {
     package var sleepHold: (any SleepHold)? { nil }
     /// Tells nothing of a lid.
     package var lid: (any LidState)? { nil }
-    /// Tells nothing of its power.
     package var power: (any PowerSource)? { nil }
     /// Cannot tell which shells serve.
     package var serverProbe: (any ServerProbe)? { nil }
@@ -186,9 +185,7 @@ package protocol LidState: Sendable {
     func changes() -> AsyncStream<Void>
 }
 
-/// Tells what powers a machine, and when that changed.
 package protocol PowerSource: Sendable {
-    /// What powers it now; `nil` when the machine does not tell.
     var current: MachinePower? { get }
 
     /// Yields each time ``current`` changed, as the charger comes or goes.

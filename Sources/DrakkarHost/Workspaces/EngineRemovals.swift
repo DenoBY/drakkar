@@ -60,8 +60,6 @@ struct RetireWait: Sendable {
 ///
 /// It keeps the Deletes its agents defer to the end of their turns, what the clients told of them, and its checks of
 /// the agents' merged children.
-///
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EngineRemovals {
     /// The Delete each agent deferred, by its pane.
     private(set) var deferred: [String: DeferredDelete] = [:]

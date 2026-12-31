@@ -41,7 +41,6 @@ package actor HostEngine {
     package nonisolated let background: TaskBag
     /// The stop under way, once ``stop()`` came: the engine takes no new connection or call.
     private var stopping: Task<Void, Never>?
-    /// Whether ``stop()`` came.
     var isStopping: Bool { stopping != nil }
     /// The index of the agents' sessions, which the stop writes.
     private let sessionIndex: any SessionStore
@@ -59,7 +58,6 @@ package actor HostEngine {
     private let deviceParams: DeviceParams
     /// The journal of events clients subscribe to with `events.subscribe`.
     private var journal: EventJournal
-    /// The agents the host runs, by kind.
     package nonisolated let adapters: HostAgentAdapters
     /// The workspace of each agent pane, as the clients placed it.
     nonisolated let places: AgentPlaces
@@ -70,9 +68,7 @@ package actor HostEngine {
     nonisolated let window: WindowAnswers
     /// The projects' lists of workspaces, which the engine follows for the clients that listed them.
     nonisolated let lists: WorkspaceLists
-    /// Where each agent may edit files.
     nonisolated let editScopes: EditScopes
-    /// The workspaces of several repositories the machine keeps.
     nonisolated let groups: WorkspaceGroupStore
     /// The journal of notices for clients that were away (`notices.*`).
     let notices: NoticeBook
@@ -90,12 +86,9 @@ package actor HostEngine {
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
     let removals: EngineRemovals
-    /// Makes the workspaces of the machine's projects.
     let maker: DiskWorkspaceMaker
     let creations: WorkspaceCreations
-    /// The last runs of the projects' setup and teardown.
     let runLog: WorkspaceRunFile
-    /// The machine the engine serves (``Role``).
     let role: Role
     nonisolated let launches: AgentLaunches
     /// The families of the tools the engine answers for its agents (`HostEngine+Tools`).
@@ -838,7 +831,6 @@ package actor HostEngine {
         }
     }
 
-    /// Waits until `connection` ends, or `limit` passes.
     private static func waitForEnd(of connection: FrameConnection, upTo limit: Duration) async {
         let (signal, continuation) = AsyncStream.makeStream(of: Void.self)
         let ended = Task {
@@ -896,7 +888,6 @@ package actor HostEngine {
         await stop.value
     }
 
-    /// What the engine's stop ends, in order.
     private func stopServices() -> ServiceGroup {
         let (background, hookOrder, sessionIndex, scripts) = (background, hooks.order, sessionIndex, maker.scripts)
         let lists = lists
@@ -981,7 +972,6 @@ extension HostEngine {
     }
 }
 
-/// One client connection of the engine.
 private struct Client {
     let connection: FrameConnection
     var peer: HostEngine.Peer
@@ -998,7 +988,6 @@ private struct Client {
     var nextStream: UInt32 = 1
     /// Reads under way, which `$/cancel` stops.
     var running: [RequestID: Task<Void, Never>] = [:]
-    /// The event topics the client subscribed to.
     var topics: Set<EventTopic> = []
     /// Streams that stay open after their answer, by id: they stop when the connection ends.
     var live: [UInt32: Task<Void, Never>] = [:]
@@ -1025,7 +1014,6 @@ private final class Standing: Sendable {
 /// A message of a client as the engine reads it before it answers, read off the engine's actor: a large request
 /// does not hold up the others.
 private struct Incoming: Sendable {
-    /// The whole message.
     let message: [UInt8]
     let envelope: Result<RPCEnvelope, RPCErrorObject>
     /// The fields of a request the engine needs besides its params.
@@ -1044,7 +1032,6 @@ private struct Incoming: Sendable {
     }
 }
 
-/// The fields of a request beside its params.
 private struct RequestFields: Codable, Sendable {
     /// The stream a request too large for a frame comes on.
     var paramsUpload: UInt32?

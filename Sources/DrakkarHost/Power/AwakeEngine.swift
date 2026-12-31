@@ -27,7 +27,6 @@ extension HostEngine: AwakeEngine {
         awake.count(run: id, running: running, on: self)
     }
 
-    /// Changes the user's setting: keep the machine awake while its agents and automations work.
     package func keepAwake(_ setting: KeepAwake) {
         awake.keepAwake(setting, on: self)
     }

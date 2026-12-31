@@ -9,7 +9,7 @@ import DrakkarProtocol
 
 /// Runs git for a client that is not at the machine, where what an agent wrote in the repository must not widen what
 /// the client reads: neither `core.worktree` leads to another folder nor `core.fsmonitor` starts a program, and an
-/// output no phone takes stops git.
+/// output no device takes stops git.
 struct ConfinedGitRunner: ProcessRunner {
     let base: any ProcessRunner
     var mostOutput = 32 << 20
