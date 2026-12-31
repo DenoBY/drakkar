@@ -87,6 +87,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     package let inElementFolder: Bool
     private let upgrade: @Sendable (JSONValue, Int) throws -> JSONValue
     private let kindOfVersion: @Sendable (Int) -> DataFileKind
+    private let readsOldCopies: Bool
 
     /// A file of the versions `versions` lists: written as the last, read back to the first.
     package init<Versions: DataFileVersions>(
@@ -115,6 +116,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         self.inElementFolder = inElementFolder
         upgrade = { try Versions.upgrade($0, from: $1) }
         kindOfVersion = { Versions.kind(ofVersion: $0) }
+        readsOldCopies = Versions.readsOldCopies
     }
 
     /// Reads the file; a broken one stays where it is, an older one is settled (``settlingOlder(_:)``).
@@ -239,6 +241,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     /// and stays ``Found/older(version:)`` when it cannot be; a cache is written over by the next write. A caller that
     /// reads the bytes itself passes ``decode(_:)`` through it.
     package func settlingOlder(_ found: Found) -> Found {
+        if case .content(_, let version) = found { removeExpiredCopies(before: version) }
         guard case .older(let older) = found else { return found }
         switch kind(ofVersion: older) {
         case .cache:
@@ -247,6 +250,13 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
             if OlderFiles.setAside(url, version: older, hidden: inElementFolder) != nil { return .missing }
             let movedByAnother = access(url.path(percentEncoded: false), F_OK) != 0
             return movedByAnother ? .missing : found
+        }
+    }
+
+    private func removeExpiredCopies(before version: Int) {
+        guard !readsOldCopies else { return }
+        for earlier in stride(from: 1, to: version, by: 1) {
+            OlderFiles.removeExpired(sibling(marked: "v\(earlier)"))
         }
     }
 

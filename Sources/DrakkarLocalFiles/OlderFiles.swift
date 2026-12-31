@@ -16,7 +16,26 @@ import DrakkarModel
 /// The user's data files of a version older than this Drakkar reads, moved aside under a name of their own and told
 /// of in the log.
 package enum OlderFiles {
+    private static let copyLife = Duration.seconds(30 * 24 * 60 * 60)
     private static let log = DrakkarLog(.storage)
+
+    /// A link in place of the copy or of its folder stays: it may lead out of the data folder.
+    static func removeExpired(_ copy: URL) {
+        let path = PathKey.plain(copy)
+        guard let found = try? FileManager.default.attributesOfItem(atPath: path),
+            found[.type] as? FileAttributeType == .typeRegular,
+            let placed = found[.modificationDate] as? Date,
+            Duration.seconds(Date.now.timeIntervalSince(placed)) > copyLife
+        else { return }
+        let folder = PathKey.plain(copy.deletingLastPathComponent())
+        let kind = try? FileManager.default.attributesOfItem(atPath: folder)[.type] as? FileAttributeType
+        guard kind == .typeDirectory else { return }
+        if unlink(path) == 0 {
+            log.notice("An old copy of a data file was removed", detail: path)
+        } else if errno != ENOENT {
+            log.error("An old copy of a data file stays", detail: "\(path): \(ErrorText.of(errno: errno))")
+        }
+    }
 
     /// Moves `file`, of `version`, to `<name>.v<version>.old.<extension>` beside it, or `.old-2`, `.old-3`… when
     /// that is taken, and logs it.

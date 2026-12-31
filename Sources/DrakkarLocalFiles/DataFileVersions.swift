@@ -22,6 +22,8 @@ package protocol DataFileVersions: RawRepresentable<Int>, CaseIterable, Sendable
     /// until a version split it off stays the user's at those versions.
     static func kind(ofVersion version: Int) -> DataFileKind
 
+    static var readsOldCopies: Bool { get }
+
     /// The file of this version made the next version's file, `nil` for the last version.
     ///
     /// A step works on the file's JSON, or on types frozen as that version wrote them, never on today's types: those
@@ -33,6 +35,8 @@ extension DataFileVersions {
     package static func kind(ofVersion version: Int) -> DataFileKind {
         kind
     }
+
+    package static var readsOldCopies: Bool { false }
 
     /// The version written.
     static var current: Self {
