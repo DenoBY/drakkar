@@ -108,6 +108,7 @@ enum SetupElsewhereScenario {
                 requiresExactBuild: true
             )
         )
+        try await s.pairAPhone()
         try await s.prepare("Somebody away from the window connects") {
             let transport = await s.app.launched.thisMac.engine.connectInMemory(as: .responder)
             let handshake = try await client.connect(over: transport)

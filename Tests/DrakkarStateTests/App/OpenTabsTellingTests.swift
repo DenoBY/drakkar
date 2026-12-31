@@ -141,6 +141,19 @@ struct OpenTabsTellingTests {
         #expect(await told(harness).count == 1)
     }
 
+    @Test("With no paired device the tabs are not told; the first one paired gets them")
+    func onlyForDevices() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        project.tabState.newTab(.claude)
+        #expect(await eventually { await told(harness).count == 1 })
+        #expect(await harness.tell([]))
+        #expect(await eventually { await told(harness).isEmpty })
+        project.tabState.newTab(.claude)
+        #expect(await harness.tell([.iPhone]))
+        #expect(await eventually { await told(harness).first?.tabs.count == 2 })
+    }
+
     @Test("A tab of Scratch is told before its agent starts, with the session it goes on with")
     func scratch() async throws {
         let harness = Harness()

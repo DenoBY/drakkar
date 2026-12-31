@@ -108,6 +108,7 @@ package final class DevicesStore {
     }
 
     package var hasDevices: Bool { list?.devices.isEmpty == false }
+    var isKnownToHaveNone: Bool { list?.devices.isEmpty == true }
 
     /// `nil` too for one that the code asked for already tells.
     package var problem: DevicesProblem? {
