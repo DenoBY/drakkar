@@ -96,7 +96,6 @@ extension ReviewStore {
         return lookup.base(remote: Self.remote)
     }
 
-    /// Reads origin's default branch in `root` for ``ReviewBaseLookup``; none when git fails.
     func readDefaultBranch(in root: URL, branch: String?) async -> (name: String?, isGuessed: Bool) {
         guard let git = project?.services.git else { return (nil, false) }
         do {

@@ -37,7 +37,6 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     /// The number of the backlog task the workspace is made for; the task goes in progress there once it
     /// is made, also after "Set up workspaces?" answered.
     package var backlogTask: Int?
-    /// The paired device that asked, ``PairedDevice/id``.
     package var device: String?
 
     package init(

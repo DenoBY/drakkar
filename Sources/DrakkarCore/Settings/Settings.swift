@@ -19,7 +19,6 @@ package struct Settings: Sendable, Hashable, Codable {
     package var checkForUpdates = true
     /// Pauses idle system sleep while an agent is working; the display can still turn off.
     package var keepAwakeWhileWorking = true
-    /// Whether ``keepAwakeWhileWorking`` holds on battery too.
     package var keepAwakeOnBattery = true
 
     package var interfaceFontSize: Double = 13

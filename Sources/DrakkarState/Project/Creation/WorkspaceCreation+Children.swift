@@ -30,7 +30,6 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
     /// The agent the child starts: its creator's.
     package var agent: AgentKind
     package var model: String?
-    /// The paired device that asked, ``PairedDevice/id``.
     package var device: String?
 
     package init(

@@ -24,9 +24,7 @@ enum SettingsScenario {
     static let closePane = "Ask before closing a pane or tab with a running program"
     /// General › SLEEP.
     static let keepAwake = "Keep this Mac awake while its agents work"
-    /// Under it on a Mac with a battery.
     static let onBattery = "On battery too"
-    /// The line under them while no agent of this Mac works.
     static let nothingWorks = "Now: nothing works on this Mac."
     /// General › UPDATES.
     static let checkForUpdates = "Check for updates automatically"

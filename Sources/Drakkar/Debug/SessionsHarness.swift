@@ -166,7 +166,6 @@ final class SessionsHarness {
     }
 
     private static func preferences(of root: URL, state: String) -> ProjectPreferences? {
-        // Fix reattach, TerminalSurface protocol design, Port the session kitten.
         let starred = ["s1", "s12", "s17"]
         return switch state {
         case "stars": ProjectPreferences(root: root, favouriteSessions: starred)

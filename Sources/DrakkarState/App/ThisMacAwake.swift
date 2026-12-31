@@ -86,7 +86,6 @@ package final class ThisMacAwake {
         }
     }
 
-    /// Forgets that `setting` was told: the host did not take it.
     private func notTaken(_ setting: KeepAwake) {
         if told == setting { told = nil }
     }

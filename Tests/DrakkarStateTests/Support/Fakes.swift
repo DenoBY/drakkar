@@ -1204,7 +1204,6 @@ struct Harness {
     let files = FakeFiles()
     /// This Mac's hold off sleep, which this Mac's host takes while the agents work and the settings let it.
     let sleepHold = FakeSleepHold()
-    /// The hold of the switch that keeps the screen on.
     let screenHold = FakeSleepHold()
     let sessions = FakeSessions()
     /// The agents' session registry this Mac's host follows.

@@ -48,7 +48,6 @@ extension ServerAgents {
         startsFollowing[host] = FollowedStartsHost(client: client, following: following)
     }
 
-    /// Takes what the server `host` told of the agents it started and the setups of its own workspaces.
     func takeStarts(_ delivery: EventDelivery, from host: HostID) {
         switch delivery {
         case .snapshot(_, let snapshots):
