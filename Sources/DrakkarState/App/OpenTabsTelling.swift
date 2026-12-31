@@ -177,8 +177,7 @@ extension ProjectStore {
     private func address(of copy: WorkspaceModel, ofProject id: ProjectID) -> WorkspaceAddress? {
         if copy.isMain { return .main(project: id) }
         guard copy.isWorkspace else { return nil }
-        let marked = groups.workspaceGroup(of: copy)?.id ?? copy.record.id
-        return marked.map { .workspace(project: id, id: $0) }
+        return groups.markedID(of: copy).map { .workspace(project: id, id: $0) }
     }
 
     private func openTab(_ tab: TabModel) -> OpenTab? {

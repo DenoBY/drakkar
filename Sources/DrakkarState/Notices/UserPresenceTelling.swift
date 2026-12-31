@@ -5,19 +5,14 @@ import Foundation
 /// Tells every connected machine that the user is at this Mac: its devices ring only once they left.
 @MainActor
 final class UserPresenceTelling {
-    private struct Followed {
-        let client: HostClient
-        let task: Task<Void, Never>
-        var told: ContinuousClock.Instant?
-    }
-
     static let lookInterval: Duration = .seconds(15)
     /// With a look between, a host learns of a touch within a minute: half of what makes the user away.
     static let leastNews: Duration = .seconds(45)
     private static let log = DrakkarLog(.system)
 
-    private var following: [HostID: Followed] = [:]
-    var hosts: Set<HostID> { Set(following.keys) }
+    private let following = HostFollowings()
+    private var told: [HostID: ContinuousClock.Instant] = [:]
+    var hosts: Set<HostID> { following.hosts }
     private var looking: Task<Void, Never>?
     private let sinceLastInput: @MainActor () -> Duration
     private let now: @Sendable () -> ContinuousClock.Instant
@@ -38,19 +33,16 @@ final class UserPresenceTelling {
     }
 
     func follow(_ clients: [HostID: HostClient]) {
-        for (host, followed) in following where clients[host] !== followed.client {
-            followed.task.cancel()
-            following[host] = nil
-        }
-        for (host, client) in clients where following[host] == nil {
-            let task = Task { [weak self] in
+        following.follow(clients) { host in
+            told[host] = nil
+        } start: { host, client in
+            Task { [weak self] in
                 for await _ in await client.connections() {
                     guard !Task.isCancelled else { return }
-                    self?.following[host]?.told = nil
+                    self?.told[host] = nil
                     await self?.tell(host)
                 }
             }
-            following[host] = Followed(client: client, task: task)
         }
         guard !clients.isEmpty else {
             looking?.cancel()
@@ -61,8 +53,8 @@ final class UserPresenceTelling {
     }
 
     func stop() {
-        following.values.forEach { $0.task.cancel() }
-        following = [:]
+        following.stop()
+        told = [:]
         looking?.cancel()
         looking = nil
     }
@@ -71,7 +63,7 @@ final class UserPresenceTelling {
         guard looking == nil else { return }
         looking = Task { [weak self, sleep] in
             while (try? await sleep(Self.lookInterval)) != nil {
-                guard let hosts = self?.following.keys else { return }
+                guard let hosts = self?.following.hosts else { return }
                 // Not one after another: a server that does not answer would leave the others without the word.
                 for host in hosts { Task { await self?.tell(host) } }
             }
@@ -79,19 +71,19 @@ final class UserPresenceTelling {
     }
 
     private func tell(_ host: HostID) async {
-        guard let followed = following[host] else { return }
+        guard let client = following.client(of: host) else { return }
         let ago = sinceLastInput()
         let input = now() - ago
-        if let told = followed.told, input - told < Self.leastNews { return }
-        guard case .connected(let answer, .compatible) = await followed.client.state,
-            answer.capabilities.contains(.push), following[host]?.client === followed.client
+        if let told = told[host], input - told < Self.leastNews { return }
+        guard case .connected(let answer, .compatible) = await client.state,
+            answer.capabilities.contains(.push), following.client(of: host) === client
         else { return }
-        following[host]?.told = input
+        told[host] = input
         do throws(HostError) {
-            _ = try await followed.client.call(.pushUserSeen, UserSeenParams(ago))
+            _ = try await client.call(.pushUserSeen, UserSeenParams(ago))
         } catch {
             Self.log.info("A host was not told that the user is there", error: error)
-            following[host]?.told = nil
+            told[host] = nil
         }
     }
 }

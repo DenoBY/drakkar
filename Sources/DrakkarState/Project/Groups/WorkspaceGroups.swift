@@ -120,6 +120,10 @@ package final class WorkspaceGroups {
         }
     }
 
+    func markedID(of workspace: WorkspaceModel) -> UUID? {
+        workspaceGroup(of: workspace)?.id ?? workspace.record.id
+    }
+
     /// `$DRAKKAR_PROJECTS` of the workspace of several repositories whose folder, or one of whose projects'
     /// worktrees, is at `path`: its projects as its record names them now, in the folder's order; `nil` for
     /// any other place.

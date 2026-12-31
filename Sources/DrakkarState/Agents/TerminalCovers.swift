@@ -19,11 +19,6 @@ package struct TerminalCover: Hashable, Sendable {
 
 @Observable
 package final class TerminalCovers {
-    private struct Followed {
-        let client: HostClient
-        let task: Task<Void, Never>
-    }
-
     private struct Controlled {
         let host: HostID
         let session: TerminalSessionID
@@ -36,7 +31,7 @@ package final class TerminalCovers {
     package private(set) var shown: [String: TerminalCover] = [:]
     @ObservationIgnored private var controlled: [String: Controlled] = [:]
     @ObservationIgnored private var endedHere: [String: UInt32] = [:]
-    @ObservationIgnored private var following: [HostID: Followed] = [:]
+    @ObservationIgnored private let following = HostFollowings()
     @ObservationIgnored private var limits: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var redraws = 0
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
@@ -48,26 +43,21 @@ package final class TerminalCovers {
     // MARK: - From the hosts
 
     func follow(_ clients: [HostID: HostClient]) {
-        for (host, followed) in following where clients[host] !== followed.client {
-            followed.task.cancel()
-            following[host] = nil
+        following.follow(clients) { host in
             releaseAll(of: host)
-        }
-        for (host, client) in clients where following[host] == nil {
-            let task = Task { [weak self] in
+        } start: { host, client in
+            Task { [weak self] in
                 guard await client.controlsTerminals() else { return }
                 for await delivery in client.follow([.terminals], afterLag: .fromSnapshots) {
                     guard !Task.isCancelled else { return }
                     self?.take(delivery, from: host)
                 }
             }
-            following[host] = Followed(client: client, task: task)
         }
     }
 
     func stop() {
-        following.values.forEach { $0.task.cancel() }
-        following = [:]
+        following.stop()
         limits.values.forEach { $0.cancel() }
         limits = [:]
     }
@@ -128,7 +118,7 @@ package final class TerminalCovers {
         shown[agent]?.stage = .takingBack
         limit(agent)
         endedHere[agent] = held.control
-        let client = following[held.host]?.client
+        let client = following.client(of: held.host)
         Task { [weak self] in
             do throws(HostError) {
                 guard let client else { throw .offline }

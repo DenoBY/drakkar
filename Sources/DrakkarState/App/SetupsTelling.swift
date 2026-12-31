@@ -81,8 +81,7 @@ extension ProjectStore {
         }
         let listed = model.workspaces.compactMap { workspace -> ToldSetup? in
             guard !isBeingCreated(workspace), let setup = setups.told(of: workspace) else { return nil }
-            let marked = groups.workspaceGroup(of: workspace)?.id ?? workspace.record.id
-            return ToldSetup(project: id, folder: workspace.path, id: marked, setup: setup)
+            return ToldSetup(project: id, folder: workspace.path, id: groups.markedID(of: workspace), setup: setup)
         }
         return made + listed
     }
