@@ -20,6 +20,7 @@ protocol HostNoticeRelayApp: NoticePostingApp, MachineCachesApp {
     var agentsOfNotices: any HostNoticeAgents { get }
     var agentNotices: any HostNoticeAgentNotices { get }
     var projectsOfNotices: any HostNoticeProjects { get }
+    var devices: DevicesStore { get }
     func noticeWindow(for project: ProjectStore) -> NoticeWindow?
     func open(_ folder: URL, in window: WindowModel?, focus: Bool) async -> ProjectStore?
     func showTab(id: String)
@@ -77,9 +78,10 @@ package final class HostNoticeRelay {
     weak var app: (any HostNoticeRelayApp)?
     let asks: PendingAsksStore
     let terminalCovers = TerminalCovers()
-    private lazy var presence = UserPresenceTelling { [weak self] in
+    private(set) lazy var presence = UserPresenceTelling { [weak self] in
         self?.app?.noticeCenter.sinceLastInput() ?? UserPresence.awayAfter
     }
+    private var presenceFollowing: ObservationLoop?
     /// Gets what the servers posted: their notices as they come and go, and what they posted while this Mac was away.
     package weak var delegate: (any HostNoticeRelayDelegate)?
     /// How long an agent's notice waits for its pane to show the status it tells: past it, it shows anyway.
@@ -136,6 +138,7 @@ package final class HostNoticeRelay {
         questionsInSight = [:]
         asks.stop()
         terminalCovers.stop()
+        presenceFollowing = nil
         presence.stop()
     }
 
@@ -161,7 +164,11 @@ package final class HostNoticeRelay {
         }
         asks.follow(wanted)
         terminalCovers.follow(wanted)
-        presence.follow(wanted)
+        let thisMac = app.services.thisMacId
+        presenceFollowing = ObservationLoop { [weak self, weak app, wanted] in
+            guard let self, let app else { return }
+            presence.follow(wanted.filter { $0.key != thisMac || !app.devices.isKnownToHaveNone })
+        }
         for (id, feed) in feeds where wanted[id] !== feed.client {
             feed.stop()
             feeds[id] = nil

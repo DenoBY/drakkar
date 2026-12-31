@@ -17,6 +17,7 @@ final class UserPresenceTelling {
     private static let log = DrakkarLog(.system)
 
     private var following: [HostID: Followed] = [:]
+    var hosts: Set<HostID> { Set(following.keys) }
     private var looking: Task<Void, Never>?
     private let sinceLastInput: @MainActor () -> Duration
     private let now: @Sendable () -> ContinuousClock.Instant
@@ -50,6 +51,11 @@ final class UserPresenceTelling {
                 }
             }
             following[host] = Followed(client: client, task: task)
+        }
+        guard !clients.isEmpty else {
+            looking?.cancel()
+            looking = nil
+            return
         }
         look()
     }
