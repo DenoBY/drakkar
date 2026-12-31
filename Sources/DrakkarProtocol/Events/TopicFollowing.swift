@@ -41,7 +41,6 @@ extension HostClient {
     }
 }
 
-/// The state of one ``HostClient/follow(_:after:afterLag:retryDelay:)``, read a delivery at a time.
 private actor TopicFollower {
     private weak var client: HostClient?
     private let topics: Set<EventTopic>

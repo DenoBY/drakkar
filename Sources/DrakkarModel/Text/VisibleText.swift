@@ -1,4 +1,3 @@
-/// Text the user approves by what it shows.
 package enum VisibleText {
     package static func of(_ text: String) -> String {
         let scalars = Array(text.unicodeScalars)

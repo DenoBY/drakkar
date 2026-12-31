@@ -27,7 +27,7 @@ extension HostEngine: PendingAsksEngine {
     func name(of peer: Peer, at origin: String) -> String? {
         switch peer {
         case .window: nameOfThisMac
-        case .device(let id): (devices?.name(of: id) ?? serverDevices?.name(of: id))?.text
+        case .device(let id): pairedDevices.name(of: id)?.text
         case .socket, .provenWindow: nameGiven(at: origin)
         #if DEBUG
             case .responder: nameGiven(at: origin)
@@ -55,6 +55,12 @@ extension HostEngine: PendingAsksEngine {
 
     func returnAsk(_ id: PendingAsk.ID) {
         pendingAsks.close(id, as: .alreadyAnswered, on: self)
+    }
+
+    func hasAsk(of agentID: String) -> Bool { pendingAsks.hasAsk(of: agentID) }
+
+    func wasJustAnswered(_ agentID: String, within limit: Duration) -> Bool {
+        pendingAsks.wasJustAnswered(agentID, within: limit)
     }
 
     func followAsks(_ event: AgentEvent, of agentID: String) {

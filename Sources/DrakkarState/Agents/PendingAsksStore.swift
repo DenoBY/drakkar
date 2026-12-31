@@ -15,11 +15,6 @@ protocol AgentViewer: AnyObject {
 /// On this Mac the terminal is where they are answered; until then they wait for an answer from elsewhere.
 @Observable
 final class PendingAsksStore {
-    private struct Followed {
-        let client: HostClient
-        let task: Task<Void, Never>
-    }
-
     private static let log = DrakkarLog(.agents)
 
     private struct Closing {
@@ -29,7 +24,7 @@ final class PendingAsksStore {
 
     private var hidden: [HostID: [PendingAsk.ID: String]] = [:]
     @ObservationIgnored private var closing: [HostID: [PendingAsk.ID: Closing]] = [:]
-    @ObservationIgnored private var following: [HostID: Followed] = [:]
+    @ObservationIgnored private let following = HostFollowings()
     @ObservationIgnored private var leaving: Set<PendingAsk.ID> = []
     @ObservationIgnored private var returning: Task<Void, Never>?
     @ObservationIgnored private var isWatching = false
@@ -47,27 +42,22 @@ final class PendingAsksStore {
             isWatching = true
             watch()
         }
-        for (host, followed) in following where clients[host] !== followed.client {
-            followed.task.cancel()
-            following[host] = nil
+        following.follow(clients) { host in
             hidden[host] = nil
             closing[host] = nil
-        }
-        for (host, client) in clients where following[host] == nil {
-            let task = Task { [weak self] in
+        } start: { host, client in
+            Task { [weak self] in
                 for await delivery in client.follow([.pendingAsks], afterLag: .fromSnapshots) {
                     guard !Task.isCancelled else { return }
                     self?.take(delivery, from: host)
                 }
             }
-            following[host] = Followed(client: client, task: task)
         }
     }
 
     func stop() {
         isWatching = false
-        following.values.forEach { $0.task.cancel() }
-        following = [:]
+        following.stop()
         returning?.cancel()
         returning = nil
     }
@@ -153,7 +143,7 @@ final class PendingAsksStore {
     }
 
     private func leave(_ ask: PendingAsk.ID, on host: HostID) {
-        guard let client = following[host]?.client, leaving.insert(ask).inserted else { return }
+        guard let client = following.client(of: host), leaving.insert(ask).inserted else { return }
         Task { [weak self] in
             do {
                 _ = try await client.call(.agentReturnAsk, PendingAskParams(id: ask))

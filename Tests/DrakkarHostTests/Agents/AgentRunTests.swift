@@ -24,11 +24,13 @@ struct AgentRunTests {
         let setup: ClaudeSetup
         let program: URL
 
-        /// - Parameter otherAgents: The adapters the host holds besides Claude Code's, each with its setup.
-        /// - Throws: When the folder or the fake program can't be made.
-        init(otherAgents: (ClaudeSetup) -> [any HostAgentAdapter] = { _ in [] }) throws {
+        init(
+            terminals: any HostTerminals = DirectTerminals(),
+            turns: AgentTurnTimings = AgentTurnTimings(),
+            otherAgents: (ClaudeSetup) -> [any HostAgentAdapter] = { _ in [] }
+        ) throws {
             root = try LocalDisk().makeFolder(named: "drakkar-agent-run")
-            let platform = RecordingPlatform()
+            let platform = RecordingPlatform(terminals: terminals)
             setup = ClaudeSetup(
                 folders: ClaudeSetupFolders(
                     AgentSetupFolders(
@@ -48,7 +50,8 @@ struct AgentRunTests {
                 identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
                 platform: platform,
                 storage: .inMemory,
-                adapters: HostAgentAdapters([ClaudeHostAdapter(setup: setup)] + otherAgents(setup))
+                adapters: HostAgentAdapters([ClaudeHostAdapter(setup: setup)] + otherAgents(setup)),
+                seams: HostEngine.TestSeams(turnTimings: turns)
             )
         }
 
@@ -93,6 +96,33 @@ struct AgentRunTests {
             size: TerminalSize(cols: 100, rows: 30),
             placement: AgentPlacement(agentID: "pane-1", workspace: workspace)
         )
+    }
+
+    @Test("An agent whose session never came up is forgotten, with the question its start seemed to ask")
+    func sessionThatNeverCameUp() async throws {
+        let terminals = ServerSessionTerminals()
+        let seemedToAsk = Latch()
+        terminals.beforeRefusal.withLock { $0 = { await seemedToAsk.wait() } }
+        let server = try Server(terminals: terminals, turns: AgentTurnTimings(startGrace: .milliseconds(30)))
+        defer { try? FileManager.default.removeItem(at: server.root) }
+        let engine = server.engine
+        await engine.useAgentFiles(server.files, for: .claude)
+        let client = try await server.client()
+        func notices() async throws -> [HostNotice.Kind] {
+            try await client.snapshot(of: .notices, as: NoticesPage.self).notices.map(\.kind)
+        }
+        let params = Self.params(.new(sessionID: Self.session))
+        let launch = Task {
+            await engine.isolated { engine in
+                _ = try? await engine.creations.launch(params, while: { true }, on: engine)
+            }
+        }
+        #expect(await eventually { try await notices() == [.needsYou] })
+        seemedToAsk.open()
+        await launch.value
+        await engine.waitForQueued()
+        #expect(await engine.turn(ofAgent: "pane-1") == nil)
+        #expect(try await notices().isEmpty)
     }
 
     @Test("Before its hooks listen the host refuses; then the agent runs its Claude Code with the host's files")

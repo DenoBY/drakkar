@@ -59,7 +59,6 @@ package struct AgentRecord: Codable, Hashable, Sendable {
     package var isStarting: Bool?
     package var startQuestion: String?
     package var title: String?
-    /// ``AgentTurn/lastLine``.
     package var lastLine: String?
     package var background: StandingBackground?
 

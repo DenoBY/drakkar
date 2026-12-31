@@ -41,7 +41,6 @@ package actor HostEngine {
     package nonisolated let background: TaskBag
     /// The stop under way, once ``stop()`` came: the engine takes no new connection or call.
     private var stopping: Task<Void, Never>?
-    /// Whether ``stop()`` came.
     var isStopping: Bool { stopping != nil }
     /// The index of the agents' sessions, which the stop writes.
     private let sessionIndex: any SessionStore
@@ -59,7 +58,6 @@ package actor HostEngine {
     private let deviceParams: DeviceParams
     /// The journal of events clients subscribe to with `events.subscribe`.
     private var journal: EventJournal
-    /// The agents the host runs, by kind.
     package nonisolated let adapters: HostAgentAdapters
     /// The workspace of each agent pane, as the clients placed it.
     nonisolated let places: AgentPlaces
@@ -70,9 +68,7 @@ package actor HostEngine {
     nonisolated let window: WindowAnswers
     /// The projects' lists of workspaces, which the engine follows for the clients that listed them.
     nonisolated let lists: WorkspaceLists
-    /// Where each agent may edit files.
     nonisolated let editScopes: EditScopes
-    /// The workspaces of several repositories the machine keeps.
     nonisolated let groups: WorkspaceGroupStore
     /// The journal of notices for clients that were away (`notices.*`).
     let notices: NoticeBook
@@ -85,19 +81,14 @@ package actor HostEngine {
     var agentTerminals: EngineAgentTerminals { awayFromTabs.agentTerminals }
     var agentActions: EngineAgentActions { awayFromTabs.agentActions }
     var deviceDeletes: EngineDeviceDeletes { awayFromTabs.deviceDeletes }
-    private let pairedDevices: PairedDevices
-    var devices: DeviceRegistry? { pairedDevices.registry }
-    var serverDevices: ServerDevices? { pairedDevices.ofServer }
+    let pairedDevices: PairedDevices
     let work = EngineWork()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
     let removals: EngineRemovals
-    /// Makes the workspaces of the machine's projects.
     let maker: DiskWorkspaceMaker
     let creations: WorkspaceCreations
-    /// The last runs of the projects' setup and teardown.
     let runLog: WorkspaceRunFile
-    /// The machine the engine serves (``Role``).
     let role: Role
     nonisolated let launches: AgentLaunches
     /// The families of the tools the engine answers for its agents (`HostEngine+Tools`).
@@ -111,7 +102,7 @@ package actor HostEngine {
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
 
-    init(_ given: Given) {
+    init(_ given: EngineGiven) {
         let (role, identity, platform, adapters) = (given.role, given.identity, given.platform, given.adapters)
         let (storage, seams) = (given.storage, given.seams)
         self.identity = identity
@@ -148,9 +139,8 @@ package actor HostEngine {
         )
         self.adapters = adapters
         let turnTimings = seams.turnTimings
-        let folders = WorkspaceParts(given)
-        let machine = SessionParts(given, folders)
-        let serving = ServiceParts(given, folders, machine)
+        let parts = EngineAssembly(given)
+        let (folders, machine, serving) = (parts.folders, parts.machine, parts.serving)
         preferences = folders.preferences
         flows = EngineFlows(
             kept: folders.flows,
@@ -194,13 +184,13 @@ package actor HostEngine {
             setups: EngineSetups(projects: serving.projects),
             pushes: EnginePushes(given, projects: serving.projects, standing: notices.standing)
         )
-        pairedDevices = Self.pairedDevices(given, machine)
+        pairedDevices = parts.pairedDevices()
         runLog = machine.runLog
         tools = serving.tools
         deleter = serving.deleter
         deviceParams = serving.deviceParams
-        services = Self.services(given, folders, machine, serving)
-        startFollowing(given, folders, machine)
+        services = parts.services()
+        startFollowing(parts)
         EnginePendingAsks.follow(askSources, for: self)
     }
 
@@ -295,7 +285,7 @@ package actor HostEngine {
     func pairedDevicesChanged(_ hasPairs: Bool) {
         pairedDevices.areThere = hasPairs
         pendingAsks.respondersChanged(on: self)
-        awake.follow(hasPhone: hasPairs, on: self)
+        awake.follow(hasDevice: hasPairs, on: self)
     }
 
     private func accept(
@@ -431,7 +421,7 @@ package actor HostEngine {
         client.isIntroduced = true
         clients[key] = client
         pendingAsks.respondersChanged(on: self)
-        if let device = client.peer.device { devices?.channelChanged(of: device, on: self) }
+        if let device = client.peer.device { pairedDevices.channelChanged(of: device, on: self) }
         reply(id, handshake(), on: client.connection)
     }
 
@@ -464,12 +454,14 @@ package actor HostEngine {
             let caller = EnginePushes.Caller(id: id, peer: client.peer, connection: client.connection)
             pushes.answer(method, incoming.message, for: caller, on: self)
         case "flows": flows.answer(id, method, incoming.message, on: client.connection, of: self)
-        case DeviceCall.group[...] where devices != nil:
-            let caller = DeviceRegistry.Caller(id: id, window: client.origin, connection: client.connection)
-            devices?.answer(method, incoming.message, for: caller, on: self)
-        case DeviceCall.group[...] where serverDevices != nil:
-            let caller = ServerDevices.Caller(id: id, peer: client.peer, connection: client.connection)
-            serverDevices?.answer(method, incoming.message, for: caller, on: self)
+        case DeviceCall.group[...] where pairedDevices.takesCalls:
+            let caller = PairedDevices.Caller(
+                id: id,
+                window: client.origin,
+                peer: client.peer,
+                connection: client.connection
+            )
+            pairedDevices.answer(method, incoming.message, for: caller, on: self)
         default: run(id, method, incoming, of: client, from: key)
         }
     }
@@ -742,7 +734,7 @@ package actor HostEngine {
         case .connections: connections.callsSnapshot(on: self)
         case .connectionSignIns: connections.signInsSnapshot
         case .connectionBook: connections.bookSnapshot
-        default: devices?.snapshot(of: topic, on: self) ?? .null
+        default: pairedDevices.snapshot(of: topic, on: self) ?? .null
         }
     }
 
@@ -839,7 +831,6 @@ package actor HostEngine {
         }
     }
 
-    /// Waits until `connection` ends, or `limit` passes.
     private static func waitForEnd(of connection: FrameConnection, upTo limit: Duration) async {
         let (signal, continuation) = AsyncStream.makeStream(of: Void.self)
         let ended = Task {
@@ -897,7 +888,6 @@ package actor HostEngine {
         await stop.value
     }
 
-    /// What the engine's stop ends, in order.
     private func stopServices() -> ServiceGroup {
         let (background, hookOrder, sessionIndex, scripts) = (background, hooks.order, sessionIndex, maker.scripts)
         let lists = lists
@@ -946,7 +936,7 @@ package actor HostEngine {
         openTabs.connectionGone(ObjectIdentifier(client.connection), on: self)
         setups.connectionGone(ObjectIdentifier(client.connection), on: self)
         pendingAsks.respondersChanged(on: self)
-        if let device = client.peer.device { devices?.channelChanged(of: device, on: self) }
+        if let device = client.peer.device { pairedDevices.channelChanged(of: device, on: self) }
         await lists.clientGone(client.origin)
         // Its dialogs are gone, and a Delete waits for its answer no more, once no other connection of it is left: the
         // end of one it replaced may come after the next one's handshake.
@@ -954,8 +944,9 @@ package actor HostEngine {
             removals.deleteClientGone(client.origin)
             tools.settings.clientGone(client.origin, on: self)
             tools.applies.clientGone(client.origin, on: self)
+            windowAsks.clientGone(client.origin)
             idleEnds.clientGone(client.origin, on: self)
-            devices?.windowGone(client.origin, on: self)
+            pairedDevices.windowGone(client.origin, on: self)
         }
         for task in client.running.values {
             task.cancel()
@@ -981,7 +972,6 @@ extension HostEngine {
     }
 }
 
-/// One client connection of the engine.
 private struct Client {
     let connection: FrameConnection
     var peer: HostEngine.Peer
@@ -998,7 +988,6 @@ private struct Client {
     var nextStream: UInt32 = 1
     /// Reads under way, which `$/cancel` stops.
     var running: [RequestID: Task<Void, Never>] = [:]
-    /// The event topics the client subscribed to.
     var topics: Set<EventTopic> = []
     /// Streams that stay open after their answer, by id: they stop when the connection ends.
     var live: [UInt32: Task<Void, Never>] = [:]
@@ -1025,7 +1014,6 @@ private final class Standing: Sendable {
 /// A message of a client as the engine reads it before it answers, read off the engine's actor: a large request
 /// does not hold up the others.
 private struct Incoming: Sendable {
-    /// The whole message.
     let message: [UInt8]
     let envelope: Result<RPCEnvelope, RPCErrorObject>
     /// The fields of a request the engine needs besides its params.
@@ -1044,7 +1032,6 @@ private struct Incoming: Sendable {
     }
 }
 
-/// The fields of a request beside its params.
 private struct RequestFields: Codable, Sendable {
     /// The stream a request too large for a frame comes on.
     var paramsUpload: UInt32?

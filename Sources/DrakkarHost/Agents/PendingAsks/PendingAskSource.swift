@@ -33,7 +33,6 @@ package enum PendingAskNews: Sendable {
     case closed(PendingAsk.ID)
 }
 
-/// Where an agent tells its asks of itself, such as its own server.
 package protocol PendingAskSource: Sendable {
     /// Read once, by the engine; an ask closed before it appeared does not appear.
     var news: AsyncStream<PendingAskNews> { get }
@@ -50,7 +49,6 @@ extension PendingAskSource {
     package func take(_ view: AgentViewParams) {}
 }
 
-/// Reads the hook an agent waits at for the user's answer.
 package protocol PendingAskHookReader: Sendable {
     /// Read once, by the engine: the asks the agent went past, as its other hooks tell.
     var closed: AsyncStream<PendingAsk.ID> { get }

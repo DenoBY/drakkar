@@ -565,7 +565,7 @@ struct MachineWorkTests {
         var work = MachineWork()
         work.read(event(.needsUser(activity: nil, ask: nil)))
         #expect(!work.isBusy)
-        work.hasPhone = true
+        work.hasDevice = true
         #expect(work.isBusy && work.waiting == 1 && work.agents == 0)
         work.read(event(.subagentEnded(work: BackgroundWork(agents: ["a2"]), maybeInCopy: false), subagent: "a1"))
         #expect(work.waiting == 0 && work.agents == 1)

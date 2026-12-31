@@ -119,7 +119,6 @@ package struct AgentBeginRefusal: Codable, Hashable, Sendable {
     }
 
     package var reason: Reason
-    /// A sentence for the user.
     package var message: String
 
     package init(_ reason: Reason, _ message: String) {
@@ -138,11 +137,11 @@ package struct AgentBeginRefusal: Codable, Hashable, Sendable {
 
 /// What the host asks the window of this Mac to do for a client that has none; the window reports with `agent.applied`.
 package struct WindowApply: Codable, Hashable, Sendable {
-    package var apply: WorkspaceToolApply
+    package var apply: WindowAsk
     /// The connection of the one window asked.
     package var client: String
 
-    package init(apply: WorkspaceToolApply, client: String) {
+    package init(apply: WindowAsk, client: String) {
         self.apply = apply
         self.client = client
     }
@@ -161,6 +160,6 @@ extension RPCMethod where Params == AgentFileReadParams, Result == StreamedAnswe
     package static var agentFileRead: Self { Self("agent.file.read", changesState: false) }
 }
 
-extension RPCMethod where Params == WorkspaceToolApplied, Result == Empty {
+extension RPCMethod where Params == WindowAnswer, Result == Empty {
     package static var agentApplied: Self { Self("agent.applied", changesState: true) }
 }

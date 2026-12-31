@@ -4,7 +4,6 @@
     import Foundation
 #endif
 
-/// Which sessions the Sessions filter of the Sessions list keeps, by whether a tool started them through the agent's SDK.
 package enum SDKSessionsFilter: String, Codable, Sendable, Hashable {
     case all
     case without

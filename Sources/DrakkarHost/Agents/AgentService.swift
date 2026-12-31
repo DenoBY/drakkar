@@ -194,13 +194,13 @@ struct AgentService: CallService {
         case RPCMethod.agentBegin.name:
             let params = try call.params(AgentBeginParams.self)
             try Self.check([params.text, params.name, params.model].compactMap(\.self), from: call.peer)
-            let place = try begun.begin(of: call.peer, atMost: call.peer.mostBeginnings)
+            let place = try begun.begin(of: call.peer, atMost: call.peer.mostOpenBeginnings)
             defer { place.end() }
-            return .value(try await beginnings.begin(params, from: call.peer.device))
+            return .value(try await beginnings.begin(params, from: call.peer))
         case RPCMethod.agentFileUpload.name, RPCMethod.agentFileRead.name:
             return try await answerAboutFile(call)
         case RPCMethod.agentApplied.name:
-            await (try engine()).windowApplied(try call.params(WorkspaceToolApplied.self), by: call.origin)
+            await (try engine()).windowAnswered(try call.params(WindowAnswer.self), by: call.origin)
             return .value(Empty())
         case RPCMethod.agentQueueSend.name:
             let agentID = try call.params(AgentQueueSendParams.self).agentID

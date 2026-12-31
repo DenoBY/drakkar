@@ -12,11 +12,13 @@ protocol PushesEngine: AreaEngine {
     var pushes: EnginePushes { get }
     nonisolated var identity: HostEngine.Identity { get }
     nonisolated var places: AgentPlaces { get }
-    var pendingAsks: EnginePendingAsks { get }
-    var openTabs: EngineOpenTabs { get }
-    var setups: EngineSetups { get }
 
     func turnEntry(of agentID: String) -> AgentTurns.Entry?
+    func hasAsk(of agentID: String) -> Bool
+    func nameOfOpenPlace(ofAgent agentID: String) -> String?
+    func nameOfOpenPlace(at address: WorkspaceAddress) -> String?
+    func folderName(of setup: SetupOfWorkspace) -> String?
+    func projectName(of setup: SetupOfWorkspace) -> String?
     func isRemoved(_ device: HostEngine.DeviceID?) -> Bool
     func publish(_ body: HostEventBody, key: String)
     func reply(_ id: RequestID, _ result: some Codable & Sendable, on connection: FrameConnection)
@@ -39,8 +41,7 @@ extension PushesEngine {
     }
 
     func placeName(ofAgent agentID: String) -> String? {
-        let open = openTabs.shown?.places.first { $0.tabs.flatMap(\.agents).contains { $0.agentID == agentID } }
-        if let open { return open.name }
+        if let open = nameOfOpenPlace(ofAgent: agentID) { return open }
         guard let workspace = places.workspace(of: agentID) else {
             let isOfScratch = places.isPlaced(agentID) && places.inboxItem(of: agentID) == nil
             return isOfScratch ? OpenPlace.scratchName : nil
@@ -50,7 +51,7 @@ extension PushesEngine {
     }
 
     func placeName(of setup: SetupOfWorkspace) -> String? {
-        openTabs.shown?.places.first { $0.address == setup.address }?.name ?? setups.folderNames[setup.id]
+        nameOfOpenPlace(at: setup.address) ?? folderName(of: setup)
     }
 
     func projectName(ofAgent agentID: String, in projects: EngineProjects) -> String? {

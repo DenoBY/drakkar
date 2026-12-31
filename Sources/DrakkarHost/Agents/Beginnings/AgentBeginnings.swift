@@ -9,7 +9,7 @@ import DrakkarProtocol
 #endif
 
 struct AgentBeginnings: Sendable {
-    typealias Place = WorkspaceToolApply.BeginAgent.Place
+    typealias Place = WindowAsk.BeginAgent.Place
 
     struct Plan: Sendable {
         var place: Place
@@ -39,17 +39,18 @@ struct AgentBeginnings: Sendable {
     let files: PastedFiles?
     let engine: EngineReach<any BeginningsEngine>
     private let conversations = TurnGates<AgentBeginning>()
+    private let starts = CallsUnderWay<HostEngine.Peer>()
 
     private var addresses: WorkspaceAddresses { lists.addresses }
 
-    func begin(_ params: AgentBeginParams, from device: HostEngine.DeviceID?) async throws(HostError)
+    func begin(_ params: AgentBeginParams, from peer: HostEngine.Peer) async throws(HostError)
         -> AgentBeginAnswer
     {
         guard let conversation = Self.conversation(of: params.what) else {
-            return try await beginNow(params, from: device)
+            return try await beginNow(params, from: peer)
         }
         return try await conversations.run(conversation) { () async throws(HostError) in
-            try await beginNow(params, from: device)
+            try await beginNow(params, from: peer)
         }
     }
 
@@ -62,13 +63,17 @@ struct AgentBeginnings: Sendable {
         }
     }
 
-    private func beginNow(_ params: AgentBeginParams, from device: HostEngine.DeviceID?) async throws(HostError)
+    private func beginNow(_ params: AgentBeginParams, from peer: HostEngine.Peer) async throws(HostError)
         -> AgentBeginAnswer
     {
+        let device = peer.device
+        let start = try starts.begin(of: peer, atMost: peer.mostBeginnings)
+        defer { start.end() }
         do throws(Stop) {
             try await requirePaired(device)
             let params = try naming(params)
             if let running = await agentAlready(in: params.what) {
+                start.end()
                 return .begun(try await goOn(running, with: params.text, from: device))
             }
             var plan = try await plan(params)
@@ -76,7 +81,9 @@ struct AgentBeginnings: Sendable {
             plan.agent = try await agent(for: plan)
             // Re-check after await: the device may have been removed meanwhile.
             try await requirePaired(device)
-            return .begun(try await begin(plan))
+            let begun = try await begin(plan)
+            start.end()
+            return .begun(await handingText(of: plan, to: begun))
         } catch {
             switch error {
             case .host(let error): throw error
@@ -279,22 +286,25 @@ struct AgentBeginnings: Sendable {
             case .server: try await engine.beginHere(plan)
             case .mac: try await engine.beginInWindow(plan)
             }
-        var answer = BegunAgent(
+        return BegunAgent(
             agentID: begun.agentID,
             workspace: await address(of: begun, plan),
             name: begun.name,
             waitsForSetup: begun.waitsForSetup
         )
-        if plan.hearsTextOnlyOnceItRuns, let text = plan.text {
-            answer.isTextTaken = false
-            if let agentID = begun.agentID {
-                answer.isTextTaken = await say(text, to: agentID, from: plan.device, isStarting: true)
-            }
+    }
+
+    private func handingText(of plan: Plan, to begun: BegunAgent) async -> BegunAgent {
+        guard plan.hearsTextOnlyOnceItRuns, let text = plan.text else { return begun }
+        var answer = begun
+        answer.isTextTaken = false
+        if let agentID = begun.agentID {
+            answer.isTextTaken = await say(text, to: agentID, from: plan.device, isStarting: true)
         }
         return answer
     }
 
-    private func address(of begun: WorkspaceToolApplied.BegunInWindow, _ plan: Plan) async -> WorkspaceAddress? {
+    private func address(of begun: WindowAnswer.BegunInWindow, _ plan: Plan) async -> WorkspaceAddress? {
         guard let folder = begun.folder, let project = plan.project, let id = plan.projectID,
             let engine = try? engine()
         else { return nil }
@@ -304,4 +314,8 @@ struct AgentBeginnings: Sendable {
         if let made = await engine.workspaceID(at: folder) { return .workspace(project: id, id: made) }
         return begun.agentID.map(WorkspaceAddress.agent)
     }
+}
+
+extension HostEngine.Peer {
+    var mostOpenBeginnings: Int { device == nil ? .max : DeviceRights.mostOpenBeginnings }
 }

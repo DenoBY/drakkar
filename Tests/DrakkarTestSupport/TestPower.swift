@@ -2,7 +2,6 @@ import DrakkarHost
 import DrakkarProtocol
 import Synchronization
 
-/// A power source of the test's own, which a test plugs and unplugs.
 package final class TestPower: PowerSource {
     private let power: Mutex<MachinePower?>
     private let stream = AsyncStream.makeStream(of: Void.self)

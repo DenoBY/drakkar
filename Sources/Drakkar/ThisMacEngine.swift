@@ -17,6 +17,12 @@ enum ThisMacEngine {
         terminals: any HostTerminals
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let folder = environment.folder
+        let proxy = { @Sendable in
+            await MacAgentProxy.proxy(
+                settings: settingsStore.load(),
+                keychain: environment.proxyKeychain.refusingDialogs()
+            )
+        }
         return make(
             hostId: HostID(rawValue: FileMachineList.thisMacId(in: folder)),
             build: AppBuild.build,
@@ -26,12 +32,7 @@ enum ThisMacEngine {
                 agents.map { kind, parts in
                     parts.hostAdapter(
                         path: { await settingsStore.load().agentPaths[kind] },
-                        proxy: {
-                            await MacAgentProxy.proxy(
-                                settings: settingsStore.load(),
-                                keychain: environment.proxyKeychain.refusingDialogs()
-                            )
-                        }
+                        proxy: proxy
                     )
                 }
             ),
@@ -66,12 +67,7 @@ enum ThisMacEngine {
                         machine: MacFingerprint.current,
                         machineName: { MacName.current }
                     ),
-                    proxy: {
-                        await MacAgentProxy.proxy(
-                            settings: settingsStore.load(),
-                            keychain: environment.proxyKeychain.refusingDialogs()
-                        )
-                    }
+                    proxy: proxy
                 )
             ),
             // From the start: this Mac's agents keep it awake before the windows send the setting.

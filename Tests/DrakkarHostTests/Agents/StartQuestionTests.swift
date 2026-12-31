@@ -125,6 +125,34 @@ import Testing
             #expect(start.terminals.terminal.typed.isEmpty)
         }
 
+        @Test(
+            "A message behind the text that waits for the start is refused once the agent asks; the order stays",
+            arguments: [true, false]
+        )
+        func messageBehindTheStart(asksAlready: Bool) async throws {
+            let start = try await Start(grace: .milliseconds(asksAlready ? 30 : 600))
+            let first = start.say("Why so?")
+            #expect(await start.waits())
+            if asksAlready { #expect(await start.asks()) }
+            let phone = try await start.host.client(as: .responder)
+            await #expect(throws: HostError.refused(.agentAsks)) {
+                try await phone.call(.agentSay, AgentSayParams(agentID: Self.pane, text: "Now"))
+            }
+            await #expect(throws: HostError.refused(.agentAsks)) {
+                try await phone.call(.agentQueueSend, AgentQueueSendParams(agentID: Self.pane))
+            }
+            let last = start.say("And this?")
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(start.terminals.terminal.typed.isEmpty)
+
+            await start.tell(.sessionStarted)
+            #expect(try await first.value)
+            #expect(try await last.value)
+            let typed = start.terminals.terminal.typed
+            #expect(typed.hasPrefix("\u{13}\u{1B}[200~Why so?\u{1B}[201~\r") && !typed.contains("Now"))
+            #expect(typed.contains("And this?"))
+        }
+
         @Test("A text whose agent was refused its folder is told as not taken", arguments: [true, false])
         func textAfterNo(isForgotten: Bool) async throws {
             let start = try await Start()

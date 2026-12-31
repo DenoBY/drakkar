@@ -8,7 +8,7 @@ import DrakkarProtocol
 #endif
 
 extension WorkspaceCreations {
-    typealias Begun = WorkspaceToolApplied.BegunInWindow
+    typealias Begun = WindowAnswer.BegunInWindow
 
     func begin(_ plan: AgentBeginnings.Plan, on engine: isolated some CreationsEngine)
         async throws(AgentBeginnings.Stop) -> Begun

@@ -8,8 +8,6 @@ import DrakkarProtocol
 #endif
 
 /// Holds an agent only while somebody could answer: without them the ask lives in the agent's terminal alone.
-///
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EnginePendingAsks {
     private struct Kept {
         let ask: PendingAsk
@@ -140,7 +138,7 @@ final class EnginePendingAsks {
     /// Whether the agent at `seat` runs: another session that carries the pane's id, such as a background copy its agent
     /// forked, asks in no terminal of ours.
     private func isOpen(_ seat: AgentSeat, on engine: isolated some PendingAsksEngine) -> Bool {
-        guard let turn = engine.turnEntry(of: seat.pane)?.turn, turn.exit == nil, !turn.isRetired else { return false }
+        guard let turn = engine.turnEntry(of: seat.pane)?.turn, turn.isRunning else { return false }
         return seat.session == nil || seat.session == turn.sessionID
     }
 

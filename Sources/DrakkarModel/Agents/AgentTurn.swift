@@ -151,6 +151,8 @@ package struct AgentTurn: Sendable, Hashable {
 
     package init() {}
 
+    package var isRunning: Bool { exit == nil && !isRetired }
+
     /// ``status`` as it shows: a retired agent and a code of 0, the usual `/exit`, are idle; a starting agent works.
     package var ownStatus: AgentStatus {
         if isRetired || exit?.code == 0 { return .idle }

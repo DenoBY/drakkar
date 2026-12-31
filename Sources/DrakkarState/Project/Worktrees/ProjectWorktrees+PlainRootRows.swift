@@ -14,6 +14,7 @@ extension ProjectWorktrees {
         let wasPresent = model.presentWorkspaces
         listRows(of: groups, present: present)
         delegate?.tellWorkspacesLost(present: wasPresent)
+        creations.holdRestored()
     }
 
     /// Puts a row per workspace in a root without git as ``listGroups(_:present:)`` does.

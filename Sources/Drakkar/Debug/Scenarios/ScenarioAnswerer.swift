@@ -113,7 +113,6 @@ struct AnswerElsewhereStage {
         }
     }
 
-    /// Writes `line` to the agent, which asks about `command` once its tab is out of sight.
     func askOutOfSight(_ line: String, about command: String) async throws -> PendingAsk {
         try await goToAgent()
         var ask: PendingAsk?

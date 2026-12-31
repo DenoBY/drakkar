@@ -3,26 +3,22 @@ import DrakkarModel
 /// The work of a host's own machine that keeps a Mac awake: agents at work, their background work too, and automation
 /// runs under way.
 ///
-/// An agent that waits for the user counts only while a phone is paired with the machine: an answer from it needs the
+/// An agent that waits for the user counts only while a device is paired with the machine: an answer from it needs the
 /// machine awake.
 struct MachineWork: Sendable, Hashable {
     /// Agents in a turn, by key: their pane, or their session outside one.
     private var working: Set<String> = []
     /// Agents whose turn ended while their background subagents or tasks still run.
     private var background: Set<String> = []
-    /// Agents that wait for the user's answer.
     private var asking: Set<String> = []
     private var runs: Set<String> = []
-    /// Whether a phone is paired with the machine.
-    var hasPhone = false
+    var hasDevice = false
 
     /// How many agents work, in a turn or in the background.
     var agents: Int { working.union(background).count }
-    /// How many agents wait for an answer a paired phone may give, those with background work aside; none without one.
-    var waiting: Int { hasPhone ? asking.subtracting(working).subtracting(background).count : 0 }
+    var waiting: Int { hasDevice ? asking.subtracting(working).subtracting(background).count : 0 }
     /// How many automation runs are under way.
     var runCount: Int { runs.count }
-    /// True while anything works, or waits for a paired phone.
     var isBusy: Bool { !working.isEmpty || !background.isEmpty || !runs.isEmpty || waiting > 0 }
 
     /// Follows what an agent's event says of its work.
@@ -54,7 +50,7 @@ struct MachineWork: Sendable, Hashable {
 
     /// Follows the status of an agent's turn that changed without an event of it: working holds, background work
     /// holds unless the agent waits only for the workspaces it created (their agents count), a wait for the user holds
-    /// for a paired phone, anything else does not.
+    /// for a paired device, anything else does not.
     mutating func follow(_ status: AgentStatus, of key: String) {
         switch status {
         case .working:

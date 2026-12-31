@@ -384,7 +384,6 @@ package final class SessionsStore {
         select(rows[min(max(index + offset, 0), rows.count - 1)].id)
     }
 
-    /// Resets the filters that narrow the list; Without sdk stays.
     package func clearFilters() {
         filter = filter.cleared
     }

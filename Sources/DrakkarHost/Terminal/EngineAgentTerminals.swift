@@ -13,8 +13,6 @@ import DrakkarProtocol
 /// A terminal belongs to its owner, the window that shows it or, on a machine without one, nobody. A client takes
 /// control until another takes it or it leaves, which gives the terminal and its size back. Each change has a new
 /// number, never used again: input and sizes that carry another go nowhere.
-///
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EngineAgentTerminals {
     /// A session of one run of its agent: the next run in the same pane may have the same id.
     private struct Key: Hashable {
@@ -134,7 +132,7 @@ final class EngineAgentTerminals {
             }
         close(ofAgent: agentID, on: engine)
         // Its end may have come before the word of its terminal.
-        guard let entry = engine.turnEntry(of: agentID), entry.turn.exit == nil, !entry.turn.isRetired,
+        guard let entry = engine.turnEntry(of: agentID), entry.turn.isRunning,
             let source = engine.terminals.source(of: id)
         else { return }
         let agent = TerminalAgent(
@@ -151,7 +149,7 @@ final class EngineAgentTerminals {
         -> Bool
     {
         let turn = engine.turnEntry(of: agent.agentID)?.turn
-        guard turn?.exit == nil, turn?.isRetired != true, sessions[id] == nil,
+        guard turn?.isRunning != false, sessions[id] == nil,
             !sessions.values.contains(where: { $0.agentID == agent.agentID }),
             let source = engine.terminals.source(of: id)
         else { return false }

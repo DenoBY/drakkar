@@ -113,6 +113,28 @@ struct UserPresenceTellingTests {
         #expect(back > before)
     }
 
+    @Test("With no machine left to tell nothing is looked at")
+    func nobodyToTell() async {
+        let stand = await Stand()
+        stand.telling.follow([:])
+        #expect(await eventually { stand.clock.sleeping == 0 })
+        stand.telling.follow([HostID(rawValue: "server"): stand.client])
+        #expect(await eventually { stand.clock.sleeping == 1 })
+    }
+
+    @Test("This Mac's own host is told only while a device is paired")
+    func onlyForDevices() async throws {
+        let harness = Harness()
+        _ = await harness.open()
+        let presence = harness.store.appNotices.hostNotices.presence
+        let mac = harness.store.services.thisMacId
+        #expect(presence.hosts == [mac])
+        #expect(await harness.tell([]))
+        #expect(await eventually { presence.hosts.isEmpty })
+        #expect(await harness.tell([.iPhone]))
+        #expect(await eventually { presence.hosts == [mac] })
+    }
+
     @Test("A server that does not answer keeps the word from nobody else")
     func silentServer() async throws {
         let stand = await Stand()
@@ -128,7 +150,6 @@ struct UserPresenceTellingTests {
 
         stand.clock.advance(by: .seconds(60))
         let touched = stand.touch()
-        await stand.look()
         await stand.look()
         #expect(await eventually { await stand.heard == touched })
     }

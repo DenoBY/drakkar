@@ -16,7 +16,7 @@ protocol SetupsEngine: AreaEngine {
     func workspaceID(at folder: URL) async -> UUID?
     func act(_ action: WorkspaceSetup.Action, onChildSetupAt key: String, by device: HostEngine.DeviceID?)
         throws(HostError)
-    func askWindow(toActOnSetup act: WorkspaceToolApply.ActOnSetup) async throws(HostError)
+    func askWindow(toActOnSetup act: WindowAsk.ActOnSetup) async throws(HostError)
 }
 
 extension SetupsEngine {
@@ -40,26 +40,34 @@ extension HostEngine: SetupsEngine {
 
     var childSetups: [String: ChildSetup] { creations.starts.setups }
 
+    func folderName(of setup: SetupOfWorkspace) -> String? { setups.folderName(of: setup) }
+
+    func projectName(of setup: SetupOfWorkspace) -> String? { setups.projectName(of: setup) }
+
     func act(_ action: WorkspaceSetup.Action, onChildSetupAt key: String, by device: DeviceID?) throws(HostError) {
         try creations.act(action, onSetupAt: key, by: device, on: self)
     }
 
-    func askWindow(toActOnSetup act: WorkspaceToolApply.ActOnSetup) async throws(HostError) {
-        try await toolApplies.askWindow(toActOnSetup: act, on: self)
+    func askWindow(toActOnSetup act: WindowAsk.ActOnSetup) async throws(HostError) {
+        try await windowAsks.act(onSetup: act, on: self)
     }
 }
 
 final class EngineSetups {
     private let projects: EngineProjects
     private var told: [(connection: ObjectIdentifier, setups: [SetupOfWorkspace])] = []
-    private(set) var folderNames: [UUID: String] = [:]
-    private(set) var projectNames: [ProjectID: String] = [:]
+    private var folderNames: [UUID: String] = [:]
+    private var projectNames: [ProjectID: String] = [:]
     private(set) var shown: [UUID: SetupOfWorkspace] = [:]
     private var isLookQueued = false
 
     init(projects: EngineProjects) {
         self.projects = projects
     }
+
+    func folderName(of setup: SetupOfWorkspace) -> String? { folderNames[setup.id] }
+
+    func projectName(of setup: SetupOfWorkspace) -> String? { projectNames[setup.project] }
 
     var snapshot: JSONValue {
         let listed = shown.values.sorted { $0.id.uuidString < $1.id.uuidString }
@@ -92,7 +100,7 @@ final class EngineSetups {
             return try engine.act(action, onChildSetupAt: found.workspace.key, by: device)
         }
         guard shown[id]?.setup.actions.contains(action) == true else { throw .refused(.setupMovedOn) }
-        let act = WorkspaceToolApply.ActOnSetup(
+        let act = WindowAsk.ActOnSetup(
             id: UUID(),
             project: found.project.root,
             workspace: found.workspace.path,

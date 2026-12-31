@@ -22,12 +22,10 @@ package struct AwakeNow: Hashable, Sendable {
     package var agents: Int
     /// This Mac's automation runs under way.
     package var runs: Int
-    /// This Mac's agents that wait for an answer a paired phone may give.
     package var waiting: Int
     /// The servers' working agents, by machine: they never need this Mac awake.
     package var serverAgents: [(machine: String, agents: Int)]
     package var lid: Lid
-    /// The Mac has a battery: the setting On battery too is there.
     package var hasBattery: Bool
     /// The Mac runs from its battery, on which the setting lets it sleep.
     package var sleepsOnBattery: Bool
@@ -83,7 +81,6 @@ package struct AwakeNow: Hashable, Sendable {
     /// True while something keeps the Mac awake: the line's dot is green, else grey.
     package var isKeeping: Bool { holding && !needs.isEmpty }
 
-    /// What on this Mac needs it awake.
     private var needs: [String] {
         var needs: [String] = []
         if agents > 0 { needs.append(plural(agents, "agent") + " working") }
@@ -92,8 +89,6 @@ package struct AwakeNow: Hashable, Sendable {
         return needs
     }
 
-    /// The line under the switch: why the Mac is kept awake now, that it may sleep on battery all the same, or that
-    /// nothing here needs it.
     package var line: String {
         let needs = needs
         if holding, !needs.isEmpty {

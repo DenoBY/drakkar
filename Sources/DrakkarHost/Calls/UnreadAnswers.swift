@@ -1,6 +1,5 @@
 import DrakkarProtocol
 
-/// The answers on streams a device's connection has not taken whole.
 struct UnreadAnswers {
     private var bytes: [UInt32: Int] = [:]
 

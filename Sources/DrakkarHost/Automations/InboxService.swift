@@ -89,7 +89,7 @@ struct InboxService: CallService {
             )
             if case .agent(let agentID) = address {
                 taken.paneID = UUID(uuidString: agentID)
-                taken.sessionID = await (try engine()).session(ofAgent: agentID)
+                taken.sessionID = await (try engine()).sessionID(ofPane: agentID)
             }
             if !found.workspace.isMain {
                 taken.workspace = found.workspace.name

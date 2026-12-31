@@ -54,6 +54,10 @@ extension HostEngine: AgentTerminalsEngine {
         agentTerminals.take(event, of: agentID, on: self)
     }
 
+    func typeInTerminal(_ bytes: [UInt8], ofAgent agentID: String) -> Bool {
+        agentTerminals.type(bytes, toAgent: agentID)
+    }
+
     package nonisolated func queueTerminalNews(_ news: TerminalSessionNews) {
         _ = hooks.order.enqueue {
             await self.isolated {
@@ -81,7 +85,7 @@ extension HostEngine: AgentTerminalsEngine {
         #if DEBUG
             if case .responder = peer { return .iPhone }
         #endif
-        return devices?.book.pairs.first { $0.device == peer.device }?.kind
+        return peer.device.flatMap(pairedDevices.kind)
     }
 
     func terminalChanged(_ session: TerminalSessionID, to state: AgentTerminalState?) {

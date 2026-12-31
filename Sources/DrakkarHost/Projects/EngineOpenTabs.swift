@@ -15,6 +15,14 @@ final class EngineOpenTabs {
 
     var shown: OpenTabs? { told.first?.tabs }
 
+    func placeName(ofAgent agentID: String) -> String? {
+        shown?.places.first { $0.tabs.flatMap(\.agents).contains { $0.agentID == agentID } }?.name
+    }
+
+    func placeName(at address: WorkspaceAddress) -> String? {
+        shown?.places.first { $0.address == address }?.name
+    }
+
     var snapshot: JSONValue { shown.flatMap { try? JSONValue(encoding: $0) } ?? .null }
 
     func take(_ tabs: OpenTabs?, from connection: ObjectIdentifier, on engine: isolated some OpenTabsEngine) {
@@ -50,6 +58,10 @@ extension HostEngine {
     func tellOpenTabs(_ tabs: OpenTabs?, from connection: ObjectIdentifier) {
         openTabs.take(tabs, from: connection, on: self)
     }
+
+    func nameOfOpenPlace(ofAgent agentID: String) -> String? { openTabs.placeName(ofAgent: agentID) }
+
+    func nameOfOpenPlace(at address: WorkspaceAddress) -> String? { openTabs.placeName(at: address) }
 
     func sessionOfOpenTab(_ agentID: String) -> AgentSession? { openTabs.session(of: agentID) }
 

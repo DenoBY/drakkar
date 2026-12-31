@@ -299,7 +299,6 @@ extension WorkspaceDeleter {
         return (.root, part)
     }
 
-    /// Puts back the links to the root's files in the folder of the workspace, which stayed or came back.
     func linkRootFilesAgain(of group: WorkspaceGroup, told: GroupDeleteTold) async {
         let location = group.folder.deletingLastPathComponent().deletingLastPathComponent()
         do {

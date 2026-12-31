@@ -548,7 +548,6 @@ package final class NoticeCenter {
         reschedule()
     }
 
-    /// Wakes for the next notice whose time comes, or sound held long enough.
     private func reschedule() {
         wake?.cancel()
         let ends = timers.values.compactMap { timer in

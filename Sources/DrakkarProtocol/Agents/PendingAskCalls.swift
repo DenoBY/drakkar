@@ -39,7 +39,6 @@ package struct PendingAskOutcome: RawRepresentable, Codable, Hashable, Sendable 
     package static let agentGone = PendingAskOutcome(rawValue: "agentGone")
 }
 
-/// How an ask ended, as far as its host knows.
 package struct PendingAskEnd: Codable, Hashable, Sendable {
     /// The name of the device or Mac it was answered on; without `answer`, of the Mac in whose terminal the agent went
     /// past it, answered or not.
@@ -69,7 +68,6 @@ extension RPCMethod where Params == PendingAskAnswerParams, Result == PendingAsk
 }
 
 extension RPCMethod where Params == PendingAskParams, Result == Empty {
-    /// Leaves an ask to the agent's terminal, where its question then shows.
     package static var agentReturnAsk: Self { Self("agent.returnAsk", changesState: true) }
 }
 

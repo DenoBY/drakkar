@@ -67,8 +67,6 @@ enum ChildEntry {
 /// agent as a tab of the workspace (`agentStarts`). Whether agents may create workspaces, the branch types and the
 /// project's setup and its approvals are the Mac's, as it last told them (`agent.settings`). A setup the user has not
 /// approved waits for "Run this setup?" on the Mac: the agent starts once the Mac tells the answer.
-///
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class WorkspaceCreations {
     var starts: EngineChildStarts
 
@@ -834,6 +832,8 @@ final class WorkspaceCreations {
             return id
         } catch {
             engine.places.forget(agentID)
+            engine.queueTake(.exited(code: 1), of: agentID)
+            engine.queueForget(agent: agentID)
             throw error
         }
     }

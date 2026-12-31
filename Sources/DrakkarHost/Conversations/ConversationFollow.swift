@@ -25,7 +25,7 @@ final class ConversationFollow: Sendable {
         var isStopped = false
     }
 
-    /// An agent at work writes several times a second: each line of the stream is a message of the phone's network.
+    /// An agent at work writes several times a second: each line of the stream is a message on the device's network.
     static let pause: Duration = .milliseconds(500)
     static let mostPagesAsked = 8
 

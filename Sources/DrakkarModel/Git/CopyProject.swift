@@ -66,7 +66,6 @@ package struct CopyProject: Sendable, Hashable {
 }
 
 extension CopyProject {
-    /// The projects of the main checkout of a folder of several repositories, `root` the folder's own.
     package static func ofMain(_ projects: [(name: String, path: URL)], root: URL?) -> [CopyProject] {
         let root = root.map(PathKey.normalized)
         return projects.map { project in
@@ -79,7 +78,6 @@ extension CopyProject {
         }
     }
 
-    /// The projects of a workspace of several repositories, in the order of `projects`, its folder's.
     package static func of(_ group: WorkspaceGroup, named projects: [(name: String, path: URL)]) -> [CopyProject] {
         let order = projects.map { PathKey.normalized($0.path) }
         let folder = PathKey.normalized(group.folder)

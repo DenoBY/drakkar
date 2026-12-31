@@ -13,7 +13,6 @@ struct PushLine: Sendable {
     let push: @Sendable (_ act: PushBody.Act, _ text: [UInt8], _ number: ChannelNumber) async -> Void
 }
 
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EnginePushes {
     private let role: HostEngine.Role
     private let files: StateFiles
@@ -26,7 +25,7 @@ final class EnginePushes {
     private var timer: (moment: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var hasForgottenRemoved = false
 
-    init(_ given: HostEngine.Given, projects: EngineProjects, standing: [HostNotice]) {
+    init(_ given: EngineGiven, projects: EngineProjects, standing: [HostNotice]) {
         role = given.role
         self.projects = projects
         seams = given.seams.devices
@@ -147,7 +146,7 @@ final class EnginePushes {
         case .needsYou:
             // A server's agents outlive its host, which knows their turns only once they go on.
             let status = engine.turnEntry(of: agentID)?.turn.displayStatus ?? (role == .server ? .needsYou : nil)
-            return status == .needsYou && !engine.pendingAsks.hasAsk(of: agentID) ? .tell : .notNow
+            return status == .needsYou && !engine.hasAsk(of: agentID) ? .tell : .notNow
         case .failed: return signIns.contains { $0.agent == notice.agent } ? .never : .tell
         default: return .tell
         }
@@ -182,10 +181,7 @@ final class EnginePushes {
 
     private func names(of item: PushDesk.Item, on engine: isolated some PushesEngine) -> PushNews.Names {
         if case .setup(let setup) = item.source {
-            return PushNews.Names(
-                place: engine.placeName(of: setup),
-                project: engine.setups.projectNames[setup.project]
-            )
+            return PushNews.Names(place: engine.placeName(of: setup), project: engine.projectName(of: setup))
         }
         if let id = item.agentID {
             return PushNews.Names(

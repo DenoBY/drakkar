@@ -8,8 +8,7 @@ import DrakkarProtocol
 #endif
 
 protocol DevicesEngine: AreaEngine {
-    var devices: DeviceRegistry? { get }
-    var serverDevices: ServerDevices? { get }
+    var pairedDevices: PairedDevices { get }
     nonisolated var identity: HostEngine.Identity { get }
     var runId: UUID { get }
     var connectedDevices: Set<HostEngine.DeviceID> { get }
@@ -29,6 +28,11 @@ protocol DevicesEngine: AreaEngine {
     func publish(_ body: HostEventBody, key: String)
     func reply(_ id: RequestID, _ result: some Codable & Sendable, on connection: FrameConnection)
     func send(_ failure: RPCFailure, on connection: FrameConnection)
+}
+
+extension DevicesEngine {
+    var devices: DeviceRegistry? { pairedDevices.registry }
+    var serverDevices: ServerDevices? { pairedDevices.ofServer }
 }
 
 extension HostEngine: DevicesEngine {

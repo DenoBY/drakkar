@@ -192,6 +192,7 @@ struct AgentTurnsTests {
         #expect(log.turnFacts.first?.origin != nil)
         #expect(try await snapshotStatus(of: host) == .idle)
         _ = try await client.call(.agentTurn, AgentTurnParams(agentID: "pane-1", fact: .exited(code: 2)))
+        #expect(await eventually { log.turnFacts.last?.fact == .exited(code: 2) })
         #expect(try await snapshotStatus(of: host) == .exited(code: 2))
         // A hook of the gone process does not bring the agent back.
         await hook(.prompt("late"), of: agent, on: host)

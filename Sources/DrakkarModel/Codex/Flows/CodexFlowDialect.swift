@@ -80,7 +80,4 @@ package struct CodexFlowDialect: FlowDialect {
         default: []
         }
     }
-
-    /// The folder of skills in a built folder of files(of:log:).
-    package static func skillsFolder(in built: String) -> String { "\(built)/\(FlowPlace.Kind.skill.folder)" }
 }

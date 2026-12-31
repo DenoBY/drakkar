@@ -129,7 +129,6 @@ extension ProjectStore {
         if unseen.event(ofTab: tab.id) != nil { unseen.clear(tab: tab.id) }
     }
 
-    /// Takes the ring off `tab` when the agent in `pane` gave its event.
     func forgetUnseen(of tab: TabModel, from pane: PaneModel) {
         var kept = unseen
         // Observers wake on every write, even one that changes nothing.

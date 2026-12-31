@@ -341,7 +341,7 @@ struct ScratchTabsTests {
     func shellFolder() async throws {
         let fixture = try await fixture()
         _ = try await fixture.newTab(.shell)
-        #expect(await fixture.harness.files.kind(of: Self.defaultFolder) == .folder)
+        #expect(try await fixture.harness.files.kind(of: Self.defaultFolder) == .folder)
 
         var settings = fixture.app.settings
         settings.scratch.folder = "/gone"

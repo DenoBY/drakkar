@@ -47,22 +47,41 @@ extension WorkspaceCreation {
     }
 
     func holdRestored() {
-        guard !awaitedToRestore.isEmpty, holdingRestored == nil else { return }
+        guard !awaitedToRestore.isEmpty, holdingRestored == nil, placeAnswers else { return }
         holdingRestored = Task { [weak self, services] in
             // How the setups ended is in the log, which may still be on its way.
             await services.workspaceRuns.saved()
             for record in self?.awaitedToRestore ?? [] {
-                let isThere = await services.files.isFolder(record.workspace) == true
-                await self?.hold(record, isThere: isThere)
+                let isFolder = await services.files.isFolder(record.workspace)
+                await self?.hold(record, isFolder: isFolder)
             }
             self?.holdingRestored = nil
+            self?.holdThoseListedMeanwhile()
         }
     }
 
-    private func hold(_ record: AwaitedAgentRecord, isThere: Bool) async {
+    private var placeAnswers: Bool { !model.isServerPlace || delegate?.isPlaceLive == true }
+
+    private func holdThoseListedMeanwhile() {
+        if awaitedToRestore.contains(where: { listedWorkspace(at: $0.workspace) != nil }) { holdRestored() }
+    }
+
+    private func listedWorkspace(at folder: URL) -> WorkspaceModel? {
+        let key = PathKey.normalized(folder)
+        return model.workspaces.first { PathKey.normalized($0.path) == key }
+    }
+
+    private func isKnownGone(_ folder: URL, isFolder: Bool?) -> Bool {
+        guard isFolder == false, watch.copiesWereListed, watch.entry(at: folder) == nil else { return false }
+        let key = PathKey.normalized(folder)
+        return !groups.workspaceGroups.contains { PathKey.normalized($0.folder) == key }
+    }
+
+    private func hold(_ record: AwaitedAgentRecord, isFolder: Bool?) async {
+        guard placeAnswers else { return }
         let key = PathKey.normalized(record.workspace)
-        let workspace = model.workspaces.first { PathKey.normalized($0.path) == key }
-        guard workspace != nil || !isThere else { return }
+        let workspace = listedWorkspace(at: record.workspace)
+        guard workspace != nil || isKnownGone(record.workspace, isFolder: isFolder) else { return }
         awaitedToRestore.removeAll { $0 == record }
         guard let workspace, agentTasks[key] == nil,
             !model.tabs(for: workspace).flatMap(\.orderedPanes).contains(where: \.kind.isAgent)

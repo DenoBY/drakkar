@@ -3,8 +3,6 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The filters row above the Sessions list: text ⌘F, branch, agent, machine, sdk sessions, Favourites,
-/// Live only, and the count.
 final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     /// Keys typed in the text field that move in the list: ↑ ↓ and ↵.
     var onListKey: ((ListKey) -> Void)?

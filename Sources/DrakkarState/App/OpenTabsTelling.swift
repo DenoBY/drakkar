@@ -11,6 +11,7 @@ protocol OpenTabsApp: AnyObject {
     var knownProjects: KnownProjects { get }
     var machines: MachineStore { get }
     var serverAgents: ServerAgents { get }
+    var devices: DevicesStore { get }
 }
 
 extension AppStore: OpenTabsApp {}
@@ -45,8 +46,7 @@ final class OpenTabsTelling {
     private func tell() {
         guard let app else { return }
         let mac = app.machines.thisMac
-        let own = app.appWindows.projects.filter { !$0.isServerPlace }
-        teller(of: mac.id, client: mac.client).wants(tabs(in: own, scratchOn: nil, of: app))
+        teller(of: mac.id, client: mac.client).wants(app.devices.isKnownToHaveNone ? nil : tabsOfThisMac(of: app))
         let places = Dictionary(grouping: app.placeStores) { $0.services.server?.id }
         let hosts = Set(places.keys.compactMap(\.self)).union(app.scratch.tabs.compactMap(\.machine))
         for host in hosts {
@@ -56,6 +56,10 @@ final class OpenTabsTelling {
             teller(of: host, client: client).wants(tabs(in: stores, scratchOn: host, of: app))
         }
         for (host, teller) in tellers where host != mac.id && !hosts.contains(host) { teller.wants(nil) }
+    }
+
+    private func tabsOfThisMac(of app: any OpenTabsApp) -> OpenTabs {
+        tabs(in: app.appWindows.projects.filter { !$0.isServerPlace }, scratchOn: nil, of: app)
     }
 
     private func teller(of host: HostID, client: HostClient) -> HostTabsTeller {
@@ -173,8 +177,7 @@ extension ProjectStore {
     private func address(of copy: WorkspaceModel, ofProject id: ProjectID) -> WorkspaceAddress? {
         if copy.isMain { return .main(project: id) }
         guard copy.isWorkspace else { return nil }
-        let marked = groups.workspaceGroup(of: copy)?.id ?? copy.record.id
-        return marked.map { .workspace(project: id, id: $0) }
+        return groups.markedID(of: copy).map { .workspace(project: id, id: $0) }
     }
 
     private func openTab(_ tab: TabModel) -> OpenTab? {

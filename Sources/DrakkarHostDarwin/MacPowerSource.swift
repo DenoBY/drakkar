@@ -10,7 +10,6 @@ import Synchronization
 package final class MacPowerSource: PowerSource {
     private let follower = Follower()
 
-    /// Reads the power now and starts following it.
     package init() {
         let thread = Thread { [follower] in follower.run() }
         thread.name = "run.drakkar.power"
@@ -25,7 +24,6 @@ package final class MacPowerSource: PowerSource {
 
     package func changes() -> AsyncStream<Void> { follower.changes() }
 
-    /// What powers the Mac now; `nil` when the system does not tell.
     static func read() -> MachinePower? {
         guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
             let sources = IOPSCopyPowerSourcesList(info)?.takeRetainedValue() as? [CFTypeRef]

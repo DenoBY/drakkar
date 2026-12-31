@@ -189,7 +189,7 @@ struct DeviceWorkspaceMenuTests {
                     case .closeChat(let close) = apply.apply
                 else { continue }
                 #expect(close.agentID == WorkspaceOnDevice.agent)
-                let applied = WorkspaceToolApplied(id: close.id, outcome: .chatClosed(isShown))
+                let applied = WindowAnswer(id: close.id, outcome: .chatClosed(isShown))
                 _ = try await stand.window.call(.agentApplied, applied)
                 break
             }

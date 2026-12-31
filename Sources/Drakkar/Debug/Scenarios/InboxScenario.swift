@@ -1218,14 +1218,17 @@ enum InboxScenario {
         }
     }
 
-    /// Clicks the tab of a project in the title bar, the highest label of that name in the window.
+    private static func projectTab(_ name: String, _ run: InboxRun) throws -> NSTextField {
+        let (s, window) = (run.s, run.window)
+        let titleBar = try s.found(s.ui.views(in: window).first { $0 is TitleBarView }, "the title bar")
+        return try s.ui.label(name, in: window, inside: titleBar)
+    }
+
     private static func clickProjectTab(_ name: String, _ run: InboxRun) throws {
         let (s, window) = (run.s, run.window)
-        let middles = s.ui.labels(name, in: window).map { label in
-            label.convert(NSPoint(x: label.bounds.midX, y: label.bounds.midY), to: nil)
-        }
-        let tab = try s.found(middles.max { $0.y < $1.y }, "the tab of \(name)")
-        try s.user.clickTracked(at: tab, in: window)
+        let tab = try projectTab(name, run)
+        let middle = tab.convert(NSPoint(x: tab.bounds.midX, y: tab.bounds.midY), to: nil)
+        try s.user.clickTracked(at: middle, in: window)
     }
 
     /// A click on another project's tab leaves the Inbox and its terminal where they are.
@@ -1236,6 +1239,10 @@ enum InboxScenario {
             let opened = await s.app.store.open(repo, in: s.app.store.appWindows.window(of: run.project), focus: false)
             return try s.found(opened, "the project ledger")
         }
+        try await s.step("ledger's tab comes beside billing's") {
+        } expect: {
+            _ = try projectTab("ledger", run)
+        }
         try await s.step("Click the tab of ledger: the Inbox stays, with the terminal") {
             try clickProjectTab("ledger", run)
         } expect: {
@@ -1245,6 +1252,7 @@ enum InboxScenario {
             try s.check(!run.project.viewState.isInboxOpen, "billing behind it", got: "open")
             try s.check(run.panes.showsTerminal(ofItem: item.id), "the terminal on show", got: "the card")
             try s.requireTyping(into: try run.session(of: item), in: window)
+            _ = try projectTab("billing", run)
         }
         await s.shot("inbox-over-another-project", of: window)
         try await s.step("Click the tab of billing: the same Inbox") {

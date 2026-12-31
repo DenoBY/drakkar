@@ -70,8 +70,6 @@ struct AgentTurnWaits {
 ///
 /// The engine applies their events and the facts its own waits and checks find, and tells those facts on the `agents`
 /// topic, so a client's turn of each agent takes the same facts in the same order.
-///
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EngineTurns {
     /// The turn of each agent pane of the machine.
     var kept = AgentTurns()

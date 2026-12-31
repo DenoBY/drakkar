@@ -17,8 +17,6 @@ package enum MarkedThing: Hashable, Sendable {
     /// A Backlog task, by its project's root and number (``backlogTask(_:root:)``): the machine of its workspace or
     /// agent.
     case task(String)
-    /// A Scratch session, by its id.
-    case scratchSession(String)
 }
 
 extension MarkedThing {
