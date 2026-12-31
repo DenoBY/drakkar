@@ -27,8 +27,7 @@ extension HostEngine: BeginningsEngine {
     var mainAgentOfMac: AgentKind? { macSettings?.mainAgent }
 
     func runsAgent(_ agentID: String) -> Bool {
-        guard let turn = turnEntry(of: agentID)?.turn else { return false }
-        return turn.exit == nil && !turn.isRetired
+        turnEntry(of: agentID)?.turn.isRunning == true
     }
 
     func inboxSession(ofItem id: UUID) throws(HostError) -> AgentSession {

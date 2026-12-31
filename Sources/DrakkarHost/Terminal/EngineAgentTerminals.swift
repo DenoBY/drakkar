@@ -134,7 +134,7 @@ final class EngineAgentTerminals {
             }
         close(ofAgent: agentID, on: engine)
         // Its end may have come before the word of its terminal.
-        guard let entry = engine.turnEntry(of: agentID), entry.turn.exit == nil, !entry.turn.isRetired,
+        guard let entry = engine.turnEntry(of: agentID), entry.turn.isRunning,
             let source = engine.terminals.source(of: id)
         else { return }
         let agent = TerminalAgent(
@@ -151,7 +151,7 @@ final class EngineAgentTerminals {
         -> Bool
     {
         let turn = engine.turnEntry(of: agent.agentID)?.turn
-        guard turn?.exit == nil, turn?.isRetired != true, sessions[id] == nil,
+        guard turn?.isRunning != false, sessions[id] == nil,
             !sessions.values.contains(where: { $0.agentID == agent.agentID }),
             let source = engine.terminals.source(of: id)
         else { return false }

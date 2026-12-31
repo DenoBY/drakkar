@@ -265,7 +265,7 @@ protocol IdleEndRecords: Sendable {
 
 extension AgentTurn {
     fileprivate var isAtRest: Bool {
-        exit == nil && !isRetired && !displayStatus.isBusy
+        isRunning && !displayStatus.isBusy
     }
 }
 

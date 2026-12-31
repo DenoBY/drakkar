@@ -178,9 +178,7 @@ final class EngineAgentActions {
     private func readiness(of agentID: String, on engine: isolated some AgentActionsEngine) throws(HostError)
         -> Readiness
     {
-        guard let turn = engine.turnEntry(of: agentID)?.turn, turn.exit == nil, !turn.isRetired else {
-            throw .notFound
-        }
+        guard let turn = engine.turnEntry(of: agentID)?.turn, turn.isRunning else { throw .notFound }
         if turn.startQuestion != nil { return .asksToStart }
         if engine.pendingAsks.hasAsk(of: agentID) || turn.displayStatus == .needsYou { return .asks }
         return turn.isStarting ? .starts : .ready

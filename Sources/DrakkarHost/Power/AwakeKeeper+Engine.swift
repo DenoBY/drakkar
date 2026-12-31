@@ -53,9 +53,9 @@ extension AwakeKeeper {
 
     /// Follows whether a phone is paired with the machine; once the last one is gone, agents that wait for the user
     /// alone hold the machine no more, without the pause after work.
-    func follow(hasPhone: Bool, on engine: isolated some AwakeEngine) {
-        guard work.hasPhone != hasPhone else { return }
-        work.hasPhone = hasPhone
+    func follow(hasDevice: Bool, on engine: isolated some AwakeEngine) {
+        guard work.hasDevice != hasDevice else { return }
+        work.hasDevice = hasDevice
         if let due = settle() { _ = release(due.ticket) }
         tell(on: engine)
     }

@@ -14,12 +14,12 @@ struct MachineWork: Sendable, Hashable {
     private var asking: Set<String> = []
     private var runs: Set<String> = []
     /// Whether a phone is paired with the machine.
-    var hasPhone = false
+    var hasDevice = false
 
     /// How many agents work, in a turn or in the background.
     var agents: Int { working.union(background).count }
     /// How many agents wait for an answer a paired phone may give, those with background work aside; none without one.
-    var waiting: Int { hasPhone ? asking.subtracting(working).subtracting(background).count : 0 }
+    var waiting: Int { hasDevice ? asking.subtracting(working).subtracting(background).count : 0 }
     /// How many automation runs are under way.
     var runCount: Int { runs.count }
     /// True while anything works, or waits for a paired phone.
