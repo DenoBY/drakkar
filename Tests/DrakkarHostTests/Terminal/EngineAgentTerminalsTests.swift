@@ -544,7 +544,7 @@ import Testing
             let screen = try await stand.look(as: caller)
             #expect(await eventually { screen.snapshots.count == 1 })
             #expect(stand.terminal.owners.isEmpty)
-            await stand.engine.isolated { $0.agentTerminals.sessionEnded(stand.session, on: $0) }
+            _ = await stand.engine.isolated { $0.agentTerminals.sessionEnded(stand.session, on: $0) }
             #expect(await stand.state == nil)
             #expect(await eventually { screen.hasEnded })
         }

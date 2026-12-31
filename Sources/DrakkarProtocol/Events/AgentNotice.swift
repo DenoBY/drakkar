@@ -57,6 +57,7 @@ package struct AgentRecord: Codable, Hashable, Sendable {
     /// When the status it shows last changed; `nil` for an agent the host follows no turn of.
     package var statusSince: Date?
     package var isStarting: Bool?
+    package var startQuestion: String?
     package var title: String?
     /// ``AgentTurn/lastLine``.
     package var lastLine: String?

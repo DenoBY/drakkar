@@ -118,38 +118,52 @@ extension EngineTurns {
         return kept.entries.compactMap { agentID, entry in
             guard places.isPlaced(agentID), let session = entry.turn.sessionID else { return nil }
             if let record = records[agentID], record.sessionID == session { return record }
-            var record = AgentRecord(
-                agentID: agentID,
-                agent: entry.kind,
-                inboxItem: places.inboxItem(of: agentID),
-                sessionID: session,
-                status: entry.turn.status,
-                usage: entry.usage,
-                at: entry.statusSince ?? timings.now(),
-                workspace: places.workspace(of: agentID)
-            )
-            record.statusSince = entry.statusSince
-            record.lastLine = entry.turn.lastLine
-            return record
+            return placed(untoldRecord(of: agentID, entry, in: session), terminals: [:])
         }
     }
 
-    private func placedRecords(terminals: [String: TerminalSessionID]) -> [AgentRecord] {
-        agents.snapshot.map { record in
-            var placed = record
-            placed.inboxItem = record.agentID.flatMap(places.inboxItem(of:))
-            placed.workspace = record.agentID.flatMap(places.workspace(of:))
-            placed.terminal = record.agentID.flatMap { terminals[$0] }
-            // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
-            if let entry = record.agentID.flatMap({ kept[$0] }), entry.turn.sessionID == record.sessionID {
-                placed.status = entry.turn.status
-                placed.hold = entry.turn.hold
-                placed.statusSince = entry.statusSince
-                placed.isStarting = entry.turn.isStarting
-                placed.lastLine = entry.turn.lastLine
-                placed.background = entry.turn.background.standing
-            }
-            return placed
+    private func untoldRecord(of agentID: String, _ entry: AgentTurns.Entry, in session: String) -> AgentRecord {
+        AgentRecord(
+            agentID: agentID,
+            agent: entry.kind,
+            sessionID: session,
+            status: nil,
+            usage: entry.usage,
+            at: entry.statusSince ?? timings.now()
+        )
+    }
+
+    private var recordsWithThoseThatAskToStart: [AgentRecord] {
+        let asking = kept.entries.compactMap { agentID, entry -> AgentRecord? in
+            guard entry.turn.startQuestion != nil, places.isPlaced(agentID), let session = entry.turn.sessionID,
+                agents.records[agentID]?.sessionID != session
+            else { return nil }
+            return untoldRecord(of: agentID, entry, in: session)
         }
+        guard !asking.isEmpty else { return agents.snapshot }
+        let replaced = Set(asking.map(\.key))
+        return agents.snapshot.filter { !replaced.contains($0.key) } + asking
+    }
+
+    private func placedRecords(terminals: [String: TerminalSessionID]) -> [AgentRecord] {
+        recordsWithThoseThatAskToStart.map { placed($0, terminals: terminals) }
+    }
+
+    private func placed(_ record: AgentRecord, terminals: [String: TerminalSessionID]) -> AgentRecord {
+        var placed = record
+        placed.inboxItem = record.agentID.flatMap(places.inboxItem(of:))
+        placed.workspace = record.agentID.flatMap(places.workspace(of:))
+        placed.terminal = record.agentID.flatMap { terminals[$0] }
+        // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
+        if let entry = record.agentID.flatMap({ kept[$0] }), entry.turn.sessionID == record.sessionID {
+            placed.status = entry.turn.status
+            placed.hold = entry.turn.hold
+            placed.statusSince = entry.statusSince
+            placed.isStarting = entry.turn.isStarting
+            placed.startQuestion = entry.turn.startQuestion
+            placed.lastLine = entry.turn.lastLine
+            placed.background = entry.turn.background.standing
+        }
+        return placed
     }
 }

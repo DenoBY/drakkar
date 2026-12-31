@@ -46,6 +46,7 @@ final class EngineAgentTerminals {
         let key: Key
         private(set) var agent: TerminalAgent
         let source: any TerminalSource
+        let launch: Int?
         let openedAt = Timestamp(Date())
         var controller: TerminalClient?
         var shownController: TerminalController?
@@ -63,10 +64,11 @@ final class EngineAgentTerminals {
         var copy: Copy?
         var snapshotPace = TerminalPace(TerminalLimits.snapshotsPerInterval, every: TerminalLimits.snapshotInterval)
 
-        init(key: Key, agent: TerminalAgent, source: any TerminalSource) {
+        init(key: Key, agent: TerminalAgent, source: any TerminalSource, launch: Int?) {
             self.key = key
             self.agent = agent
             self.source = source
+            self.launch = launch
             control = key.run
         }
 
@@ -163,13 +165,21 @@ final class EngineAgentTerminals {
         _ source: any TerminalSource,
         on engine: isolated some AgentTerminalsEngine
     ) {
-        let session = Session(key: Key(session: id, run: newNumber()), agent: agent, source: source)
+        let session = Session(
+            key: Key(session: id, run: newNumber()),
+            agent: agent,
+            source: source,
+            launch: engine.turnEntry(of: agent.agentID)?.launches
+        )
         sessions[id] = session
         tell(session, on: engine)
     }
 
-    func sessionEnded(_ id: TerminalSessionID, on engine: isolated some AgentTerminalsEngine) {
-        if let session = sessions[id] { close(session, on: engine) }
+    func sessionEnded(_ id: TerminalSessionID, on engine: isolated some AgentTerminalsEngine) -> String? {
+        guard let session = sessions[id] else { return nil }
+        close(session, on: engine)
+        guard let entry = engine.turnEntry(of: session.agentID), entry.launches == session.launch else { return nil }
+        return session.agentID
     }
 
     func take(_ event: AgentEvent, of agentID: String, on engine: isolated some AgentTerminalsEngine) {

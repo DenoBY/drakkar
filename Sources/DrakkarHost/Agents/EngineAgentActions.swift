@@ -23,6 +23,7 @@ final class EngineAgentActions {
     private enum Readiness {
         case ready
         case asks
+        case asksToStart
         case starts
     }
 
@@ -39,6 +40,7 @@ final class EngineAgentActions {
     private static let settlingLimit = Duration.seconds(10)
     private static let startLimit = Duration.seconds(60)
     private static let look = Duration.milliseconds(50)
+    private static let askingLook = Duration.milliseconds(500)
 
     private var last: [String: UUID] = [:]
     private var sendings: [UUID: Sending] = [:]
@@ -91,6 +93,10 @@ final class EngineAgentActions {
         for sending in sendings.values where sending.device == device { sending.task.cancel() }
     }
 
+    func cancelAll() {
+        for sending in sendings.values { sending.task.cancel() }
+    }
+
     private func deliver(
         _ what: Sent,
         to agentID: String,
@@ -121,18 +127,23 @@ final class EngineAgentActions {
     ) async throws(HostError) {
         waiting += 1
         defer { waiting -= 1 }
-        let deadline = ContinuousClock.now + (isStarting ? Self.startLimit : Self.settlingLimit)
+        var deadline = ContinuousClock.now + (isStarting ? Self.startLimit : Self.settlingLimit)
+        var isTold = !isStarting
         while true {
             let isOver = ContinuousClock.now >= deadline
-            let isNotToldYet = isStarting && engine.turnEntry(of: agentID) == nil
-            switch isNotToldYet ? .starts : try readiness(of: agentID, on: engine) {
+            isTold = isTold || engine.turnEntry(of: agentID) != nil
+            let readiness = isTold ? try readiness(of: agentID, on: engine) : .starts
+            switch readiness {
             case .ready: return
+            case .asksToStart where isStarting: deadline = ContinuousClock.now + Self.startLimit
+            case .asksToStart: throw .refused(.agentAsks)
             case .asks where isOver || !engine.pendingAsks.wasJustAnswered(agentID, within: Self.settlingLimit):
                 throw .refused(.agentAsks)
             case .starts where isOver: throw .refused(.agentStarts)
             case .asks, .starts: break
             }
-            do { try await Task.sleep(for: Self.look) } catch { throw .cancelled }
+            let look = readiness == .asksToStart ? Self.askingLook : Self.look
+            do { try await Task.sleep(for: look) } catch { throw .cancelled }
         }
     }
 
@@ -142,6 +153,7 @@ final class EngineAgentActions {
         guard let turn = engine.turnEntry(of: agentID)?.turn, turn.exit == nil, !turn.isRetired else {
             throw .notFound
         }
+        if turn.startQuestion != nil { return .asksToStart }
         if engine.pendingAsks.hasAsk(of: agentID) || turn.displayStatus == .needsYou { return .asks }
         return turn.isStarting ? .starts : .ready
     }
@@ -152,7 +164,7 @@ final class EngineAgentActions {
     }
 
     func interrupt(_ agentID: String, on engine: isolated some AgentActionsEngine) throws(HostError) -> Bool {
-        let isAsking = try readiness(of: agentID, on: engine) == .asks
+        let isAsking = try [.asks, .asksToStart].contains(readiness(of: agentID, on: engine))
         guard isAsking || engine.turnEntry(of: agentID)?.turn.displayStatus == .working else { return false }
         guard engine.agentTerminals.type([Self.escape], toAgent: agentID) else {
             throw .refused(.notOnThisMachine)
