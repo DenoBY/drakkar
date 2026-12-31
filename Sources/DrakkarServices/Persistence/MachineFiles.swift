@@ -30,6 +30,7 @@ struct MachineCacheFile: Codable, Sendable, Hashable {
         /// v0.4.0's file, which also kept the notes held for the machine and what this Mac told of it.
         case v6 = 6
         case v7 = 7
+        case v8 = 8
 
         static let kind = DataFileKind.cache
 
@@ -40,7 +41,17 @@ struct MachineCacheFile: Codable, Sendable, Hashable {
         func upgraded(_ file: JSONValue) -> JSONValue? {
             switch self {
             case .v6: MachineFileSplit.cache(ofV6: file)
-            case .v7: nil
+            case .v7:
+                file.datesToISO8601(
+                    at: "places.*.sessions.*.startedAt",
+                    "places.*.sessions.*.updatedAt",
+                    "inbox.*.created_at",
+                    "inbox.*.archived_at",
+                    "automations.*.lastRun",
+                    "automations.*.enabledAt",
+                    "automations.*.asked.author.saved_at"
+                )
+            case .v8: nil
             }
         }
     }

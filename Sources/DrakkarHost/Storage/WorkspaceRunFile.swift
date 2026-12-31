@@ -36,17 +36,32 @@ actor WorkspaceRunFile {
     }
 
     var file: VersionedFile<Content>? {
-        url.map { VersionedFile(url: $0, versions: Versions.self, mode: 0o600) }
+        url.map {
+            VersionedFile(
+                url: $0,
+                versions: Versions.self,
+                mode: 0o600,
+                coding: .readable.dates(.iso8601Milliseconds)
+            )
+        }
     }
 
     private enum Versions: Int, DataFileVersions {
         case v1 = 1
+        case v2
 
         static let kind = DataFileKind.cache
 
         func upgraded(_ file: JSONValue) -> JSONValue? {
             switch self {
-            case .v1: nil
+            case .v1:
+                file.datesToISO8601(
+                    at: "workspaces.*.setup.started",
+                    "workspaces.*.teardown.started",
+                    "workspaces.*.fullSetup.started",
+                    "removed.*.run.started"
+                )
+            case .v2: nil
             }
         }
     }

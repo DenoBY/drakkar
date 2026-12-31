@@ -86,7 +86,7 @@ struct FlowHistory: Sendable {
         }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try AtomicFile.write(data, to: file)
+            try AtomicFile.write(data, to: file, mode: 0o600)
         } catch {
             throw .writeFailed(path: file.path(percentEncoded: false), reason: ErrorText.of(error))
         }
@@ -204,7 +204,7 @@ struct FlowHistory: Sendable {
         guard !FlowLayout.exists(file) else { return }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try AtomicFile.write(data, to: file)
+            try AtomicFile.write(data, to: file, mode: 0o600)
         } catch {
             return Self.log.error("An earlier version of a line was not taken over", error: error)
         }

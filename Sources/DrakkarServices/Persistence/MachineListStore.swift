@@ -159,7 +159,7 @@ package actor FileMachineList: MachineListStore {
 
     /// The file: `{"version": 3, …}`, indented, keys sorted, ISO 8601 dates.
     static func stored(_ url: URL) -> VersionedFile<Stored> {
-        VersionedFile(url: url, versions: Versions.self, coding: VersionedFileCoding.readable.dates(.iso8601))
+        VersionedFile(url: url, versions: Versions.self)
     }
 
     /// 2 keeps each server's consent to sync connections as the user gave it; 3 keeps what it has of each of its agents

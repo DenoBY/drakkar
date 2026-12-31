@@ -266,7 +266,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore, WorkspaceSettingsR
     ///
     /// It is written here, in place, only while it holds the bytes the caller read.
     static func stored<Content>(_ file: URL) -> VersionedFile<Content> {
-        VersionedFile(url: file, versions: ConfigVersions.self, stamp: .implied)
+        VersionedFile(url: file, versions: ConfigVersions.self, stamp: .implied, mode: nil)
     }
 
     private enum ConfigVersions: Int, DataFileVersions {

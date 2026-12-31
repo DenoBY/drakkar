@@ -84,6 +84,15 @@ private struct Fixture {
             .appending(path: line.replacingOccurrences(of: "/", with: "%2F"), directoryHint: .isDirectory)
     }
 
+    func historyModes(flow: String, line: String) -> [Int?] {
+        historyItems(flow: flow, line: line).map { name in
+            let file = historyFolder(flow: flow, line: line).appending(path: name)
+            return try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[
+                .posixPermissions
+            ] as? Int
+        }
+    }
+
     private func historyItems(flow: String, line: String) -> [String] {
         let folder = historyFolder(flow: flow, line: line)
         return (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
@@ -613,6 +622,8 @@ struct FlowStoreApprovalTests {
         #expect(fixture.historyCount(flow: "default", line: "claude/hooks/broken") == 1)
         #expect(fixture.historyCount(flow: "default", line: "rules/unlisted.md") == 1)
         #expect(fixture.historyCount(flow: "default", line: "flow.json") == 1)
+        let versions = fixture.historyModes(flow: "default", line: "flow.json")
+        #expect(!versions.isEmpty && versions.allSatisfy { $0 == 0o600 })
     }
 
     @Test("Saving through a symlink writes the target and keeps its permissions")

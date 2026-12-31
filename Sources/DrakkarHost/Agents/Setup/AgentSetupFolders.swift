@@ -56,7 +56,11 @@ package struct AgentSetupFolders: Sendable, Hashable {
     var instructionsList: URL { root.appending(path: "instructions.json", directoryHint: .notDirectory) }
 
     /// The host's own file at `url`, of `versions`: version 1, which it does not state, 0600.
-    func stored<Content, Versions: DataFileVersions>(_ url: URL, versions: Versions.Type) -> VersionedFile<Content> {
-        VersionedFile(url: url, versions: versions, stamp: .implied, mode: 0o600)
+    func stored<Content, Versions: DataFileVersions>(
+        _ url: URL,
+        versions: Versions.Type,
+        coding: VersionedFileCoding = .readable
+    ) -> VersionedFile<Content> {
+        VersionedFile(url: url, versions: versions, stamp: .implied, mode: 0o600, coding: coding)
     }
 }

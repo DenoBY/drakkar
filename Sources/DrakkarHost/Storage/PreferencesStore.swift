@@ -71,6 +71,7 @@ package actor PreferencesFile: PreferencesBacking {
             url: folder.appending(path: fileName, directoryHint: .notDirectory),
             versions: Versions.self,
             mode: 0o600,
+            coding: .readable.dates(.secondsSince2001),
             splitFrom: appState.map(Versions.split(from:))
         )
     }
