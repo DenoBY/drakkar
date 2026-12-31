@@ -260,13 +260,15 @@ struct AppStateFormatFourTests {
             #""mode" : "review","#,
             with: #""mode" : "workspaces", "rightPanels" : ["changes"],"#
         )
+        .replacing(#""lastOpened" : -978306200"#, with: #""lastOpened" : "1970-01-01T00:16:40.000Z""#)
+        .replacing(#""purgeAt" : -978305200"#, with: #""purgeAt" : "1970-01-01T00:33:20.000Z""#)
         guard case .object(var expected) = try Self.json(panel) else {
             Issue.record("The sample is not an object")
             return
         }
         expected["projectPreferences"] = nil
         expected["workspaceGroups"] = nil
-        expected["version"] = .number(7)
+        expected["version"] = .number(8)
         if case .object(var scratch)? = expected["scratch"], let session = scratch.removeValue(forKey: "currentSession")
         {
             let tab = JSONValue.string(Self.formerScratchWindow.uuidString)
@@ -311,11 +313,11 @@ struct AppStateFormatFourTests {
         let folder = try TempFolder()
         let store = FileAppStateStore(folder: AppSupportFolder(url: folder.url))
         try await store.save(Self.windowState)
-        let newer = #"{"version": 8, "projects": [], "groups": [], "windows": []}"#
+        let newer = #"{"version": 9, "projects": [], "groups": [], "windows": []}"#
         let file = try folder.write(newer, to: "state.json")
         let path = file.path(percentEncoded: false)
 
-        await #expect(throws: PersistenceError.unsupportedVersion(path: path, version: 8)) {
+        await #expect(throws: PersistenceError.unsupportedVersion(path: path, version: 9)) {
             try await store.save(Self.windowState)
         }
         try await store.save(Self.windowState)

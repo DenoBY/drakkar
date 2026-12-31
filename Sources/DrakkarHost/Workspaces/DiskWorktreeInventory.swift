@@ -202,7 +202,8 @@ package struct DiskWorktreeInventory: WorktreeInventory {
             url: gitdir.appending(path: learnedParentFileName),
             versions: LearnedParentVersions.self,
             stamp: .implied,
-            coding: VersionedFileCoding.readable.dates(.iso8601)
+            mode: nil,
+            coding: .readable
         )
     }
 

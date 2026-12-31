@@ -164,7 +164,7 @@ enum RootCopyNotes {
 
     /// The note at `file`, version 1 which it does not state, one line as `JSONEncoder` writes it.
     static func record(at file: URL) -> VersionedFile<[String: String]> {
-        VersionedFile(url: file, versions: RecordVersions.self, stamp: .implied, coding: .compact)
+        VersionedFile(url: file, versions: RecordVersions.self, stamp: .implied, mode: nil, coding: .compact)
     }
 
     private enum RecordVersions: Int, DataFileVersions {

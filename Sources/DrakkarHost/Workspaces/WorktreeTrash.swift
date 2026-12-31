@@ -84,7 +84,7 @@ package struct WorktreeTrash: Sendable {
                 at: record.trashedFolder.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            try AtomicFile.write(record.encoded(), to: record.recordFile)
+            try AtomicFile.write(record.encoded(), to: record.recordFile, mode: 0o600)
             try AtomicFile.write(Data(record.recordFile.path(percentEncoded: false).utf8), to: Self.markFile(record))
         } catch {
             Self.forget(record, log: log)
@@ -109,7 +109,7 @@ package struct WorktreeTrash: Sendable {
             throw .folderGone(path: record.recordFile.path(percentEncoded: false))
         }
         do {
-            try AtomicFile.write(record.encoded(), to: record.recordFile)
+            try AtomicFile.write(record.encoded(), to: record.recordFile, mode: 0o600)
         } catch {
             throw .fileOperationFailed(
                 path: record.recordFile.path(percentEncoded: false),

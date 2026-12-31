@@ -93,7 +93,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         url: URL,
         versions: Versions.Type,
         stamp: Stamp = .field,
-        mode: mode_t? = nil,
+        mode: mode_t? = 0o600,
         temporaryFolder: URL? = nil,
         coding: Coding = .readable,
         replacesNewer: Bool = false,
@@ -287,7 +287,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
 
     private func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()
-        if coding.dates == .iso8601 { decoder.dateDecodingStrategy = .iso8601 }
+        decoder.dateDecodingStrategy = coding.dates.decoding
         return decoder
     }
 
@@ -351,7 +351,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         if coding.sortedKeys { formatting.insert(.sortedKeys) }
         if !coding.escapesSlashes { formatting.insert(.withoutEscapingSlashes) }
         encoder.outputFormatting = formatting
-        if coding.dates == .iso8601 { encoder.dateEncodingStrategy = .iso8601 }
+        encoder.dateEncodingStrategy = coding.dates.encoding
         do {
             return try encoder.encode(Stamped(content: content, version: statesVersion ? version : nil))
         } catch {
@@ -494,8 +494,9 @@ package struct VersionedFileCoding: Sendable, Hashable {
     /// How dates are written.
     package enum Dates: Sendable, Hashable {
         /// Seconds since 2001, JSONEncoder's default.
-        case standard
+        case secondsSince2001
         case iso8601
+        case iso8601Milliseconds
     }
 
     package var pretty: Bool
@@ -503,7 +504,7 @@ package struct VersionedFileCoding: Sendable, Hashable {
     package var escapesSlashes: Bool
     package var dates: Dates
 
-    package init(pretty: Bool, sortedKeys: Bool, escapesSlashes: Bool, dates: Dates = .standard) {
+    package init(pretty: Bool, sortedKeys: Bool, escapesSlashes: Bool, dates: Dates = .iso8601) {
         self.pretty = pretty
         self.sortedKeys = sortedKeys
         self.escapesSlashes = escapesSlashes

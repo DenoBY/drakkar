@@ -39,6 +39,21 @@ struct InstanceTests {
         withExtendedLifetime(lock) {}
     }
 
+    @Test("A data folder made by the first claim is its owner's alone, and one that was there keeps its mode")
+    func folderMode() throws {
+        let temp = try ShortFolder()
+        let folder = AppSupportFolder(url: temp.folder.url.appending(path: "new", directoryHint: .isDirectory))
+        let mode = {
+            try FileManager.default.attributesOfItem(atPath: folder.url.path(percentEncoded: false))[.posixPermissions]
+                as? Int
+        }
+        _ = try InstanceLock.claim(folder)
+        #expect(try mode() == 0o700)
+        #expect(chmod(folder.url.path(percentEncoded: false), 0o755) == 0)
+        _ = try InstanceLock.claim(folder)
+        #expect(try mode() == 0o755)
+    }
+
     @Test("A released lock and a lock file left by a crashed Drakkar do not keep the folder")
     func staleLock() throws {
         let temp = try ShortFolder()

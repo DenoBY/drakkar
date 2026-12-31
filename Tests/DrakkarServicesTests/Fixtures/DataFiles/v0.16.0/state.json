@@ -1,0 +1,201 @@
+{
+  "closedProjects" : [
+    {
+      "root" : "file:///Users/me/code/docs/",
+      "workspaces" : [
+        {
+          "path" : "file:///Users/me/code/docs/",
+          "selectedTab" : 0,
+          "tabs" : [
+            {
+              "content" : {
+                "pane" : {
+                  "directory" : "file:///Users/me/code/docs/",
+                  "kind" : "codex",
+                  "lastActivity" : "2026-05-08T10:00:00.000Z",
+                  "sessionID" : "codex-1"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "groups" : [
+    {
+      "isCollapsed" : false,
+      "name" : "Work"
+    }
+  ],
+  "panels" : {
+    "dialogs" : {
+
+    },
+    "sidebarWidth" : 260
+  },
+  "projects" : [
+    {
+      "group" : "Work",
+      "id" : "456D9F26-A34D-88AA-A59F-F61CD22DDFD7",
+      "lastOpened" : "2026-05-09T06:13:20.250Z",
+      "name" : "shop",
+      "places" : [
+        {
+          "host" : "host-1",
+          "path" : "/srv/code/shop/"
+        }
+      ],
+      "root" : "file:///Users/me/code/shop/"
+    },
+    {
+      "id" : "6F9619FF-8B86-4011-B42D-00C04FC964FF",
+      "lastOpened" : "2026-05-09T06:13:20.750Z",
+      "name" : "docs",
+      "root" : "file:///Users/me/code/docs/"
+    }
+  ],
+  "scratch" : {
+    "activeTab" : "5C7A1E90-3BD4-4F62-9A11-000000000002",
+    "lastMachine" : "host-1",
+    "sessions" : [
+      {
+        "agent" : "codex",
+        "folder" : "file:///home/me/.drakkar-host/scratch/",
+        "id" : "codex-1",
+        "known" : {
+          "date" : "2026-12-25T12:00:00.500Z",
+          "title" : "Why is apt locked"
+        },
+        "machine" : "host-1"
+      }
+    ],
+    "tabs" : [
+      {
+        "agent" : "codex",
+        "folder" : "file:///home/me/.drakkar-host/scratch/",
+        "id" : "5C7A1E90-3BD4-4F62-9A11-000000000002",
+        "kind" : "agent",
+        "machine" : "host-1",
+        "session" : "codex-1"
+      }
+    ]
+  },
+  "trashedProjects" : [
+    {
+      "id" : "1F2E3D4C-5B6A-4978-8695-A4B3C2D1E0F9",
+      "index" : 1,
+      "machine" : "host-1",
+      "project" : {
+        "id" : "E78576ED-AA2F-878F-8048-1D4DA1142B73",
+        "lastOpened" : "2026-05-01T06:00:00.125Z",
+        "name" : "old",
+        "root" : "file:///Users/me/code/old/"
+      },
+      "purgeAt" : "2026-05-09T07:20:00.500Z",
+      "stays" : {
+        "id" : "E78576ED-AA2F-878F-8048-1D4DA1142B73",
+        "lastOpened" : "2026-05-01T06:00:00.125Z",
+        "name" : "old",
+        "root" : "file:///Users/me/code/old/"
+      }
+    }
+  ],
+  "version" : 8,
+  "windows" : [
+    {
+      "frame" : {
+        "height" : 900,
+        "width" : 1400,
+        "x" : 10,
+        "y" : 20
+      },
+      "projects" : [
+        {
+          "mode" : "workspaces",
+          "places" : [
+            {
+              "hostID" : "host-1",
+              "root" : "file:///srv/code/shop/",
+              "workspaces" : [
+                {
+                  "path" : "file:///srv/code/shop/",
+                  "selectedTab" : 0,
+                  "tabs" : [
+                    {
+                      "content" : {
+                        "pane" : {
+                          "directory" : "file:///srv/code/shop/",
+                          "kind" : "claude",
+                          "lastActivity" : "2026-05-09T07:15:00.500Z",
+                          "sessionID" : "claude-3"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "root" : "file:///Users/me/code/shop/",
+          "selectedWorkspace" : "file:///Users/me/code/shop-ws-1/",
+          "shownPlace" : "host-1",
+          "workspaces" : [
+            {
+              "path" : "file:///Users/me/code/shop-ws-1/",
+              "selectedTab" : 1,
+              "tabs" : [
+                {
+                  "content" : {
+                    "pane" : {
+                      "directory" : "file:///Users/me/code/shop-ws-1/",
+                      "kind" : "shell"
+                    }
+                  }
+                },
+                {
+                  "content" : {
+                    "split" : {
+                      "axis" : "sideBySide",
+                      "first" : {
+                        "pane" : {
+                          "directory" : "file:///Users/me/code/shop-ws-1/",
+                          "kind" : "claude",
+                          "lastActivity" : "2026-05-09T07:13:20.125Z",
+                          "sessionID" : "claude-1"
+                        }
+                      },
+                      "ratio" : 0.5,
+                      "second" : {
+                        "split" : {
+                          "axis" : "stacked",
+                          "first" : {
+                            "pane" : {
+                              "directory" : "file:///Users/me/code/shop-ws-1/",
+                              "kind" : "claude",
+                              "lastActivity" : "2026-05-09T07:14:00.000Z",
+                              "sessionID" : "claude-2"
+                            }
+                          },
+                          "ratio" : 0.5,
+                          "second" : {
+                            "pane" : {
+                              "directory" : "file:///Users/me/code/shop-ws-1/",
+                              "kind" : "shell"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "title" : "Claude"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "selectedProject" : "file:///Users/me/code/shop/"
+    }
+  ]
+}

@@ -15,7 +15,8 @@ package struct DataFileSamples: Sendable, CustomTestStringConvertible {
     package let sample: String
     /// The name of the kind, when its samples are another kind's: a file split off it.
     private let name: String?
-    private let verify: @Sendable (_ samples: [Data]) async throws -> Void
+    private var old: Set<Exemption> = []
+    private let verify: @Sendable (_ samples: [Data], _ old: Set<Exemption>) async throws -> Void
 
     package var testDescription: String { name ?? sample }
 
@@ -29,6 +30,12 @@ package struct DataFileSamples: Sendable, CustomTestStringConvertible {
         case keysAdded
         /// Every key and value of the sample but the keys of these names, which today's content no longer encodes.
         case keysDropped(Set<String>)
+    }
+
+    package enum Exemption: Sendable {
+        case snakeOrIdKeys
+        case secondsSince2001
+        case systemMode
     }
 
     /// The samples `sample` of the kind whose file `file` makes in a fresh folder.
@@ -49,10 +56,22 @@ package struct DataFileSamples: Sendable, CustomTestStringConvertible {
         file: @escaping @Sendable (URL) async throws -> VersionedFile<Content>,
         write: (@Sendable (Content, VersionedFile<Content>) throws -> Void)? = nil
     ) -> DataFileSamples {
-        DataFileSamples(sample: sample, name: name) { samples in
-            try await Check(bytes: bytes, ofSplitFrom: name != nil, make: file, writer: write ?? { try $1.write($0) })
-                .run(samples)
+        DataFileSamples(sample: sample, name: name) { samples, old in
+            try await Check(
+                bytes: bytes,
+                ofSplitFrom: name != nil,
+                make: file,
+                writer: write ?? { try $1.write($0) },
+                old: old
+            )
+            .run(samples)
         }
+    }
+
+    package func excusing(_ parts: Exemption...) -> DataFileSamples {
+        var samples = self
+        samples.old = Set(parts)
+        return samples
     }
 
     /// Checks every release's sample in `fixtures`, the folder of the releases' folders.
@@ -66,7 +85,7 @@ package struct DataFileSamples: Sendable, CustomTestStringConvertible {
             return try Data(contentsOf: file)
         }
         try #require(!samples.isEmpty, "No sample \(sample) in \(fixtures.path(percentEncoded: false))")
-        try await verify(samples)
+        try await verify(samples, old)
     }
 }
 
@@ -75,6 +94,7 @@ private struct Check<Content: Codable & Sendable> {
     let ofSplitFrom: Bool
     let make: @Sendable (URL) async throws -> VersionedFile<Content>
     let writer: @Sendable (Content, VersionedFile<Content>) throws -> Void
+    let old: Set<DataFileSamples.Exemption>
 
     func run(_ given: [Data]) async throws {
         let decoding = try TempFolder()
@@ -82,6 +102,8 @@ private struct Check<Content: Codable & Sendable> {
         let samples = try given.filter { try !ofSplitFrom || Self.isOwn($0, of: reader) }
         let newest = samples.last { reader.decode($0).content != nil }
         let content = newest.flatMap { reader.decode($0).content }
+        var written: [Data] = []
+        var modes: Set<Int?> = []
         for sample in samples {
             let folder = try TempFolder()
             let file = try await make(folder.url)
@@ -89,6 +111,8 @@ private struct Check<Content: Codable & Sendable> {
             let stated = try #require(statedVersion, "The sample states no version")
             if let split = file.splitFrom, let own = file.version(splitFrom: stated) {
                 try splitOff(sample, of: stated, readsAs: own, file: file, from: split.url)
+                written.append(try Data(contentsOf: file.url))
+                modes.insert(try Self.mode(of: file.url))
                 continue
             }
             try #require(stated <= file.version, "A sample of version \(stated), newer than \(file.version)")
@@ -96,13 +120,28 @@ private struct Check<Content: Codable & Sendable> {
                 try await setAside(sample, of: stated, content: content, in: folder.url)
             } else if stated < file.version {
                 try upgraded(sample, of: stated, file: file)
+                written.append(try Data(contentsOf: file.url))
+                modes.insert(try Self.mode(of: file.url))
             } else {
                 try current(sample, file: file)
+                written.append(try Data(contentsOf: file.url))
+                modes.insert(try Self.mode(of: file.url))
             }
         }
+        try standard(written)
+        #expect(modes.isEmpty || (modes == [0o600]) != old.contains(.systemMode), "Modes: \(modes)")
         guard let newest, let content else { return }
         try await newer(newest, content: content)
         try await older(newest, content: content)
+    }
+
+    private func standard(_ written: [Data]) throws {
+        let found = OldLayout(in: try written.map(Self.json))
+        #expect(
+            found.keys.isEmpty != old.contains(.snakeOrIdKeys),
+            "Keys not in camelCase with ID: \(found.keys.sorted())"
+        )
+        #expect(found.dates.isEmpty != old.contains(.secondsSince2001), "Seconds since 2001: \(found.dates.sorted())")
     }
 
     /// The current version reads, and its content is written back as the same bytes.
@@ -249,6 +288,10 @@ private struct Check<Content: Codable & Sendable> {
         return file.version(splitFrom: stated) != nil || stated < file.oldestVersion
     }
 
+    private static func mode(of file: URL) throws -> Int? {
+        try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[.posixPermissions] as? Int
+    }
+
     private static func put(_ data: Data, at url: URL) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url)
@@ -308,5 +351,39 @@ private struct Check<Content: Codable & Sendable> {
 
     private enum SampleError: Error {
         case notRead
+    }
+}
+
+package struct OldLayout: Sendable, Equatable {
+    package private(set) var keys: Set<String> = []
+    package private(set) var dates: Set<Double> = []
+
+    private static let secondsFrom2016To2039 = 5e8..<1.2e9
+
+    package init(in files: [JSONValue]) {
+        for file in files { collect(file) }
+    }
+
+    private mutating func collect(_ value: JSONValue) {
+        switch value {
+        case .object(let object):
+            for (key, value) in object {
+                if Self.isOld(key) { keys.insert(key) }
+                collect(value)
+            }
+        case .array(let array):
+            for value in array { collect(value) }
+        case .number(let number):
+            if Self.secondsFrom2016To2039.contains(number) { dates.insert(number) }
+        case .null, .bool, .string:
+            break
+        }
+    }
+
+    private static func isOld(_ key: String) -> Bool {
+        guard key.first?.isLowercase == true, key.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) else {
+            return false
+        }
+        return key.contains("_") || key.hasSuffix("Id")
     }
 }

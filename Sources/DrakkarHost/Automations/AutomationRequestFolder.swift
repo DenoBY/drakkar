@@ -120,7 +120,7 @@ package struct AutomationRequestFolder: Sendable {
         AutomationRecordFile.at(
             file,
             versions: Versions.self,
-            coding: VersionedFileCoding.compact.dates(.iso8601),
+            coding: .compact,
             inElementFolder: true
         )
     }

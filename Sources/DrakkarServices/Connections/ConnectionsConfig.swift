@@ -127,7 +127,7 @@ package actor ConnectionsConfig {
         liveFile = folder.file(Self.fileName)
         allowedFile = folder.file(Self.allowedFileName)
         // Settings can hold a value pasted as it is, as in the two files.
-        requestsFile = AgentRequestsFile(url: folder.file(Self.requestsFileName), log: Self.log, isPrivate: true)
+        requestsFile = AgentRequestsFile(url: folder.file(Self.requestsFileName), log: Self.log)
         movingURL = folder.file("connections-moving.json")
         secrets = ConnectionSecrets(keychain: keychain)
         self.proxy = proxy

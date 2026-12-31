@@ -85,7 +85,7 @@ package actor WorktreeMarkers {
 
     /// The note of what Drakkar copied, version 1 which it does not state, one line as `JSONEncoder` writes it.
     static func copiedFolderNote(at file: URL) -> VersionedFile<[String: String]> {
-        VersionedFile(url: file, versions: CopiedFolderNoteVersions.self, stamp: .implied, coding: .compact)
+        VersionedFile(url: file, versions: CopiedFolderNoteVersions.self, stamp: .implied, mode: nil, coding: .compact)
     }
 
     private enum CopiedFolderNoteVersions: Int, DataFileVersions {

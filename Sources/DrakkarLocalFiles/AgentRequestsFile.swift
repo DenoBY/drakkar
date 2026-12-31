@@ -12,18 +12,15 @@ import DrakkarModel
 package struct AgentRequestsFile<Change: AgentRequestChange>: Sendable {
     package let url: URL
     private let log: DrakkarLog
-    private let isPrivate: Bool
     private let versions: any DataFileVersions.Type
 
     /// - Parameters:
     ///   - url: The file.
     ///   - log: Where a file that does not read is told.
-    ///   - isPrivate: Whether only the user may read it.
     ///   - versions: The versions of the file, `nil` for a kind of request that has had only one.
-    package init(url: URL, log: DrakkarLog, isPrivate: Bool = false, versions: (any DataFileVersions.Type)? = nil) {
+    package init(url: URL, log: DrakkarLog, versions: (any DataFileVersions.Type)? = nil) {
         self.url = url
         self.log = log
-        self.isPrivate = isPrivate
         self.versions = versions ?? AgentRequestsVersions.self
     }
 
@@ -56,7 +53,11 @@ package struct AgentRequestsFile<Change: AgentRequestChange>: Sendable {
     }
 
     private func file<Versions: DataFileVersions>(_ versions: Versions.Type) -> VersionedFile<Stored> {
-        VersionedFile(url: url, versions: versions, mode: isPrivate ? 0o600 : nil)
+        VersionedFile(
+            url: url,
+            versions: versions,
+            coding: .readable.dates(.secondsSince2001)
+        )
     }
 
     package struct Stored: Codable, Sendable {

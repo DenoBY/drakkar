@@ -107,4 +107,16 @@ struct DataFileSamplesTests {
         }
         try await cache.check(in: fixtures.url)
     }
+
+    @Test("Keys in snake_case or on Id and dates in seconds since 2001 are told, paths and small numbers are not")
+    func oldLayout() throws {
+        let file: JSONValue = [
+            "saved_at": 800_000_000, "hostId": "a", "sessionID": "b", "id": "c", "at": "2026-05-09T06:13:20Z",
+            "/srv/my_code": ["millis": 1_778_307_200_000, "size": 400_000_000, "dates": [788_263_200.5]],
+            "SHOP_TOKEN": true,
+        ]
+        let old = OldLayout(in: [file])
+        #expect(old.keys == ["saved_at", "hostId"])
+        #expect(old.dates == [800_000_000, 788_263_200.5])
+    }
 }
