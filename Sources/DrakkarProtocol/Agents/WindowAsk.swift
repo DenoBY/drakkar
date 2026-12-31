@@ -85,7 +85,6 @@ package enum WindowAsk: Codable, Hashable, Sendable {
         package var project: URL
         package var workspace: URL
         package var action: WorkspaceSetup.Action
-        /// The paired device that asked, ``PairedDevice/id``.
         package var device: String?
 
         package init(id: UUID, project: URL, workspace: URL, action: WorkspaceSetup.Action, device: String? = nil) {

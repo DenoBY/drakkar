@@ -15,7 +15,7 @@ package struct AwakeStatus: Codable, Hashable, Sendable {
     package var agents: Int
     /// The machine's automation runs under way.
     package var runs: Int
-    /// The machine's agents that wait for an answer a paired phone may give, not counted in ``agents``; `nil` when none
+    /// The machine's agents that wait for an answer a paired device may give, not counted in ``agents``; `nil` when none
     /// does.
     package var waiting: Int?
     /// What closing the machine's lid does; `nil` for a machine that does not tell, as a server.
@@ -62,7 +62,6 @@ package enum MachineLid: String, Codable, Hashable, Sendable {
     case noLid
 }
 
-/// What powers a machine.
 package enum MachinePower: String, Codable, Hashable, Sendable {
     /// It has a battery and runs from the mains.
     case mains

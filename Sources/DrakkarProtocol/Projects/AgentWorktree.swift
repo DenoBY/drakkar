@@ -25,9 +25,7 @@ package struct AgentWorktree: Codable, Hashable, Sendable, Identifiable {
         package static let merged = State(rawValue: "merged")
         /// It holds nothing its workspace lacks.
         package static let clean = State(rawValue: "clean")
-        /// Its folder is gone.
         package static let missing = State(rawValue: "missing")
-        /// Its work could not be read.
         package static let unread = State(rawValue: "unread")
     }
 

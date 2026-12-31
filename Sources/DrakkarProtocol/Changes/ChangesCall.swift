@@ -135,7 +135,7 @@ package struct ChangedFileContent: Codable, Hashable, Sendable {
     }
 }
 
-/// What a phone's connection takes in one answer.
+/// What a device's connection takes in one answer.
 package enum ChangeLimits {
     package static let mostFiles = 2000
     package static let mostDiffBytes = 512 * 1024

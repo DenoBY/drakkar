@@ -46,7 +46,7 @@ package enum DeviceRights {
     package static let mostFilesOnTheirWay = 2
     package static let mostFirstFiles = 20
 
-    /// A phone shows one conversation; the others are of screens it has not let go yet.
+    /// A device shows one conversation; the others are of screens it has not let go yet.
     package static let mostConversations = 4
 
     package static let mostChangeReads = 4

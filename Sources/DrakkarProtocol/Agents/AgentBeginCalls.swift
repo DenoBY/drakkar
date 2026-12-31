@@ -119,7 +119,6 @@ package struct AgentBeginRefusal: Codable, Hashable, Sendable {
     }
 
     package var reason: Reason
-    /// A sentence for the user.
     package var message: String
 
     package init(_ reason: Reason, _ message: String) {
