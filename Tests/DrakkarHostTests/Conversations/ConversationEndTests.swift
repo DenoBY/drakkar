@@ -144,7 +144,6 @@ struct ConversationEndTests {
 
         var more = Talk(last: talk.last, count: talk.count)
         more.answer("One more")
-        // FSEvents tells of a write once its file is closed.
         try Self.change(file) { handle in
             try handle.seekToEnd()
             try handle.write(contentsOf: more.data())

@@ -13,6 +13,7 @@ final class CodexTabStand: Sendable {
     let folder: TempFolder
     let hooks = Collected<String>()
     let prompts = Collected<PromptAuthor>()
+    let hookEvents = Collected<AgentEvent>()
     private let server: LocalHookServer
     private let launcher: any AgentLauncher
     private let host: CodexHostAdapter
@@ -34,11 +35,12 @@ final class CodexTabStand: Sendable {
             program: { nil }
         )
         let reader = Mutex(host.newHookReader())
-        let receiver = RecordingHookReceiver { [hooks, prompts] body, agentID in
+        let receiver = RecordingHookReceiver { [hooks, prompts, hookEvents] body, agentID in
             guard let hook = try? CodexHookReader.parse(hook: [UInt8](body), agentID: agentID) else { return nil }
             hooks.add(body.lossyUTF8)
             let event = reader.withLock { $0.event(from: hook, at: Date()) }
             if case .promptSubmitted(let author, _, _) = event?.kind { prompts.add(author) }
+            if let event { hookEvents.add(event) }
             return (event, hook.reply)
         }
         if let reason {

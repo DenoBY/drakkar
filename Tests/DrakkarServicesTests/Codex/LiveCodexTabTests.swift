@@ -1,10 +1,12 @@
 import Darwin
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarTestSupport
 import Foundation
 import Testing
 
 @testable import DrakkarHost
+@testable import DrakkarServices
 
 /// A tab of the real `codex` with a model of the test's own: no account, a throwaway `CODEX_HOME`.
 ///
@@ -35,7 +37,9 @@ struct LiveCodexTabTests {
                 self.send_response(200); self.send_header("content-type", "text/event-stream"); self.end_headers()
                 items = [{"type": "message", "role": "assistant", "id": "m" + name,
                           "content": [{"type": "output_text", "text": "ok"}]}]
-                script = re.search(r"SCRIPT:([A-Za-z0-9+/=]+)", json.dumps(json.loads(body)["input"][-1]))
+                last = json.dumps(json.loads(body)["input"][-1])
+                time.sleep(float((re.findall(r"DELAY:([0-9.]+)", last) or [0])[-1]))
+                script = re.search(r"SCRIPT:([A-Za-z0-9+/=]+)", last)
                 if script: items = json.loads(base64.b64decode(script.group(1)))
                 usage = {"input_tokens": total - 1, "output_tokens": 1, "total_tokens": total}
                 self.wfile.write(event("response.created", response={"id": "r" + name})
@@ -106,10 +110,14 @@ struct LiveCodexTabTests {
                 flows: flows,
                 in: project,
                 profile: profile,
-                environment: ["CODEX_HOME": PathKey.plain(home), "TERM": "xterm-256color"],
+                environment: environment.merging(["TERM": "xterm-256color"]) { $1 },
                 inTerminal: true,
                 program: URL(filePath: codex)
             )
+        }
+
+        private var environment: [String: String] {
+            ["CODEX_HOME": PathKey.plain(home), "HOME": PathKey.plain(stand.folder.url)]
         }
 
         var config: String {
@@ -121,6 +129,24 @@ struct LiveCodexTabTests {
             return names.sorted().compactMap {
                 try? String(contentsOf: requestsFolder.appending(path: $0), encoding: .utf8)
             }
+        }
+
+        func follow(_ session: String) async throws -> FollowedConversation {
+            let folders = CodexFolders(root: home)
+            let file = try #require(await eventuallyRead { folders.rollout(ofSession: session) })
+            let codex = try #require(ProcessInfo.processInfo.environment["DRAKKAR_LIVE_CODEX"])
+            let program = CodexProgram(
+                executable: URL(filePath: codex),
+                environment: environment
+            )
+            let server = CodexShortServer(program: { program }, processes: SystemProcessRunner())
+            return FollowedConversation(
+                CodexConversationFollow(
+                    file: file,
+                    threads: CodexThreads(server: server, log: nil),
+                    follower: DarwinPlatform(processes: SystemProcessRunner()).follower
+                )
+            )
         }
 
         /// The first request of a turn started with `text`.
@@ -346,6 +372,70 @@ struct LiveCodexTabTests {
         await Self.close(run)
     }
 
+    @Test("A followed conversation ends with the answer of each turn, quick or slow", arguments: 1...5)
+    func answers(attempt: Int) async throws {
+        let live = try await Fixture(isTrusted: attempt.isMultiple(of: 2))
+        let delay = [0, 0.3, 1, 3, 8][attempt - 1]
+        let run = try await live.start(.request(prompt: "What is in /tmp/photo.jpg? DELAY:\(delay)"))
+        let session = try #require(await run.session, "\(run.output)")
+        let followed = try await live.follow(session)
+        #expect(await followed.ends(answering: 1), "\(followed.items)")
+        let courier = try #require(live.stand.courier(to: session))
+        for turn in 2...4 {
+            #expect(await courier("Turn \(turn) DELAY:\(delay)"))
+            #expect(await followed.ends(answering: turn), "\(followed.items)")
+        }
+        await Self.close(run)
+    }
+
+    @Test("What the agent runs is told as it runs, whatever the server of its tab says meanwhile")
+    func activity() async throws {
+        let live = try await Fixture(isTrusted: true, model: Self.codingModel)
+        try live.stand.folder.write("Read me\n", to: "shop/readme.md")
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+        try #require(Data(base64Encoded: png)).write(to: live.project.appending(path: "photo.png"))
+        let run = try await live.start(
+            .request(prompt: "Hello"),
+            profile: .clean(permissionMode: CodexPermissionMode.fullAccess.id)
+        )
+        let session = try #require(await run.session, "\(run.output)")
+        #expect(await eventually { run.cautions.last == .some(nil) }, "\(run.cautions)")
+        let followed = try await live.follow(session)
+        let courier = try #require(live.stand.courier(to: session))
+        let patch = #"*** Begin Patch\n*** Update File: readme.md\n@@\n-Read me\n+Read it\n*** End Patch"#
+        let path = PathKey.plain(live.project) + "/photo.png"
+        let calls = [
+            #"tools.exec_command({cmd: "cat readme.md; sleep 2"})"#, #"tools.apply_patch("\#(patch)")"#,
+            #"tools.view_image({path: "\#(path)"})"#,
+        ]
+        let endedTurns = { live.stand.hookEvents.all.count { $0.kind.endsTurn } }
+        #expect(await eventually { endedTurns() == 1 })
+        for (index, call) in calls.enumerated() {
+            #expect(await courier(try Self.script(Self.code(call))))
+            #expect(await eventually { endedTurns() == index + 2 }, "\(call)")
+        }
+        let lines = Self.linesAsTold(of: live.stand.hookEvents.all, and: run.news).compactMap(\.self)
+        #expect(lines.filter { $0 != "ok" } == ["cat readme.md; sleep 2", "Edit readme.md", "View image"])
+        #expect(await followed.ends(answering: calls.count + 1), "\(followed.items)")
+        await Self.close(run)
+    }
+
+    private static func linesAsTold(of hooks: [AgentEvent], and news: [AgentLiveNews]) -> [String?] {
+        var turn = AgentTurn()
+        let told =
+            hooks.map { ($0.receivedAt, AgentLiveNews.notice(.event($0))) }
+            + news.compactMap { news in
+                (news.event?.receivedAt ?? news.presence?.statusUpdatedAt).map { ($0, news) }
+            }
+        var lines: [String?] = []
+        for (date, news) in told.sorted(by: { ($0.0 ?? .distantPast) < ($1.0 ?? .distantPast) }) {
+            if let event = news.event { turn.apply(event, ask: nil, limitResetsAt: nil, now: date ?? Date()) }
+            if let presence = news.presence { turn.adopt(presence) }
+            if lines.last != turn.lastLine { lines.append(turn.lastLine) }
+        }
+        return lines
+    }
+
     @Test("What waits in the queue goes on instead of the running command, the rest after it")
     func queue() async throws {
         let live = try await Fixture(isTrusted: true, model: Self.codingModel)
@@ -430,6 +520,30 @@ struct LiveCodexTabTests {
         let commands = Set(told.matches(of: /\bcodex,([a-z-]+)\)/).map { String($0.1) })
         #expect(commands == Set(CodexShim.subcommands + CodexShim.conversationCommands))
     }
+}
+
+private final class FollowedConversation: Sendable {
+    private let readings = Collected<TranscriptReading>()
+    private let following: Task<Void, any Error>
+
+    init(_ follow: CodexConversationFollow) {
+        following = Task { [readings] in for try await reading in follow.readings() { readings.add(reading) } }
+    }
+
+    deinit { following.cancel() }
+
+    var items: [TranscriptItem?] { readings.all.last?.items ?? [] }
+
+    func ends(answering turns: Int) async -> Bool {
+        await eventually {
+            guard case .turnEnd? = self.items.last ?? nil else { return false }
+            return self.items.count { $0 == .answer(markdown: "ok") } == turns
+        }
+    }
+}
+
+extension AgentEvent.Kind {
+    fileprivate var endsTurn: Bool { if case .turnEnded = self { true } else { false } }
 }
 
 extension PendingAsk.Content {
