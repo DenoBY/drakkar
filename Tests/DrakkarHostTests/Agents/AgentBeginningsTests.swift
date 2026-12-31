@@ -272,6 +272,24 @@ import Testing
             #expect(mac.begun.count == DeviceRights.mostBeginnings)
         }
 
+        @Test func textsThatWaitForAnAnswerLeaveRoomToBegin() async throws {
+            let mac = try await Mac { begin in
+                if case .newWorkspace = begin.place { Self.told(nil, nil) } else { Self.told(begin.id.uuidString, nil) }
+            }
+            func waiting() async -> Int { await mac.host.engine.isolated { $0.agentActions.waiting } }
+            var asked: [Task<AgentBeginAnswer, any Error>] = []
+            for count in 1...DeviceRights.mostOpenBeginnings {
+                asked.append(Task { try await mac.begin(.inboxItem(UUID()), "Go on") })
+                try #require(await eventually { await waiting() == count })
+                guard count == DeviceRights.mostBeginnings else { continue }
+                #expect(try await mac.refusal(.newWorkspace(project: mac.shop.id), "Fix it") == nil)
+            }
+            await #expect(throws: HostError.refused(.tooMuchAtOnce)) { try await mac.begin(.scratch) }
+            try await mac.host.engine.disconnect(#require(Self.device.device))
+            #expect(await eventually { await waiting() == 0 })
+            for ask in asked { ask.cancel() }
+        }
+
         @Test func aClosedProjectOrAWindowThatIsNotThereBeginsNothing() async throws {
             let closed = try await Mac(isOpen: false)
             #expect(try await closed.refusal(.newWorkspace(project: closed.shop.id), "x") == .projectClosed)
