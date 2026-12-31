@@ -114,9 +114,7 @@ let window: [DataFile] = [
         "state.json",
         "DrakkarServices/Persistence/AppStateStore.swift",
         "FileAppStateStore.Versions",
-        lives: forGood,
-        except: .secondsSince2001("not taken to ISO 8601 yet"),
-        .keys("`hostId`, not renamed yet")
+        lives: forGood
     ),
     .versioned(
         "settings.json",

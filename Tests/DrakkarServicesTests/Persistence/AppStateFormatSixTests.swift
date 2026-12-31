@@ -224,7 +224,7 @@ struct AppStateFormatSixTests {
         #expect(layout.diffs == [DiffTabLayout(.changes(copy: Self.worktree, path: "src/noon.py"))])
         #expect(layout.selectedDiff == 0)
         let place = #"""
-            {"hostId": "h-1", "root": "file:///home/dev/sundial/", "workspaces": [], "selectedDiff": 0, "diffs": [7]}
+            {"hostID": "h-1", "root": "file:///home/dev/sundial/", "workspaces": [], "selectedDiff": 0, "diffs": [7]}
             """#
         let read = try JSONDecoder().decode(PlaceLayout.self, from: Data(place.utf8))
         #expect(read.diffs?.isEmpty == true)

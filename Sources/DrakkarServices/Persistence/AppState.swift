@@ -545,7 +545,8 @@ package struct PlaceLayout: Sendable, Hashable, Codable {
     package var awaitedAgents: [AwaitedAgentRecord]?
 
     private enum CodingKeys: String, CodingKey {
-        case hostId, root, workspaces, diffs, selectedDiff, awaitedAgents
+        case hostId = "hostID"
+        case root, workspaces, diffs, selectedDiff, awaitedAgents
     }
 
     package init(

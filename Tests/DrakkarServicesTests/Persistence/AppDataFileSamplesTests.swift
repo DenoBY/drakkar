@@ -49,9 +49,7 @@ struct AppDataFileSamplesTests {
         .of("machines--cache.json", as: "machines--seen.json from cache.json") { folder in
             await FileMachineCache(folder: AppSupportFolder(url: folder)).seenFile(in: folder)
         },
-        .of("state.json", bytes: .keysAdded) {
-            FileAppStateStore.file(at: $0.appending(path: "state.json"))
-        }.excusing(.snakeOrIdKeys, .secondsSince2001),
+        .of("state.json") { FileAppStateStore.file(at: $0.appending(path: "state.json")) },
         .of("settings.json") { FileSettingsStore(file: $0.appending(path: FileSettingsStore.fileName)).file },
         .of("last-drakkar.json") { LastDrakkar(folder: AppSupportFolder(url: $0)).file },
     ]
