@@ -40,6 +40,10 @@ extension HostEngine: SetupsEngine {
 
     var childSetups: [String: ChildSetup] { creations.starts.setups }
 
+    func folderName(of setup: SetupOfWorkspace) -> String? { setups.folderName(of: setup) }
+
+    func projectName(of setup: SetupOfWorkspace) -> String? { setups.projectName(of: setup) }
+
     func act(_ action: WorkspaceSetup.Action, onChildSetupAt key: String, by device: DeviceID?) throws(HostError) {
         try creations.act(action, onSetupAt: key, by: device, on: self)
     }
@@ -52,14 +56,18 @@ extension HostEngine: SetupsEngine {
 final class EngineSetups {
     private let projects: EngineProjects
     private var told: [(connection: ObjectIdentifier, setups: [SetupOfWorkspace])] = []
-    private(set) var folderNames: [UUID: String] = [:]
-    private(set) var projectNames: [ProjectID: String] = [:]
+    private var folderNames: [UUID: String] = [:]
+    private var projectNames: [ProjectID: String] = [:]
     private(set) var shown: [UUID: SetupOfWorkspace] = [:]
     private var isLookQueued = false
 
     init(projects: EngineProjects) {
         self.projects = projects
     }
+
+    func folderName(of setup: SetupOfWorkspace) -> String? { folderNames[setup.id] }
+
+    func projectName(of setup: SetupOfWorkspace) -> String? { projectNames[setup.project] }
 
     var snapshot: JSONValue {
         let listed = shown.values.sorted { $0.id.uuidString < $1.id.uuidString }

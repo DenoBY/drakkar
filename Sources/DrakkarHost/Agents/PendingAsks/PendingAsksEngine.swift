@@ -57,6 +57,12 @@ extension HostEngine: PendingAsksEngine {
         pendingAsks.close(id, as: .alreadyAnswered, on: self)
     }
 
+    func hasAsk(of agentID: String) -> Bool { pendingAsks.hasAsk(of: agentID) }
+
+    func wasJustAnswered(_ agentID: String, within limit: Duration) -> Bool {
+        pendingAsks.wasJustAnswered(agentID, within: limit)
+    }
+
     func followAsks(_ event: AgentEvent, of agentID: String) {
         pendingAsks.take(event, of: agentID, on: self)
     }

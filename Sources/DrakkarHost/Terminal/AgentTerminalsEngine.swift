@@ -54,6 +54,10 @@ extension HostEngine: AgentTerminalsEngine {
         agentTerminals.take(event, of: agentID, on: self)
     }
 
+    func typeInTerminal(_ bytes: [UInt8], ofAgent agentID: String) -> Bool {
+        agentTerminals.type(bytes, toAgent: agentID)
+    }
+
     package nonisolated func queueTerminalNews(_ news: TerminalSessionNews) {
         _ = hooks.order.enqueue {
             await self.isolated {

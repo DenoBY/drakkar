@@ -147,7 +147,7 @@ final class EnginePushes {
         case .needsYou:
             // A server's agents outlive its host, which knows their turns only once they go on.
             let status = engine.turnEntry(of: agentID)?.turn.displayStatus ?? (role == .server ? .needsYou : nil)
-            return status == .needsYou && !engine.pendingAsks.hasAsk(of: agentID) ? .tell : .notNow
+            return status == .needsYou && !engine.hasAsk(of: agentID) ? .tell : .notNow
         case .failed: return signIns.contains { $0.agent == notice.agent } ? .never : .tell
         default: return .tell
         }
@@ -182,10 +182,7 @@ final class EnginePushes {
 
     private func names(of item: PushDesk.Item, on engine: isolated some PushesEngine) -> PushNews.Names {
         if case .setup(let setup) = item.source {
-            return PushNews.Names(
-                place: engine.placeName(of: setup),
-                project: engine.setups.projectNames[setup.project]
-            )
+            return PushNews.Names(place: engine.placeName(of: setup), project: engine.projectName(of: setup))
         }
         if let id = item.agentID {
             return PushNews.Names(

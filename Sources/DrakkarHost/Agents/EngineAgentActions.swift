@@ -9,14 +9,15 @@ import DrakkarProtocol
 
 protocol AgentActionsEngine: AreaEngine {
     var agentActions: EngineAgentActions { get }
-    var pendingAsks: EnginePendingAsks { get }
-    var agentTerminals: EngineAgentTerminals { get }
 
     func isRemoved(_ device: HostEngine.DeviceID?) -> Bool
     func turnEntry(of agentID: String) -> AgentTurns.Entry?
     func hand(_ text: String, to agentID: String) async -> Bool
     func sendQueue(ofAgent agentID: String) async throws(HostError) -> Bool
     func pressed(_ presses: [TerminalPress], ofAgent agentID: String)
+    func hasAsk(of agentID: String) -> Bool
+    func wasJustAnswered(_ agentID: String, within limit: Duration) -> Bool
+    func typeInTerminal(_ bytes: [UInt8], ofAgent agentID: String) -> Bool
 }
 
 final class EngineAgentActions {
@@ -165,7 +166,7 @@ final class EngineAgentActions {
             case .ready: return
             case .asksToStart where isStarting: deadline = ContinuousClock.now + Self.startLimit
             case .asksToStart: throw .refused(.agentAsks)
-            case .asks where isOver || !engine.pendingAsks.wasJustAnswered(agentID, within: Self.settlingLimit):
+            case .asks where isOver || !engine.wasJustAnswered(agentID, within: Self.settlingLimit):
                 throw .refused(.agentAsks)
             case .starts where isOver: throw .refused(.agentStarts)
             case .asks, .starts: break
@@ -180,19 +181,19 @@ final class EngineAgentActions {
     {
         guard let turn = engine.turnEntry(of: agentID)?.turn, turn.isRunning else { throw .notFound }
         if turn.startQuestion != nil { return .asksToStart }
-        if engine.pendingAsks.hasAsk(of: agentID) || turn.displayStatus == .needsYou { return .asks }
+        if engine.hasAsk(of: agentID) || turn.displayStatus == .needsYou { return .asks }
         return turn.isStarting ? .starts : .ready
     }
 
     func type(_ bytes: [UInt8], toAgent agentID: String, on engine: isolated some AgentActionsEngine) -> Bool {
         guard !Task.isCancelled, (try? readiness(of: agentID, on: engine)) == .ready else { return false }
-        return engine.agentTerminals.type(bytes, toAgent: agentID)
+        return engine.typeInTerminal(bytes, ofAgent: agentID)
     }
 
     func interrupt(_ agentID: String, on engine: isolated some AgentActionsEngine) throws(HostError) -> Bool {
         let isAsking = try [.asks, .asksToStart].contains(readiness(of: agentID, on: engine))
         guard isAsking || engine.turnEntry(of: agentID)?.turn.displayStatus == .working else { return false }
-        guard engine.agentTerminals.type([Self.escape], toAgent: agentID) else {
+        guard engine.typeInTerminal([Self.escape], ofAgent: agentID) else {
             throw .refused(.notOnThisMachine)
         }
         engine.pressed([.key(.escape)], ofAgent: agentID)
