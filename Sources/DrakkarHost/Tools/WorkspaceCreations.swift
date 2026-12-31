@@ -834,6 +834,8 @@ final class WorkspaceCreations {
             return id
         } catch {
             engine.places.forget(agentID)
+            engine.queueTake(.exited(code: 1), of: agentID)
+            engine.queueForget(agent: agentID)
             throw error
         }
     }

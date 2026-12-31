@@ -24,6 +24,8 @@ protocol CreationsEngine: ToolProjectEngine {
     func inboxSession(ofItem id: UUID) throws(HostError) -> AgentSession
     func agentTerminal(for params: AgentRunParams) async throws(HostError) -> AgentTerminal
     nonisolated func queueTold(_ told: ToldTurnFact)
+    nonisolated func queueTake(_ fact: AgentTurnFact, of agentID: String)
+    nonisolated func queueForget(agent agentID: String)
     nonisolated func queueWork(_ told: ToldWork)
     nonisolated func queueTerminal(_ launch: TerminalLaunch, ofAgent agentID: String)
 

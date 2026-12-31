@@ -11,8 +11,13 @@ import Testing
 final class ServerSessionTerminals: HostTerminals {
     let opened = Mutex<[TerminalOpenParams]>([])
     let closed = Mutex<[TerminalSessionID]>([])
+    let beforeRefusal = Mutex<(@Sendable () async -> Void)?>(nil)
 
     func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
+        if let wait = beforeRefusal.withLock({ $0 }) {
+            await wait()
+            throw .internal
+        }
         let count = opened.withLock { opened in
             opened.append(params)
             return opened.count
