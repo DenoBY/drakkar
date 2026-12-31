@@ -30,11 +30,16 @@ final class EngineAgentActions {
     private enum Sent {
         case text(String, isStarting: Bool)
         case queue
+
+        var isStarting: Bool {
+            if case .text(_, let isStarting) = self { isStarting } else { false }
+        }
     }
 
     private struct Sending {
         let device: HostEngine.DeviceID?
         let task: Task<Result<Bool, HostError>, Never>
+        var isNext = false
     }
 
     private static let settlingLimit = Duration.seconds(10)
@@ -72,21 +77,44 @@ final class EngineAgentActions {
     ) async throws(HostError) -> Bool {
         guard !engine.isRemoved(device) else { throw .cancelled }
         let messageItWouldMergeWith = last[agentID].flatMap { sendings[$0]?.task }
+        let mayWaitBehindAStart = messageItWouldMergeWith != nil && !what.isStarting
+        if mayWaitBehindAStart, asksToStart(agentID, on: engine) { throw .refused(.agentAsks) }
         let id = UUID()
         let task = Task { [weak engine] in
             _ = await messageItWouldMergeWith?.value
             guard let engine else { return Result<Bool, HostError>.failure(.cancelled) }
             return await engine.isolated {
-                await $0.agentActions.deliver(what, to: agentID, on: $0)
+                await $0.agentActions.deliverNext(id, what, to: agentID, on: $0)
             }
         }
         last[agentID] = id
         sendings[id] = Sending(device: device, task: task)
+        while mayWaitBehindAStart, sendings[id]?.isNext == false {
+            if asksToStart(agentID, on: engine) {
+                task.cancel()
+                throw .refused(.agentAsks)
+            }
+            guard (try? await Task.sleep(for: Self.look)) != nil else { break }
+        }
+        return try await task.value.get()
+    }
+
+    private func deliverNext(
+        _ id: UUID,
+        _ what: Sent,
+        to agentID: String,
+        on engine: isolated some AgentActionsEngine
+    ) async -> Result<Bool, HostError> {
+        sendings[id]?.isNext = true
         defer {
             sendings[id] = nil
             if last[agentID] == id { last[agentID] = nil }
         }
-        return try await task.value.get()
+        return await deliver(what, to: agentID, on: engine)
+    }
+
+    private func asksToStart(_ agentID: String, on engine: isolated some AgentActionsEngine) -> Bool {
+        (try? readiness(of: agentID, on: engine)) == .asksToStart
     }
 
     func forget(_ device: HostEngine.DeviceID) {
