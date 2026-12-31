@@ -18,9 +18,9 @@ protocol BeginningsEngine: AreaEngine {
     func workspaceID(at folder: URL) async -> UUID?
 
     func beginHere(_ plan: AgentBeginnings.Plan) async throws(AgentBeginnings.Stop)
-        -> WorkspaceToolApplied.BegunInWindow
+        -> WindowAnswer.BegunInWindow
     func beginInWindow(_ plan: AgentBeginnings.Plan) async throws(AgentBeginnings.Stop)
-        -> WorkspaceToolApplied.BegunInWindow
+        -> WindowAnswer.BegunInWindow
 }
 
 extension HostEngine: BeginningsEngine {
@@ -45,9 +45,9 @@ extension HostEngine: BeginningsEngine {
     }
 
     func beginInWindow(_ plan: AgentBeginnings.Plan) async throws(AgentBeginnings.Stop)
-        -> WorkspaceToolApplied.BegunInWindow
+        -> WindowAnswer.BegunInWindow
     {
-        let begin = WorkspaceToolApply.BeginAgent(
+        let begin = WindowAsk.BeginAgent(
             id: UUID(),
             place: plan.place,
             agent: plan.agent,
@@ -55,7 +55,7 @@ extension HostEngine: BeginningsEngine {
             text: plan.hearsTextOnlyOnceItRuns ? nil : plan.text,
             device: plan.device?.rawValue
         )
-        switch await toolApplies.ask(.beginAgent(begin), on: self) {
+        switch await windowAsks.ask(.beginAgent(begin), on: self) {
         case .told(.agentBegun(let begun)): return begun
         case .told(.agentNotBegun(let refusal)): throw .refused(refusal)
         case .told, .silent:
@@ -71,7 +71,7 @@ extension HostEngine: BeginningsEngine {
     }
 
     func beginHere(_ plan: AgentBeginnings.Plan) async throws(AgentBeginnings.Stop)
-        -> WorkspaceToolApplied.BegunInWindow
+        -> WindowAnswer.BegunInWindow
     {
         try await creations.begin(plan, on: self)
     }

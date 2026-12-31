@@ -3,7 +3,7 @@ import DrakkarProtocol
 import Foundation
 
 extension WindowApplies {
-    private typealias Begun = WorkspaceToolApplied.BegunInWindow
+    private typealias Begun = WindowAnswer.BegunInWindow
 
     private struct Refused: Error {
         let refusal: AgentBeginRefusal
@@ -17,7 +17,7 @@ extension WindowApplies {
         }
     }
 
-    func begin(_ begin: WorkspaceToolApply.BeginAgent, in app: any WindowAppliesApp) async -> Outcome {
+    func begin(_ begin: WindowAsk.BeginAgent, in app: any WindowAppliesApp) async -> Outcome {
         do throws(Refused) {
             return .agentBegun(try await begun(begin, in: app))
         } catch {
@@ -25,7 +25,7 @@ extension WindowApplies {
         }
     }
 
-    private func begun(_ begin: WorkspaceToolApply.BeginAgent, in app: any WindowAppliesApp) async throws(Refused)
+    private func begun(_ begin: WindowAsk.BeginAgent, in app: any WindowAppliesApp) async throws(Refused)
         -> Begun
     {
         switch begin.place {
@@ -66,7 +66,7 @@ extension WindowApplies {
 
     private func check(
         _ agent: AgentKind,
-        for begin: WorkspaceToolApply.BeginAgent,
+        for begin: WindowAsk.BeginAgent,
         in app: any WindowAppliesApp
     ) async throws(Refused) {
         if case .unready = await app.agentPrograms.check(agent, .start) {
@@ -127,7 +127,7 @@ extension WindowApplies {
         of agent: AgentKind,
         in folder: URL,
         of project: ProjectStore,
-        _ begin: WorkspaceToolApply.BeginAgent
+        _ begin: WindowAsk.BeginAgent
     ) throws(Refused) -> Begun {
         // Re-check after await: the project may have closed.
         guard !project.isClosed else { throw Self.closed(project.project.name) }
@@ -170,7 +170,7 @@ extension WindowApplies {
 
     private func goOn(
         withItem id: UUID,
-        for begin: WorkspaceToolApply.BeginAgent,
+        for begin: WindowAsk.BeginAgent,
         in app: any WindowAppliesApp
     ) async throws(Refused) -> Begun {
         if let agent = app.inbox.item(id)?.agent { try await check(agent, for: begin, in: app) }

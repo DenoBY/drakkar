@@ -16,8 +16,8 @@ protocol DeviceDeletesEngine: ToolProjectEngine {
     func runningSetups() -> [String: RunningSetup]
 
     /// What the Mac's window tells of a Delete; `nil` where no window shows the workspace.
-    func askWindow(_ tell: WorkspaceToolApply.TellDelete) async throws(DeleteRefusal)
-        -> WorkspaceToolApplied.ToldDelete?
+    func askWindow(_ tell: WindowAsk.TellDelete) async throws(DeleteRefusal)
+        -> WindowAnswer.ToldDelete?
     func deleteRequest(of workspace: ToolWorkspace, in project: ToolProject) async -> WorkspaceDeleteRequest?
     func groupDeleteTold(of group: WorkspaceGroup) async -> (group: GroupDeleteTold, folder: DeleteTold)
     func deleteFacts(_ request: WorkspaceDeleteRequest) async -> DeleteFactsAnswer
@@ -66,7 +66,7 @@ final class EngineDeviceDeletes {
     }
 
     private struct Told {
-        var request: WorkspaceToolApplied.ToldDelete.Request
+        var request: WindowAnswer.ToldDelete.Request
         var hold: WorkspaceHold?
         var unsentNotes: Int
     }
@@ -107,7 +107,7 @@ final class EngineDeviceDeletes {
     private func told(of found: Found, unsentNotes: Int, on engine: isolated some DeviceDeletesEngine)
         async throws(DeleteRefusal) -> Told
     {
-        let ask = WorkspaceToolApply.TellDelete(
+        let ask = WindowAsk.TellDelete(
             id: UUID(),
             project: found.project.root,
             workspace: found.workspace.path
@@ -132,7 +132,7 @@ final class EngineDeviceDeletes {
     }
 
     private func read(
-        _ request: WorkspaceToolApplied.ToldDelete.Request,
+        _ request: WindowAnswer.ToldDelete.Request,
         on engine: isolated some DeviceDeletesEngine
     ) async throws(DeleteRefusal) -> Shown {
         switch request {
@@ -391,10 +391,10 @@ final class EngineDeviceDeletes {
 }
 
 extension HostEngine: DeviceDeletesEngine {
-    func askWindow(_ tell: WorkspaceToolApply.TellDelete) async throws(DeleteRefusal)
-        -> WorkspaceToolApplied.ToldDelete?
+    func askWindow(_ tell: WindowAsk.TellDelete) async throws(DeleteRefusal)
+        -> WindowAnswer.ToldDelete?
     {
-        switch await toolApplies.ask(.tellDelete(tell), on: self) {
+        switch await windowAsks.ask(.tellDelete(tell), on: self) {
         case .nobody: return nil
         case .told(.deleteTold(let told)): return told
         case .told(.deleteNotTold(let reason)): throw DeleteRefusal(reason: reason)

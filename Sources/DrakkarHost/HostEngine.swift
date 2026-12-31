@@ -953,6 +953,7 @@ package actor HostEngine {
             removals.deleteClientGone(client.origin)
             tools.settings.clientGone(client.origin, on: self)
             tools.applies.clientGone(client.origin, on: self)
+            windowAsks.clientGone(client.origin)
             idleEnds.clientGone(client.origin, on: self)
             pairedDevices.windowGone(client.origin, on: self)
         }

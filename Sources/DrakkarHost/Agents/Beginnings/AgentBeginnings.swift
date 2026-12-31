@@ -9,7 +9,7 @@ import DrakkarProtocol
 #endif
 
 struct AgentBeginnings: Sendable {
-    typealias Place = WorkspaceToolApply.BeginAgent.Place
+    typealias Place = WindowAsk.BeginAgent.Place
 
     struct Plan: Sendable {
         var place: Place
@@ -304,7 +304,7 @@ struct AgentBeginnings: Sendable {
         return answer
     }
 
-    private func address(of begun: WorkspaceToolApplied.BegunInWindow, _ plan: Plan) async -> WorkspaceAddress? {
+    private func address(of begun: WindowAnswer.BegunInWindow, _ plan: Plan) async -> WorkspaceAddress? {
         guard let folder = begun.folder, let project = plan.project, let id = plan.projectID,
             let engine = try? engine()
         else { return nil }

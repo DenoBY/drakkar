@@ -6,4 +6,5 @@ struct AwayFromTabs {
     let openTabs = EngineOpenTabs()
     let setups: EngineSetups
     let pushes: EnginePushes
+    let windowAsks = EngineWindowAsks()
 }

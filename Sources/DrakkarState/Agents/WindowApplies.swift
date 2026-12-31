@@ -19,7 +19,7 @@ extension AppStore: WindowAppliesApp {}
 
 @MainActor
 final class WindowApplies {
-    typealias Outcome = WorkspaceToolApplied.Outcome
+    typealias Outcome = WindowAnswer.Outcome
 
     private let client: HostClient
     private weak var app: (any WindowAppliesApp)?
@@ -45,28 +45,27 @@ final class WindowApplies {
         else { return }
         Task {
             guard let outcome = await outcome(of: asked.apply) else { return }
-            await report(WorkspaceToolApplied(id: asked.apply.id, outcome: outcome))
+            await report(WindowAnswer(id: asked.apply.id, outcome: outcome))
         }
     }
 
-    private func report(_ applied: WorkspaceToolApplied) async {
+    private func report(_ answer: WindowAnswer) async {
         do {
-            _ = try await client.call(.agentApplied, applied)
+            _ = try await client.call(.agentApplied, answer)
         } catch {
             Self.log.error("This Mac's host did not take what came of its ask", error: error)
         }
     }
 
-    private func outcome(of apply: WorkspaceToolApply) async -> Outcome? {
+    private func outcome(of ask: WindowAsk) async -> Outcome? {
         guard let app else { return nil }
-        switch apply {
+        switch ask {
         case .beginAgent(let begin): return await self.begin(begin, in: app)
         case .closeChat(let close): return .chatClosed(closeChat(of: close.agentID, in: app))
         case .tellDelete(let tell): return await toldDelete(tell, in: app)
         case .actOnSetup(let act):
             let project = app.appWindows.project(at: act.project)
             return .setupActedOn(project?.act(act.action, onSetupAt: act.workspace, by: act.device) ?? false)
-        case .runSetup, .addProject, .createTrial, .createChildren: return nil
         }
     }
 

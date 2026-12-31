@@ -17,8 +17,8 @@ extension HostEngine {
         let isBusy = turn.map { $0.exit == nil && $0.displayStatus.isBusy } ?? false
         guard stopsWork || !isBusy else { throw .busy(.agentRunning) }
         guard role == .userMac else { return try await endAgent(agentID) }
-        let close = WorkspaceToolApply.CloseChat(id: UUID(), agentID: agentID)
-        switch await toolApplies.ask(.closeChat(close), on: self) {
+        let close = WindowAsk.CloseChat(id: UUID(), agentID: agentID)
+        switch await windowAsks.ask(.closeChat(close), on: self) {
         case .told(.chatClosed(true)): return
         case .told: throw .notFound
         case .silent, .nobody: throw .refused(.windowGone)

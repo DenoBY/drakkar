@@ -15,9 +15,9 @@ import Testing
 
         /// Answers what the engine asks of the window, by hand.
         private final class AskedWindow: Sendable {
-            private let asked = Mutex<[WorkspaceToolApply.BeginAgent]>([])
+            private let asked = Mutex<[WindowAsk.BeginAgent]>([])
 
-            var begun: [WorkspaceToolApply.BeginAgent] { asked.withLock { $0 } }
+            var begun: [WindowAsk.BeginAgent] { asked.withLock { $0 } }
 
             func follow(_ window: HostClient) async -> Task<Void, Never> {
                 let (ready, isReady) = AsyncStream<Void>.makeStream()
@@ -87,8 +87,8 @@ import Testing
             try await mac.window.startAgent(.fake, in: pane)
             let started = AgentUnderTest.fake.request(.sessionStarted, session: session, pane: pane)
             _ = await mac.host.engine.receiveHook(started)
-            let begun = WorkspaceToolApplied.BegunInWindow(agentID: pane, folder: nil, name: nil)
-            let told = WorkspaceToolApplied(id: try #require(window.begun.first).id, outcome: .agentBegun(begun))
+            let begun = WindowAnswer.BegunInWindow(agentID: pane, folder: nil, name: nil)
+            let told = WindowAnswer(id: try #require(window.begun.first).id, outcome: .agentBegun(begun))
             _ = try await mac.window.call(.agentApplied, told)
 
             guard case .begun(let agent) = try await own.value else {

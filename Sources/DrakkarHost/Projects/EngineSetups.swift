@@ -16,7 +16,7 @@ protocol SetupsEngine: AreaEngine {
     func workspaceID(at folder: URL) async -> UUID?
     func act(_ action: WorkspaceSetup.Action, onChildSetupAt key: String, by device: HostEngine.DeviceID?)
         throws(HostError)
-    func askWindow(toActOnSetup act: WorkspaceToolApply.ActOnSetup) async throws(HostError)
+    func askWindow(toActOnSetup act: WindowAsk.ActOnSetup) async throws(HostError)
 }
 
 extension SetupsEngine {
@@ -48,8 +48,8 @@ extension HostEngine: SetupsEngine {
         try creations.act(action, onSetupAt: key, by: device, on: self)
     }
 
-    func askWindow(toActOnSetup act: WorkspaceToolApply.ActOnSetup) async throws(HostError) {
-        try await toolApplies.askWindow(toActOnSetup: act, on: self)
+    func askWindow(toActOnSetup act: WindowAsk.ActOnSetup) async throws(HostError) {
+        try await windowAsks.act(onSetup: act, on: self)
     }
 }
 
@@ -100,7 +100,7 @@ final class EngineSetups {
             return try engine.act(action, onChildSetupAt: found.workspace.key, by: device)
         }
         guard shown[id]?.setup.actions.contains(action) == true else { throw .refused(.setupMovedOn) }
-        let act = WorkspaceToolApply.ActOnSetup(
+        let act = WindowAsk.ActOnSetup(
             id: UUID(),
             project: found.project.root,
             workspace: found.workspace.path,

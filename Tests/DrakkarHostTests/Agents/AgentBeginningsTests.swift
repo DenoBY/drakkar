@@ -19,7 +19,7 @@ import Testing
             let window: HostClient
             let phone: HostClient
             let shop: WindowProjects.Entry
-            private let asked = Mutex<[WorkspaceToolApply.BeginAgent]>([])
+            private let asked = Mutex<[WindowAsk.BeginAgent]>([])
             private let following = Mutex<Task<Void, Never>?>(nil)
 
             init(
@@ -27,7 +27,7 @@ import Testing
                 session: String? = nil,
                 follows: Bool = true,
                 files: PastedFiles? = nil,
-                outcome: @escaping @Sendable (WorkspaceToolApply.BeginAgent) -> WorkspaceToolApplied.Outcome? = { _ in
+                outcome: @escaping @Sendable (WindowAsk.BeginAgent) -> WindowAnswer.Outcome? = { _ in
                     nil
                 }
             ) async throws {
@@ -63,7 +63,7 @@ import Testing
                         else { continue }
                         self?.asked.withLock { $0.append(begin) }
                         guard let told = outcome(begin) else { continue }
-                        _ = try? await window.call(.agentApplied, WorkspaceToolApplied(id: begin.id, outcome: told))
+                        _ = try? await window.call(.agentApplied, WindowAnswer(id: begin.id, outcome: told))
                     }
                 }
                 following.withLock { $0 = task }
@@ -88,7 +88,7 @@ import Testing
 
             deinit { following.withLock { $0?.cancel() } }
 
-            var begun: [WorkspaceToolApply.BeginAgent] { asked.withLock { $0 } }
+            var begun: [WindowAsk.BeginAgent] { asked.withLock { $0 } }
 
             func begin(_ what: AgentBeginning, _ text: String? = nil, model: String? = nil) async throws
                 -> AgentBeginAnswer
@@ -117,7 +117,7 @@ import Testing
             }
         }
 
-        private static func told(_ agentID: String?, _ folder: URL?) -> WorkspaceToolApplied.Outcome {
+        private static func told(_ agentID: String?, _ folder: URL?) -> WindowAnswer.Outcome {
             .agentBegun(.init(agentID: agentID, folder: folder, name: "fix-it", waitsForSetup: agentID == nil))
         }
 
@@ -265,7 +265,7 @@ import Testing
             #expect(await eventually { mac.begun.count == DeviceRights.mostBeginnings })
             await #expect(throws: HostError.refused(.tooMuchAtOnce)) { try await mac.begin(.scratch) }
             for begin in mac.begun {
-                let told = WorkspaceToolApplied(id: begin.id, outcome: Self.told("p1", nil))
+                let told = WindowAnswer(id: begin.id, outcome: Self.told("p1", nil))
                 _ = try await mac.window.call(.agentApplied, told)
             }
             for ask in asked { _ = try await ask.value }
@@ -312,12 +312,12 @@ import Testing
             async let answer = mac.begin(.scratch)
             #expect(await eventually { mac.begun.count == 1 })
             let id = mac.begun[0].id
-            let told = WorkspaceToolApplied(id: id, outcome: Self.told("false", nil))
+            let told = WindowAnswer(id: id, outcome: Self.told("false", nil))
             _ = try await other.call(.agentApplied, told)
             await #expect(throws: HostError.unauthorized) { try await mac.phone.call(.agentApplied, told) }
             _ = try await mac.window.call(
                 .agentApplied,
-                WorkspaceToolApplied(id: id, outcome: .agentBegun(.init(agentID: "p1", folder: nil, name: nil)))
+                WindowAnswer(id: id, outcome: .agentBegun(.init(agentID: "p1", folder: nil, name: nil)))
             )
             #expect(try await answer == .begun(BegunAgent(agentID: "p1")))
         }

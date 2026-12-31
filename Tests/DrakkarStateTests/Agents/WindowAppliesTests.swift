@@ -12,7 +12,7 @@ import Testing
 @MainActor
 @Suite(.hangGuard, .serialized)
 struct WindowAppliesTests {
-    private typealias Begin = WorkspaceToolApply.BeginAgent
+    private typealias Begin = WindowAsk.BeginAgent
     private static let notes = URL(filePath: "/notes/", directoryHint: .isDirectory)
 
     private struct Mac {
@@ -55,8 +55,8 @@ struct WindowAppliesTests {
         }
 
         @MainActor
-        func ask(_ apply: WorkspaceToolApply) async throws -> WorkspaceToolApplied.Outcome {
-            let word = await engine.isolated { await $0.toolApplies.ask(apply, on: $0) }
+        func ask(_ apply: WindowAsk) async throws -> WindowAnswer.Outcome {
+            let word = await engine.isolated { await $0.windowAsks.ask(apply, on: $0) }
             guard case .told(let outcome) = word else {
                 Issue.record("The window told nothing: \(word)")
                 throw CancellationError()
@@ -66,11 +66,11 @@ struct WindowAppliesTests {
 
         @MainActor
         func begin(
-            _ place: WorkspaceToolApply.BeginAgent.Place,
+            _ place: WindowAsk.BeginAgent.Place,
             agent: AgentKind? = nil,
             model: String? = nil,
             text: String? = nil
-        ) async throws -> WorkspaceToolApplied.BegunInWindow {
+        ) async throws -> WindowAnswer.BegunInWindow {
             let outcome = try await outcome(place, agent: agent, model: model, text: text)
             guard case .agentBegun(let begun) = outcome else {
                 Issue.record("No agent began: \(outcome)")
@@ -81,13 +81,13 @@ struct WindowAppliesTests {
 
         @MainActor
         func outcome(
-            _ place: WorkspaceToolApply.BeginAgent.Place,
+            _ place: WindowAsk.BeginAgent.Place,
             agent: AgentKind? = nil,
             model: String? = nil,
             text: String? = nil,
             device: String? = nil
-        ) async throws -> WorkspaceToolApplied.Outcome {
-            let begin = WorkspaceToolApply.BeginAgent(
+        ) async throws -> WindowAnswer.Outcome {
+            let begin = WindowAsk.BeginAgent(
                 id: UUID(),
                 place: place,
                 agent: agent,
@@ -99,8 +99,8 @@ struct WindowAppliesTests {
         }
 
         @MainActor
-        func close(_ agentID: String?) async throws -> WorkspaceToolApplied.Outcome {
-            let close = WorkspaceToolApply.CloseChat(id: UUID(), agentID: try #require(agentID))
+        func close(_ agentID: String?) async throws -> WindowAnswer.Outcome {
+            let close = WindowAsk.CloseChat(id: UUID(), agentID: try #require(agentID))
             return try await ask(.closeChat(close))
         }
 
@@ -127,7 +127,7 @@ struct WindowAppliesTests {
         )
     }
 
-    private static func refusal(_ outcome: WorkspaceToolApplied.Outcome) throws -> AgentBeginRefusal {
+    private static func refusal(_ outcome: WindowAnswer.Outcome) throws -> AgentBeginRefusal {
         guard case .agentNotBegun(let refusal) = outcome else {
             Issue.record("Not refused: \(outcome)")
             throw CancellationError()

@@ -25,17 +25,6 @@ enum ApplyWords: Sendable {
     case create(CreateWords)
 }
 
-enum WindowWord: Sendable {
-    case told(WorkspaceToolApplied.Outcome)
-    case silent
-    case nobody
-}
-
-private struct AskedWindow {
-    let client: String
-    let told: CheckedContinuation<WindowWord, Never>
-}
-
 /// The answer to a window's report of an apply.
 struct AnsweredApply: Sendable {
     let origin: String
@@ -71,8 +60,6 @@ final class ToolApplies {
     private(set) var pending: [UUID: PendingApply] = [:]
     /// The answers to the windows' reports, by the apply's id.
     private(set) var answered: [UUID: AnsweredApply] = [:]
-    private var asked: [UUID: AskedWindow] = [:]
-    var windowLimit: Duration = .seconds(120)
 
     /// The answer that has the window of `window` apply `apply`, kept with `words` until the window reports.
     func applying(_ apply: WorkspaceToolApply, words: ApplyWords, for window: WindowCall) -> AgentToolAnswer {
@@ -84,38 +71,6 @@ final class ToolApplies {
             since: .now
         )
         return AgentToolAnswer(text: "", apply: apply)
-    }
-
-    func ask(_ apply: WorkspaceToolApply, on engine: isolated some ToolAppliesEngine) async -> WindowWord {
-        guard let client = engine.windowClient else { return .nobody }
-        let limit = windowLimit
-        return await withCheckedContinuation { (told: CheckedContinuation<WindowWord, Never>) in
-            asked[apply.id] = AskedWindow(client: client, told: told)
-            engine.publish(.windowApply(WindowApply(apply: apply, client: client)), key: apply.id.uuidString)
-            engine.background.follow { [weak engine] in
-                guard (try? await Task.sleep(for: limit)) != nil else { return }
-                await engine?.isolated { $0.toolApplies.endAsk(apply.id, with: .silent) }
-            }
-        }
-    }
-
-    func askWindow(toActOnSetup act: WorkspaceToolApply.ActOnSetup, on engine: isolated some ToolAppliesEngine)
-        async throws(HostError)
-    {
-        switch await ask(.actOnSetup(act), on: engine) {
-        case .told(.setupActedOn(true)): return
-        case .told: throw .refused(.setupMovedOn)
-        case .silent, .nobody: throw .refused(.windowGone)
-        }
-    }
-
-    func windowTold(_ applied: WorkspaceToolApplied, by origin: String) {
-        guard asked[applied.id]?.client == origin else { return }
-        endAsk(applied.id, with: .told(applied.outcome))
-    }
-
-    private func endAsk(_ id: UUID, with word: WindowWord) {
-        asked.removeValue(forKey: id)?.told.resume(returning: word)
     }
 
     /// Answers the report `applied` of the client `origin` for the agent of the pane `agentID`, with what its window
@@ -168,7 +123,6 @@ final class ToolApplies {
     /// Forgets the applies and answers of the client `origin`, gone: none of its windows reports any more.
     func clientGone(_ origin: String, on engine: isolated some ToolAppliesEngine) {
         engine.createsClientGone(origin)
-        for (id, ask) in asked where ask.client == origin { endAsk(id, with: .silent) }
         pending = pending.filter { $0.value.origin != origin }
         answered = answered.filter { $0.value.origin != origin }
         engine.trialsClientGone(origin)

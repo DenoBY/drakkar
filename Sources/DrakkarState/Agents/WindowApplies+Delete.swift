@@ -3,7 +3,7 @@ import DrakkarProtocol
 import Foundation
 
 extension WindowApplies {
-    func toldDelete(_ tell: WorkspaceToolApply.TellDelete, in app: any WindowAppliesApp) async
+    func toldDelete(_ tell: WindowAsk.TellDelete, in app: any WindowAppliesApp) async
         -> Outcome
     {
         guard let project = app.appWindows.projectOrMember(at: tell.project), let review = project.openReview(),
@@ -11,7 +11,7 @@ extension WindowApplies {
         else { return .deleteTold(nil) }
         let group = project.groups.workspaceGroup(of: workspace)
         do {
-            let request: WorkspaceToolApplied.ToldDelete.Request =
+            let request: WindowAnswer.ToldDelete.Request =
                 if let group {
                     .group(try await review.groupFinish.groupDeleteRequest(of: workspace, group: group, caller: ""))
                 } else {
@@ -19,7 +19,7 @@ extension WindowApplies {
                 }
             let folders = [workspace.path] + (group?.members.map(\.worktree) ?? [])
             return .deleteTold(
-                WorkspaceToolApplied.ToldDelete(
+                WindowAnswer.ToldDelete(
                     request: request,
                     hold: hold(of: workspace, folders: folders, group: group?.id, in: project)
                 )

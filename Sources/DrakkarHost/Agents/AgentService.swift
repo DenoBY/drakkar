@@ -200,7 +200,7 @@ struct AgentService: CallService {
         case RPCMethod.agentFileUpload.name, RPCMethod.agentFileRead.name:
             return try await answerAboutFile(call)
         case RPCMethod.agentApplied.name:
-            await (try engine()).windowApplied(try call.params(WorkspaceToolApplied.self), by: call.origin)
+            await (try engine()).windowAnswered(try call.params(WindowAnswer.self), by: call.origin)
             return .value(Empty())
         case RPCMethod.agentQueueSend.name:
             let agentID = try call.params(AgentQueueSendParams.self).agentID

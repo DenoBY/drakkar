@@ -380,7 +380,7 @@ import Testing
             await #expect(throws: HostError.refused(.windowGone)) { try await phone.act(.runAgain, on: workspace) }
             await #expect(throws: HostError.refused(.setupMovedOn)) { try await phone.act(.stop, on: workspace) }
             let (ready, isReady) = AsyncStream<Void>.makeStream()
-            let asked = Mutex<[WorkspaceToolApply.ActOnSetup]>([])
+            let asked = Mutex<[WindowAsk.ActOnSetup]>([])
             let answers = Task { [client = server.client] in
                 for await delivery in client.follow([.agentStarts], afterLag: .fromSnapshots) {
                     isReady.yield()
@@ -393,7 +393,7 @@ import Testing
                     }
                     _ = try? await client.call(
                         .agentApplied,
-                        WorkspaceToolApplied(id: act.id, outcome: .setupActedOn(isDone))
+                        WindowAnswer(id: act.id, outcome: .setupActedOn(isDone))
                     )
                 }
             }

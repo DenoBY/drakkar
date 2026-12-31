@@ -765,8 +765,7 @@ extension WorkspaceCreations {
                 AddedProjectWords.notAdded(name, to: words.workspace, AddedProjectWords.wentAway(words.workspace))
             )
         case .addFailed(let reason): return refuse(AddedProjectWords.notAdded(name, to: words.workspace, reason))
-        case .setupRan, .groupRan, .alreadyRunning, .stillRuns, .trialMade, .trialFailed, .children, .childFailed,
-            .agentBegun, .agentNotBegun, .chatClosed, .deleteTold, .deleteNotTold, .setupActedOn:
+        case .setupRan, .groupRan, .alreadyRunning, .stillRuns, .trialMade, .trialFailed, .children, .childFailed:
             return refuse(WorkspaceToolAction.callForgotten)
         }
         let group = await engine.groups.load().first { $0.id == words.group.id } ?? words.group
