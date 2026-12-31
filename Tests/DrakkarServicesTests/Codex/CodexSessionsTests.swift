@@ -75,6 +75,20 @@ struct CodexSessionsTests {
         #expect(try await fixture.sessions.transcript(at: file, of: .codex).last == .answer(markdown: "Done."))
     }
 
+    @Test("The last answer is told though Codex did not answer when it was written")
+    func lastAnswerAfterFailures() async throws {
+        let fixture = try Fixture(idle: .milliseconds(1))
+        let file = try fixture.add("a", in: fixture.project, updated: 10)
+        var transcript = fixture.sessions.followTranscript(at: file, of: .codex).makeAsyncIterator()
+        #expect(try await transcript.next()?.count == 1)
+        #expect(await eventually { fixture.runner.ends.withLock { $0 } == 1 })
+        fixture.runner.isBroken.withLock { $0 = true }
+        try fixture.add("a", in: fixture.project, updated: 20, answer: "Done.")
+        try #require(await eventually { fixture.runner.starts.withLock { $0 } == 3 })
+        fixture.runner.isBroken.withLock { $0 = false }
+        #expect(try await transcript.next()?.last == .answer(markdown: "Done."))
+    }
+
     @Test("A long conversation is told by its last turns, then whole, and a turn at work does not read it again")
     func followFromEnd() async throws {
         let fixture = try Fixture()
