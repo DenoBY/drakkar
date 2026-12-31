@@ -160,9 +160,7 @@ struct HostDataFileSamplesTests {
         .of("state.json", as: "workspace-groups.json from this Mac's state.json") { folder in
             WorkspaceGroupsFile.file(in: folder, splitFrom: folder.appending(path: "state.json"))
         },
-        .of("workspace-runs.json") { try await some(WorkspaceRunFile(folder: $0, log: .silent).file) }.excusing(
-            .secondsSince2001
-        ),
+        .of("workspace-runs.json") { try await some(WorkspaceRunFile(folder: $0, log: .silent).file) },
         .of("agent-starts.json") { try state(EngineChildStarts.File.self, EngineChildStarts.fileName, in: $0) },
         .of("devices.json") { try some(DeviceBookFile(folder: $0, log: .silent).stored) },
         .of("pushes.json") { try state(PushesFile.self, PushesFile.name, in: $0) },

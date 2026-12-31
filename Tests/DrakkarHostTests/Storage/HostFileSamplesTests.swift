@@ -167,7 +167,7 @@ struct HostFileSamplesTests {
     func newerWorkspaceRuns() async throws {
         let temp = try TempFolder()
         let file = temp.url.appending(path: WorkspaceRunFile.fileName)
-        let newer = #"{"removed":{},"version":2,"workspaces":{}}"#
+        let newer = #"{"removed":{},"version":3,"workspaces":{}}"#
         try Data(newer.utf8).write(to: file)
         let log = WorkspaceRunFile(folder: temp.url, log: .silent)
         #expect(await log.load().workspaces.isEmpty)

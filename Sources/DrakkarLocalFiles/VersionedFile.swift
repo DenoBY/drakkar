@@ -287,7 +287,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
 
     private func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()
-        if coding.dates == .iso8601 { decoder.dateDecodingStrategy = .iso8601 }
+        decoder.dateDecodingStrategy = coding.dates.decoding
         return decoder
     }
 
@@ -351,7 +351,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         if coding.sortedKeys { formatting.insert(.sortedKeys) }
         if !coding.escapesSlashes { formatting.insert(.withoutEscapingSlashes) }
         encoder.outputFormatting = formatting
-        if coding.dates == .iso8601 { encoder.dateEncodingStrategy = .iso8601 }
+        encoder.dateEncodingStrategy = coding.dates.encoding
         do {
             return try encoder.encode(Stamped(content: content, version: statesVersion ? version : nil))
         } catch {
@@ -496,6 +496,7 @@ package struct VersionedFileCoding: Sendable, Hashable {
         /// Seconds since 2001, JSONEncoder's default.
         case secondsSince2001
         case iso8601
+        case iso8601Milliseconds
     }
 
     package var pretty: Bool

@@ -340,8 +340,7 @@ let engine: [DataFile] = [
         "workspace-runs.json",
         "DrakkarHost/Storage/WorkspaceRunFile.swift",
         "WorkspaceRunFile.Versions",
-        lives: "the last 50 workspaces",
-        except: .secondsSince2001("not taken to ISO 8601 yet")
+        lives: "the last 50 workspaces"
     ),
     .versioned(
         "trash-teardowns.json",
@@ -980,7 +979,7 @@ let exceptions = registry.flatMap { file in
 func says(_ word: String, ofDataFile source: String) -> Bool {
     word != Exception.Rule.mode.word || source.contains("VersionedFile(")
 }
-let ownWords: Set<String> = ["DrakkarLocalFiles/VersionedFile.swift"]
+let ownWords: Set<String> = ["DrakkarLocalFiles/VersionedFile.swift", "DrakkarLocalFiles/DataFileDates.swift"]
 for word in Set(exceptions.map(\.word)) {
     let allowed = Set(exceptions.filter { $0.word == word }.map(\.source))
     let used = Set(sources.filter { $0.value.contains(word) && says(word, ofDataFile: $0.value) }.keys)
