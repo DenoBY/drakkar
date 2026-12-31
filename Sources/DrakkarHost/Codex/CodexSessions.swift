@@ -103,8 +103,8 @@ actor CodexThreads {
     /// Enough for years of work; a list that never ends stops here.
     private static let pages = 100
 
+    let log: DrakkarLog?
     private let server: CodexShortServer
-    private let log: DrakkarLog?
     private var listed: [CodexThread] = []
 
     init(server: CodexShortServer, log: DrakkarLog?) {

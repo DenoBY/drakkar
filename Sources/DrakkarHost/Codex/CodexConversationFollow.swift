@@ -10,6 +10,7 @@ struct CodexConversationFollow: Sendable {
     static let turnsAtEnd = 3
     static let turnsAtOnce = 50
     static let pauseBetweenReadings: Duration = .seconds(1)
+    static let pausesBeforeAnotherTry: [Duration] = [.seconds(1), .seconds(2), .seconds(4), .seconds(8)]
 
     let file: URL
     let threads: CodexThreads
@@ -39,8 +40,29 @@ struct CodexConversationFollow: Sendable {
             throw SessionStoreError.notRead(file, error)
         }
         for await _ in appends(from: sizeBeforeReading) {
-            try? await read(id, into: &conversation, tell)
+            try await readWhatMayBeItsLastAnswer(id, into: &conversation, tell)
             try await Task.sleep(for: Self.pauseBetweenReadings)
+        }
+    }
+
+    private func readWhatMayBeItsLastAnswer(
+        _ id: String,
+        into conversation: inout CodexConversation,
+        _ tell: (TranscriptReading) -> Void
+    ) async throws {
+        var pauses = Self.pausesBeforeAnotherTry[...]
+        while true {
+            do throws(CodexQuestionError) {
+                return try await read(id, into: &conversation, tell)
+            } catch {
+                try Task.checkCancellation()
+                guard let pause = pauses.popFirst() else {
+                    threads.log?.error("What a conversation of Codex gained was not read", error: error)
+                    return
+                }
+                threads.log?.notice("Codex did not tell what a conversation gained; asking again")
+                try await Task.sleep(for: pause)
+            }
         }
     }
 
@@ -96,7 +118,7 @@ struct CodexConversationFollow: Sendable {
                 do {
                     for try await _ in follower.appends(to: file, from: size) { continuation.yield() }
                 } catch {
-                    // The conversation stays as it was read.
+                    threads.log?.error("A conversation of Codex is no longer followed", error: error)
                 }
                 continuation.finish()
             }

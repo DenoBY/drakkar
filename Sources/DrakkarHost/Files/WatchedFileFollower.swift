@@ -13,26 +13,28 @@ import DrakkarModel
     import Musl
 #endif
 
-/// ``FileFollower`` on a ``FolderWatcher`` of the file's folder: after each change there, what was appended
-/// to the file since is read from its descriptor.
+/// ``FileFollower`` on a ``FolderWatcher`` of the file's folder: after each change there, and after each write the
+/// machine tells of, what was appended to the file since is read from its descriptor.
 ///
 /// The file is followed by its descriptor, so a rename does not move the reading to another file: once the
 /// path names another file or none, the stream ends.
 package struct WatchedFileFollower: FileFollower {
+    package typealias Writes = @Sendable (URL) -> AsyncStream<Void>
+
     private let watcher: any FolderWatcher
+    private let writes: Writes
 
     /// How long changes of the folder gather before the file is read.
     static let latency = Duration.milliseconds(50)
     private static let chunkSize = 1 << 20
 
-    /// Follows files through `watcher`.
-    package init(watcher: any FolderWatcher) {
+    package init(watcher: any FolderWatcher, writes: @escaping Writes = { _ in AsyncStream { $0.finish() } }) {
         self.watcher = watcher
+        self.writes = writes
     }
 
     package func appends(to file: URL, from offset: UInt64) -> AsyncThrowingStream<FileAppend, any Error> {
-        let watcher = watcher
-        return AsyncThrowingStream { continuation in
+        AsyncThrowingStream { continuation in
             let task = Task {
                 let path = file.path(percentEncoded: false)
                 let descriptor = open(path, O_RDONLY | O_CLOEXEC)
@@ -47,8 +49,7 @@ package struct WatchedFileFollower: FileFollower {
                     )
                 }
                 let identity = (device: info.st_dev, inode: info.st_ino)
-                // The folder is watched before the first read: what is appended after the read comes as a change.
-                let changes = watcher.changes(under: file.deletingLastPathComponent(), latency: Self.latency)
+                let changes = changesFromNowOn(of: file)
                 var position = offset
                 do {
                     try Self.readNew(opened, path: path, from: &position, into: continuation)
@@ -63,6 +64,27 @@ package struct WatchedFileFollower: FileFollower {
                 }
             }
             continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private func changesFromNowOn(of file: URL) -> AsyncStream<Void> {
+        let ofFolder = watcher.changes(under: file.deletingLastPathComponent(), latency: Self.latency)
+        let ofFile = writes(file)
+        return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let folder = Task {
+                for await _ in ofFolder { continuation.yield() }
+                continuation.finish()
+            }
+            let file = Task {
+                for await _ in ofFile {
+                    continuation.yield()
+                    try? await Task.sleep(for: Self.latency)
+                }
+            }
+            continuation.onTermination = { _ in
+                folder.cancel()
+                file.cancel()
+            }
         }
     }
 
