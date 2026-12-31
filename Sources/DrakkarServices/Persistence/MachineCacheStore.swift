@@ -310,7 +310,7 @@ package actor FileMachineCache: MachineCacheStoring {
         }
     }
 
-    /// The cache of the server whose files are in `folder`, `{"version": 7, …}` on one line with keys sorted.
+    /// The cache of the server whose files are in `folder`, `{"version": 8, …}` on one line with keys sorted.
     func cacheFile(in folder: URL) -> VersionedFile<MachineCacheFile> {
         VersionedFile(
             url: folder.appending(path: "cache.json"),
@@ -343,7 +343,7 @@ package actor FileMachineCache: MachineCacheStoring {
         pretty: false,
         sortedKeys: true,
         escapesSlashes: true,
-        dates: .secondsSince2001
+        dates: .iso8601Milliseconds
     )
 
     private static func splitFrom(in folder: URL) -> DataFileSplit {

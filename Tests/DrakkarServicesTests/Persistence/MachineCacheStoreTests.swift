@@ -81,7 +81,7 @@ struct MachineCacheStoreTests {
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
         #expect(await store.load(host) == nil)
         await store.save(MachineCache(), for: host)
-        #expect(try String(contentsOf: file, encoding: .utf8) == #"{"places":[],"version":7}"#)
+        #expect(try String(contentsOf: file, encoding: .utf8) == #"{"places":[],"version":8}"#)
         let aside = file.deletingLastPathComponent().appending(path: "cache.v5.old.json")
         #expect(try String(contentsOf: aside, encoding: .utf8) == earlier)
     }
@@ -119,11 +119,74 @@ struct MachineCacheStoreTests {
         #expect(read == cache)
     }
 
-    @Test func eachPlacesSessionsReadBack() async throws {
+    @Test func everyDateOfAVersionSevenCacheReadsToTheMillisecondAndIsWrittenInISO8601() async throws {
+        let second = { (index: Int) in Date(timeIntervalSince1970: Double(1_800_000_000_123 + index * 1_000) / 1_000) }
+        let asked = AutomationAsked(
+            id: UUID(),
+            author: AgentChangeAuthor(agent: .claude, place: "sundial", savedAt: second(4)),
+            agentID: nil,
+            automation: Automation(id: UUID(), name: "Night logs", schedule: .manual),
+            request: AutomationAllowRequest(hash: "h", isNewAutomation: true, changes: [], runs: [])
+        )
+        let cached = MachineCacheFile(
+            places: [
+                PlaceSnapshot(
+                    root: "/home/dev/projects/sundial",
+                    home: "/home/dev",
+                    branch: "main",
+                    sessions: [Self.session(started: second(0), updated: second(1))]
+                )
+            ],
+            inbox: [
+                InboxItem(
+                    id: UUID(),
+                    automationID: UUID(),
+                    automationName: "Night logs",
+                    createdAt: second(2),
+                    title: "3 errors in the night logs",
+                    kind: .digest,
+                    archivedAt: second(3)
+                )
+            ],
+            automations: [
+                AutomationEntry(
+                    slug: "night-logs",
+                    folder: URL(filePath: "/home/dev/automations/night-logs", directoryHint: .isDirectory),
+                    automation: nil,
+                    status: .runnable,
+                    hash: nil,
+                    isEnabled: true,
+                    lastRun: second(5),
+                    enabledAt: second(6),
+                    asked: asked
+                )
+            ]
+        )
+        guard case .object(var old) = try JSONValue(encoding: cached) else { Issue.record("no object"); return }
+        old["version"] = 7
         let folder = try TempFolder()
+        let machine = folder.url.appending(path: "machines/6f1c", directoryHint: .isDirectory)
+        let file = machine.appending(path: "cache.json")
+        try FileManager.default.createDirectory(at: machine, withIntermediateDirectories: true)
+        try JSONEncoder().encode(JSONValue.object(old)).write(to: file)
+
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
         let host = HostID(rawValue: "6f1c")
-        let session = SessionSummary(
+        let read = try #require(await store.load(host))
+        let expected = MachineCache(places: cached.places, inbox: cached.inbox, automations: cached.automations)
+        #expect(read == expected)
+
+        await store.save(read, for: host)
+        let text = try String(contentsOf: file, encoding: .utf8)
+        #expect(text.contains(#""created_at":"2027-01-15T08:00:02.123Z""#), "\(text)")
+        #expect(OldLayout(in: [try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))]).dates.isEmpty)
+        #expect(await FileMachineCache(folder: AppSupportFolder(url: folder.url)).load(host) == expected)
+        let names = try FileManager.default.contentsOfDirectory(atPath: machine.path(percentEncoded: false))
+        #expect(names.sorted() == ["cache.json", "held-notes.json", "seen.json"])
+    }
+
+    private static func session(started: Date?, updated: Date) -> SessionSummary {
+        SessionSummary(
             id: "7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5d",
             agent: .claude,
             cwd: URL(filePath: "/home/dev/projects/sundial", directoryHint: .isDirectory),
@@ -131,11 +194,18 @@ struct MachineCacheStoreTests {
             titleSource: .generated,
             branch: "main",
             messageCount: 27,
-            startedAt: nil,
-            updatedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            startedAt: started,
+            updatedAt: updated,
             isHeadless: false,
             transcript: URL(filePath: "/home/dev/.drakkar-host/claude/config/projects/x/7a6b.jsonl")
         )
+    }
+
+    @Test func eachPlacesSessionsReadBack() async throws {
+        let folder = try TempFolder()
+        let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
+        let host = HostID(rawValue: "6f1c")
+        let session = Self.session(started: nil, updated: Date(timeIntervalSince1970: 1_800_000_000))
         let place = PlaceSnapshot(
             root: "/home/dev/projects/sundial",
             home: "/home/dev",
@@ -198,7 +268,7 @@ struct MachineCacheStoreTests {
         let file = folder.url.appending(path: "machines/6f1c/cache.json")
         let held = folder.url.appending(path: "machines/6f1c/held-notes.json")
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let newerCache = #"{"version":8,"places":{"sundial":{}}}"#
+        let newerCache = #"{"version":9,"places":{"sundial":{}}}"#
         let newerNotes = #"{"version":8,"places":{"sundial":{"notes":[]}}}"#
         try Data(newerCache.utf8).write(to: file)
         try Data(newerNotes.utf8).write(to: held)
@@ -243,7 +313,7 @@ struct MachineCacheStoreTests {
 
         await store.save(read, for: host)
         let cache = try String(contentsOf: file, encoding: .utf8)
-        #expect(cache.contains(#""version":7"#))
+        #expect(cache.contains(#""version":8"#))
         #expect(!cache.contains("heldNotes") && !cache.contains("notices") && !cache.contains("toldStayedMoves"))
         #expect(try Data(contentsOf: machine.appending(path: "cache.v6.json")) == sample)
         #expect(await FileMachineCache(folder: AppSupportFolder(url: folder.url)).load(host) == read)

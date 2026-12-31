@@ -36,7 +36,7 @@ struct AppDataFileSamplesTests {
         .of("machines.json") { FileMachineList.stored($0.appending(path: "machines.json")) }.excusing(.snakeOrIdKeys),
         .of("machines--cache.json") { folder in
             await FileMachineCache(folder: AppSupportFolder(url: folder)).cacheFile(in: folder)
-        },
+        }.excusing(.snakeOrIdKeys),
         .of("machines--held-notes.json") { folder in
             await FileMachineCache(folder: AppSupportFolder(url: folder)).heldNotesFile(in: folder)
         },

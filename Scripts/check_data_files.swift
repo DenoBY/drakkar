@@ -143,11 +143,7 @@ let window: [DataFile] = [
         "DrakkarServices/Persistence/MachineCacheStore.swift",
         "MachineCacheFile.Versions",
         lives: "stays after Remove server",
-        except: .secondsSince2001(
-            "not taken to ISO 8601 yet",
-            in: "DrakkarServices/Persistence/MachineCacheStore.swift"
-        ),
-        .keys(sharedType)
+        except: .keys(sharedType)
     ),
     .versioned(
         "machines/<host>/held-notes.json",
