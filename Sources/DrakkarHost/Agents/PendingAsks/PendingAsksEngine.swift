@@ -27,7 +27,7 @@ extension HostEngine: PendingAsksEngine {
     func name(of peer: Peer, at origin: String) -> String? {
         switch peer {
         case .window: nameOfThisMac
-        case .device(let id): (devices?.name(of: id) ?? serverDevices?.name(of: id))?.text
+        case .device(let id): pairedDevices.name(of: id)?.text
         case .socket, .provenWindow: nameGiven(at: origin)
         #if DEBUG
             case .responder: nameGiven(at: origin)

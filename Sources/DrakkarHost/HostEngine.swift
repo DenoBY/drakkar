@@ -85,9 +85,7 @@ package actor HostEngine {
     var agentTerminals: EngineAgentTerminals { awayFromTabs.agentTerminals }
     var agentActions: EngineAgentActions { awayFromTabs.agentActions }
     var deviceDeletes: EngineDeviceDeletes { awayFromTabs.deviceDeletes }
-    private let pairedDevices: PairedDevices
-    var devices: DeviceRegistry? { pairedDevices.registry }
-    var serverDevices: ServerDevices? { pairedDevices.ofServer }
+    let pairedDevices: PairedDevices
     let work = EngineWork()
     /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
     let deleter: WorkspaceDeleter
@@ -430,7 +428,7 @@ package actor HostEngine {
         client.isIntroduced = true
         clients[key] = client
         pendingAsks.respondersChanged(on: self)
-        if let device = client.peer.device { devices?.channelChanged(of: device, on: self) }
+        if let device = client.peer.device { pairedDevices.channelChanged(of: device, on: self) }
         reply(id, handshake(), on: client.connection)
     }
 
@@ -463,12 +461,14 @@ package actor HostEngine {
             let caller = EnginePushes.Caller(id: id, peer: client.peer, connection: client.connection)
             pushes.answer(method, incoming.message, for: caller, on: self)
         case "flows": flows.answer(id, method, incoming.message, on: client.connection, of: self)
-        case DeviceCall.group[...] where devices != nil:
-            let caller = DeviceRegistry.Caller(id: id, window: client.origin, connection: client.connection)
-            devices?.answer(method, incoming.message, for: caller, on: self)
-        case DeviceCall.group[...] where serverDevices != nil:
-            let caller = ServerDevices.Caller(id: id, peer: client.peer, connection: client.connection)
-            serverDevices?.answer(method, incoming.message, for: caller, on: self)
+        case DeviceCall.group[...] where pairedDevices.takesCalls:
+            let caller = PairedDevices.Caller(
+                id: id,
+                window: client.origin,
+                peer: client.peer,
+                connection: client.connection
+            )
+            pairedDevices.answer(method, incoming.message, for: caller, on: self)
         default: run(id, method, incoming, of: client, from: key)
         }
     }
@@ -741,7 +741,7 @@ package actor HostEngine {
         case .connections: connections.callsSnapshot(on: self)
         case .connectionSignIns: connections.signInsSnapshot
         case .connectionBook: connections.bookSnapshot
-        default: devices?.snapshot(of: topic, on: self) ?? .null
+        default: pairedDevices.snapshot(of: topic, on: self) ?? .null
         }
     }
 
@@ -945,7 +945,7 @@ package actor HostEngine {
         openTabs.connectionGone(ObjectIdentifier(client.connection), on: self)
         setups.connectionGone(ObjectIdentifier(client.connection), on: self)
         pendingAsks.respondersChanged(on: self)
-        if let device = client.peer.device { devices?.channelChanged(of: device, on: self) }
+        if let device = client.peer.device { pairedDevices.channelChanged(of: device, on: self) }
         await lists.clientGone(client.origin)
         // Its dialogs are gone, and a Delete waits for its answer no more, once no other connection of it is left: the
         // end of one it replaced may come after the next one's handshake.
@@ -954,7 +954,7 @@ package actor HostEngine {
             tools.settings.clientGone(client.origin, on: self)
             tools.applies.clientGone(client.origin, on: self)
             idleEnds.clientGone(client.origin, on: self)
-            devices?.windowGone(client.origin, on: self)
+            pairedDevices.windowGone(client.origin, on: self)
         }
         for task in client.running.values {
             task.cancel()

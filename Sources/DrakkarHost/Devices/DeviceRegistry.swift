@@ -74,6 +74,10 @@ final class DeviceRegistry {
         book.pairs.first { $0.device == device }?.name
     }
 
+    func kind(of device: HostEngine.DeviceID) -> DeviceKind? {
+        book.pairs.first { $0.device == device }?.kind
+    }
+
     func isPaired(_ device: HostEngine.DeviceID) -> Bool {
         book.pairs.contains { $0.device == device }
     }
@@ -498,21 +502,6 @@ final class DeviceRegistry {
     }
 }
 
-final class PairedDevices {
-    let registry: DeviceRegistry?
-    let ofServer: ServerDevices?
-    var areThere = false
-
-    init(registry: DeviceRegistry? = nil, ofServer: ServerDevices? = nil) {
-        self.registry = registry
-        self.ofServer = ofServer
-    }
-
-    func isPaired(_ device: HostEngine.DeviceID) -> Bool? {
-        registry?.isPaired(device) ?? ofServer?.isPaired(device)
-    }
-}
-
 final class OwnDevicePairs: DevicePairSource {
     private let engine: EngineReach<any DevicesEngine>
     private let changes = AsyncStream.makeStream(of: [DevicePair].self, bufferingPolicy: .bufferingNewest(1))
@@ -533,8 +522,8 @@ final class OwnDevicePairs: DevicePairSource {
 
     func heard(_ news: RelayNews, of pair: DevicePair) async {
         await (try? engine())?.isolated {
-            $0.devices?.heard(news, of: pair.device, on: $0)
-            await $0.serverDevices?.heard(news, of: pair.device, on: $0)
+            let devices = $0.pairedDevices
+            await devices.heard(news, of: pair.device, on: $0)
         }
     }
 }
