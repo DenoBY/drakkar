@@ -59,7 +59,9 @@ extension HostEngine: AgentTerminalsEngine {
             await self.isolated {
                 switch news {
                 case .leftByLastRun(let session, let agent): $0.resume(agent, in: session)
-                case .ended(let session): $0.agentTerminals.sessionEnded(session, on: $0)
+                case .ended(let session):
+                    let agentID = $0.agentTerminals.sessionEnded(session, on: $0)
+                    $0.turns.terminalEnded(ofAgent: agentID, on: $0)
                 }
             }
         }

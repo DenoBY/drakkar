@@ -105,6 +105,72 @@ struct AgentWorktreesTests {
         #expect(shown.first { $0.name == "busy" }?.agentID == WorkspaceOnDevice.agent)
     }
 
+    private static func addByCommand(_ name: String, heardOf session: String?, on stand: WorkspaceOnDevice)
+        async throws -> URL
+    {
+        let copy = stand.repository.sibling(name)
+        let path = copy.path(percentEncoded: false)
+        try await stand.repository.git("worktree", "add", "--quiet", "-b", name, path, in: stand.folder)
+        let engine = stand.host.engine
+        let before = await engine.preferences.entry(for: stand.repository.url)
+        var kept = before
+        if let session {
+            kept.copySessions = (kept.copySessions ?? [:]).merging([PathKey.normalized(copy): session]) { $1 }
+        }
+        try await engine.preferences.apply(ProjectPreferencesChange(from: before, to: kept))
+        let isListed = await eventually {
+            let listed = await engine.lists.current(of: stand.repository.url)?.entries ?? []
+            return listed.contains { PathKey.normalized($0.worktree.path) == PathKey.normalized(copy) }
+        }
+        #expect(isListed)
+        return copy
+    }
+
+    @Test(arguments: machines)
+    func worktreeAnOpenAgentAddedByItsCommandShowsUnderItsWorkspace(role: HostEngine.Role) async throws {
+        let stand = try await WorkspaceOnDevice(role: role)
+        try await stand.startAgent()
+        let copy = try await Self.addByCommand("byHand", heardOf: "s1", on: stand)
+        _ = try await Self.addByCommand("ofNobody", heardOf: nil, on: stand)
+        _ = try await Self.addByCommand("ofAClosedTab", heardOf: "s2", on: stand)
+        try Data("shop\nmore\n".utf8).write(to: copy.appending(path: "README.md"))
+
+        #expect(try await stand.projects.workspaces(of: stand.shop).map(\.agentWorktrees) == [0, 1])
+        let shown = try await stand.projects.agentWorktrees(under: stand.address)
+        #expect(shown.map(\.name) == ["byHand"] && shown.map(\.additions) == [1])
+        #expect(try await stand.projects.agentWorktrees(under: .main(project: stand.shop)).isEmpty)
+        let id = try #require(shown.first?.id)
+        let address = WorkspaceAddress.agentWorktree(project: stand.shop, id: id)
+        #expect(try await HostChanges(client: stand.phone).list(of: address).files.map(\.path) == ["README.md"])
+
+        _ = try await stand.window.call(.agentForget, AgentForgetParams(agentID: WorkspaceOnDevice.agent))
+        #expect(try await stand.projects.workspaces(of: stand.shop).map(\.agentWorktrees) == [0, 0])
+        await #expect(throws: HostError.notFound) {
+            _ = try await HostChanges(client: stand.phone).list(of: address)
+        }
+    }
+
+    @Test(arguments: machines)
+    func worktreeAnAgentAddedByItsCommandIsNeverDeletedFromADevice(role: HostEngine.Role) async throws {
+        let stand = try await WorkspaceOnDevice(role: role)
+        try await stand.startAgent()
+        let copy = try await Self.addByCommand("byHand", heardOf: "s1", on: stand)
+        let id = try #require(try await stand.projects.agentWorktrees(under: stand.address).first?.id)
+        let inCopy = AgentWorkspace(project: PathKey.plain(stand.repository.url), folder: PathKey.plain(copy))
+        _ = try await stand.window.call(.agentPlace, AgentPlacement(agentID: "in-copy", workspace: inCopy))
+        for address in [WorkspaceAddress.agentWorktree(project: stand.shop, id: id), .agent("in-copy")] {
+            await #expect(throws: HostError.notFound) { _ = try await stand.projects.deleteFacts(of: address) }
+            await #expect(throws: HostError.notFound) {
+                _ = try await stand.projects.delete(address, agreed: .init(key: ""))
+            }
+        }
+        let facts = try await stand.facts()
+        #expect(facts.agentWorktrees == 0)
+        _ = try await stand.delete(.init(key: facts.key, losesWork: true, losesBranch: true))
+        #expect(!stand.isThere)
+        #expect(FileManager.default.fileExists(atPath: copy.appending(path: "README.md").path(percentEncoded: false)))
+    }
+
     @Test func manyAsksAtOnceReadOnce() async throws {
         let processes = RecordingProcesses()
         let stand = try await WorkspaceOnDevice(role: .server, processes: processes)

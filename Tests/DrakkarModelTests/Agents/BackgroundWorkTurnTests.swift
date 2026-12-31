@@ -93,6 +93,12 @@ private enum Hook {
     }
 }
 
+extension AgentTurn {
+    fileprivate var counted: AgentStatus {
+        .waiting(agents: background.countedAgents.count, tasks: background.countedTaskCounts)
+    }
+}
+
 @Suite("Background work holds an agent's turn")
 struct BackgroundWorkTurnTests {
     @Test("A Stop while a background agent runs waits for it: busy, not done")
@@ -278,5 +284,93 @@ struct BackgroundWorkTurnTests {
         // The old subagent's late end, if one ever came, changes nothing.
         try agent.post(Hook.subagentStop("a1", tasks: []))
         #expect(agent.turn.status == .done)
+    }
+
+    private func working() throws -> Session {
+        var agent = Session()
+        try agent.post(Hook.prompt())
+        for id in ["a1", "a2"] {
+            try agent.post(Hook.launched(id))
+            try agent.post(Hook.subagentStart(id))
+        }
+        try agent.post(Hook.stop([Hook.subagent("a1"), Hook.subagent("a2"), Hook.shell("b1", "swift test")]))
+        #expect(agent.turn.status == agent.turn.counted)
+        try agent.post(Hook.prompt("What is left?"))
+        #expect(agent.turn.status == .working)
+        return agent
+    }
+
+    @Test("What runs as the user's prompt comes is counted while the agent works, until it ends")
+    func countedPastPrompt() throws {
+        var agent = try working()
+        #expect(agent.turn.counted == .waiting(agents: 2, tasks: BackgroundTaskCounts(shells: 1)))
+        #expect(!agent.turn.background.hasWork)
+        try agent.post(Hook.subagentStop("a1", tasks: [Hook.subagent("a2"), Hook.shell("b1", "swift test")]))
+        #expect(agent.turn.counted == .waiting(agents: 1, tasks: BackgroundTaskCounts(shells: 1)))
+        try agent.post(Hook.prompt("And now?"))
+        #expect(agent.turn.counted == .waiting(agents: 1, tasks: BackgroundTaskCounts(shells: 1)))
+        try agent.post(Hook.stop(nil))
+        #expect(agent.turn.status == .done)
+        #expect(agent.turn.counted == .waiting(agents: 0))
+    }
+
+    @Test("A subagent the agent waited for in its turn is not counted after an Esc, which tells nothing of it")
+    func interruptedSubagentIsNotCounted() throws {
+        var agent = Session()
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.subagentStart("a1"))
+        #expect(agent.turn.counted == .waiting(agents: 1))
+        try agent.post(Hook.prompt("Do it yourself"))
+        #expect(agent.turn.counted == .waiting(agents: 0))
+    }
+
+    @Test("A shell whose end wakes the agent is counted no more; a monitor that woke it with a line is")
+    func finishedShellIsNotCounted() throws {
+        var agent = Session()
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.stop([Hook.shell("b1", "swift test"), Hook.shell("b2", "make")]))
+        try agent.post(Hook.prompt(#"<task-notification>\n<task-id>b2</task-id>\n<event>one</event>"#))
+        #expect(agent.turn.counted == .waiting(agents: 0, tasks: BackgroundTaskCounts(shells: 2)))
+        try agent.post(Hook.wakeUp("b1", waitsOnItsOwnWork: false))
+        #expect(agent.turn.status == .working)
+        #expect(agent.turn.counted == .waiting(agents: 0, tasks: BackgroundTaskCounts(shells: 1)))
+    }
+
+    @Test("Servers, endless shells and the tasks of subagents are not told apart from what is waited for")
+    func standingLeavesOutWhatIsNotWaitedFor() throws {
+        var agent = Session()
+        try agent.post(Hook.prompt())
+        try agent.post(Hook.subagentStart("a1"))
+        try agent.post(Hook.backgroundShell("b1", by: "a1", command: "swift test"))
+        let shells = [
+            Hook.shell("b1", "swift test"), Hook.shell("b2", "npm run dev"), Hook.shell("b3", "caffeinate -di"),
+            Hook.shell("b4", "make"),
+        ]
+        try agent.post(Hook.stop([Hook.subagent("a1")] + shells))
+        agent.take(.serversFound(["b2"]))
+        let standing = agent.turn.background.standing
+        #expect(standing.agents == ["a1"])
+        #expect(standing.tasks == ["b4": RunningTask(kind: .shell)])
+        #expect(standing.servers == ["b2"])
+    }
+
+    @Test("A turn that took the standing work goes on as the one it was told of", arguments: [false, true])
+    func standingGoesOn(listsAtEnd: Bool) throws {
+        var agent = try working()
+        var late = agent
+        late.turn.background = AgentBackground()
+        late.turn.background.take(agent.turn.background.standing)
+        #expect(late.turn.counted == agent.turn.counted)
+        let ends = [
+            Hook.subagentStop("a1", tasks: [Hook.subagent("a2"), Hook.shell("b1", "swift test")]),
+            Hook.prompt("And now?"), Hook.stop(listsAtEnd ? [Hook.subagent("a2")] : nil),
+        ]
+        for end in ends {
+            try agent.post(end)
+            try late.post(end)
+            #expect(late.turn.counted == agent.turn.counted)
+            #expect(late.turn.status == agent.turn.status)
+        }
+        #expect(agent.turn.status == (listsAtEnd ? .waiting(agents: 1) : .done))
     }
 }

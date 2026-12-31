@@ -15,7 +15,14 @@ extension AgentTimings {
     /// Claude Code wakes an agent with the result of its background work, or with the reports its async
     /// `Stop` hook got, within a second, and submits the prompt it was launched with within a second of
     /// `SessionStart`.
-    package static let claude = AgentTimings(wakeGrace: .seconds(3), promptGrace: .seconds(30))
+    ///
+    /// `SessionStart` comes within a second of its launch, on a loaded machine and for a long session too; the rest of the
+    /// start grace is the login shell's before it. No hook runs before the user trusts the folder.
+    package static let claude = AgentTimings(
+        wakeGrace: .seconds(3),
+        promptGrace: .seconds(30),
+        startGrace: .seconds(20)
+    )
 }
 
 /// Turns Claude Code's hook events into ``AgentEvent``s, in the order they came.
@@ -91,6 +98,7 @@ package struct ClaudeHookTranslator: Sendable {
         note(event)
         let kind = kind(of: event)
         forget(after: event)
+        let finished = event.subagentID == nil ? event.finishedTaskIDs : []
         return kind.map {
             AgentEvent(
                 agent: .claude,
@@ -100,6 +108,7 @@ package struct ClaudeHookTranslator: Sendable {
                 receivedAt: event.receivedAt,
                 cwd: event.cwd,
                 worktreeAdd: Self.worktreeAdd(of: event),
+                tasksEndedByWake: finished.isEmpty ? nil : finished,
                 kind: $0
             )
         }

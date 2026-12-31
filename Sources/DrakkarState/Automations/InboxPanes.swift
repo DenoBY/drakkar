@@ -116,12 +116,11 @@ package final class InboxPanes: InboxSessions {
     }
 
     package func state(ofItem id: UUID) -> InboxSessionState {
-        guard let pane = panes[id], pane.exit == nil, !pane.isStarting else {
-            return panes[id] == nil ? .noSession : .idle
-        }
+        guard let pane = panes[id] else { return .noSession }
+        guard pane.exit == nil else { return .idle }
         switch pane.displayStatus {
         case .needsYou: return .needsYou
-        case .working, .waiting: return .busy
+        case .working, .waiting: return pane.isStarting ? .idle : .busy
         default: return .idle
         }
     }

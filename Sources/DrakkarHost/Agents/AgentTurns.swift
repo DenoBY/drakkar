@@ -19,6 +19,7 @@ struct AgentTurns {
         var usage: AgentUsage?
         /// How many times its program started: a wait for the prompt of an earlier start is over.
         var launches = 0
+        var hasToldSinceLaunch = false
         /// The process of its session, once its registry lists it, for the check of its shells.
         var processID: Int32?
         fileprivate(set) var statusSince: Date?
@@ -64,6 +65,7 @@ struct AgentTurns {
         entry.turn.apply(event, ask: nil, limitResetsAt: reset, now: now)
         if event.subagentID == nil { entry.turn.followHold(event, now: now) }
         entry.kind = event.agent
+        entry.hasToldSinceLaunch = true
         keep(agentID, entry, at: now)
         return (before, entry.turn)
     }
@@ -85,6 +87,7 @@ struct AgentTurns {
         switch fact {
         case .launched:
             entry.launches += 1
+            entry.hasToldSinceLaunch = false
             entry.usage = nil
             entry.processID = nil
         case .exited, .shellLeft:

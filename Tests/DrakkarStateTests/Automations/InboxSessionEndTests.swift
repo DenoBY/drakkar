@@ -27,11 +27,18 @@ struct InboxSessionEndTests {
         var pane: PaneModel? { panes.pane(ofItem: item.id) }
 
         @MainActor
-        init() async throws {
-            fixture = try AutomationsFixture(turns: InboxSessionEndTests.timings())
+        init(startGrace: Duration? = nil, isReport: Bool = false) async throws {
+            var timings = InboxSessionEndTests.timings()
+            timings.startGrace = startGrace
+            fixture = try AutomationsFixture(turns: timings)
             _ = await fixture.harness.open()
             fixture.inbox.screenOpened()
-            item = try fixture.question(of: try await fixture.create(), session: session)
+            var item = try fixture.question(of: try await fixture.create(), session: session)
+            if isReport {
+                item.kind = .report(plan: [], startedTasks: [])
+                try fixture.folder.write(item)
+            }
+            self.item = item
             await fixture.inbox.reload()
             fixture.inbox.select(item.id)
             fixture.harness.clock.date = Date()
@@ -101,6 +108,23 @@ struct InboxSessionEndTests {
         #expect(next !== pane)
         #expect(next.command?.command?.contains("--resume \(mac.session)") == true)
         #expect(next.command?.command?.contains("--fork-session") == false)
+    }
+
+    @Test("What Claude asks before its session starts marks the item and the rail until it is answered")
+    func startAsks() async throws {
+        let mac = try await Mac(startGrace: .milliseconds(50), isReport: true)
+        let inbox = mac.fixture.inbox
+        inbox.markSeen(mac.item.id)
+        #expect(inbox.askingCount == 0)
+        #expect(await mac.panes.open(mac.item.id) == nil)
+        let pane = try #require(mac.pane)
+        #expect(await eventually { mac.panes.state(ofItem: mac.item.id) == .needsYou })
+        #expect(pane.isStarting && pane.displayStatus == .needsYou && pane.statusWord == "needs you")
+        #expect(inbox.askingCount == 1)
+
+        let started = ClaudeHookEvent(name: .sessionStart, sessionID: mac.session, agentID: pane.agentID)
+        mac.app.handle(started)
+        #expect(mac.panes.state(ofItem: mac.item.id) == .idle && inbox.askingCount == 0)
     }
 
     @Test("In front of the user, and with text not sent, the terminal stays; another row, a prompt let it go")

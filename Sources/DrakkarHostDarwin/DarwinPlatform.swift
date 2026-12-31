@@ -36,7 +36,7 @@ package struct DarwinPlatform: HostPlatform {
     ///     way of stopping what it starts.
     ///   - trash: Where removed items go; a scenario passes its own.
     ///   - watcher: Follows folders; FSEvents unless a test passes its own.
-    ///   - follower: Follows growing files; through `watcher` unless a test passes its own.
+    ///   - follower: Follows growing files; through `watcher` and their writes unless a test passes its own.
     ///   - shell: The login shell of setup and teardown: the one the app was started with, as its terminals use.
     ///   - sleepHold: Keeps the Mac awake while it works; a power assertion unless a test passes its own.
     ///   - lid: Tells what closing the lid does; none unless given, as the app's own host's ``MacLidState``.
@@ -66,7 +66,7 @@ package struct DarwinPlatform: HostPlatform {
         self.log = log
         self.processes = processes
         self.watcher = watcher
-        self.follower = follower ?? WatchedFileFollower(watcher: watcher)
+        self.follower = follower ?? WatchedFileFollower(watcher: watcher, writes: OpenFileWrites.of)
         self.sleepHold = sleepHold ?? PowerAssertionHold(log: { log.error($0) })
         self.lid = lid
         self.power = power

@@ -82,6 +82,8 @@ struct ToolProject: Sendable {
 
     /// The worktrees the project lists that are no workspaces of it, such as agents' copies and external worktrees.
     var others: [ToolWorkspace]
+    /// ``others`` keeps them external: nothing that removes worktrees may take them for an agent's.
+    var shownAsCopies: [String: ClassifiedWorktree] = [:]
 
     /// The place whose folder holds `folder`, the deepest one.
     ///

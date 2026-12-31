@@ -99,8 +99,7 @@ final class EngineDeviceDeletes {
     }
 
     private static func checkDeletable(_ workspace: ToolWorkspace) throws(HostError) {
-        if workspace.isMain { throw .notFound }
-        if case .agent = workspace.entry?.kind { throw .notFound }
+        guard workspace.isWorkspace else { throw .notFound }
     }
 
     /// The Delete as the Mac's window tells it, which knows the squashed merges and the user's settings; as the engine

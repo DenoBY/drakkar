@@ -7,11 +7,19 @@ import DrakkarProtocol
     import Foundation
 #endif
 
+protocol WorkspaceAddressesEngine: ToolProjectEngine {
+    nonisolated var adapters: HostAgentAdapters { get }
+    func turnEntry(of agentID: String) -> AgentTurns.Entry?
+    func sessionOfOpenTab(_ agentID: String) -> AgentSession?
+}
+
+extension HostEngine: WorkspaceAddressesEngine {}
+
 /// The folders behind the ids a client names: only those of the machine's projects and of its agents' panes.
 struct WorkspaceAddresses: Sendable {
     let projects: EngineProjects
     let places: AgentPlaces
-    let engine: EngineReach<any ToolProjectEngine>
+    let engine: EngineReach<any WorkspaceAddressesEngine>
 
     struct Found: Sendable {
         var project: ToolProject
@@ -33,13 +41,13 @@ struct WorkspaceAddresses: Sendable {
     func read(_ id: ProjectID) async throws(HostError) -> ToolProject {
         let project = try await projects.project(id)
         let root = PathKey.plain(project.path)
-        return await Self.read(AgentWorkspace(project: root, folder: root, projectName: project.name), on: try engine())
+        return await read(AgentWorkspace(project: root, folder: root, projectName: project.name), on: try engine())
     }
 
     func read(_ place: AgentWorkspace) async throws(HostError) -> ToolProject {
         var place = place
         if place.projectName == nil { place.projectName = await projects.name(ofProjectAt: place.project) }
-        return await Self.read(place, on: try engine())
+        return await read(place, on: try engine())
     }
 
     private func main(of id: ProjectID) async throws(HostError) -> Found {
@@ -68,8 +76,37 @@ struct WorkspaceAddresses: Sendable {
         return Found(project: project, workspace: copy)
     }
 
-    private static func read(_ place: AgentWorkspace, on engine: some ToolProjectEngine) async -> ToolProject {
-        await engine.isolated { await ToolProject.read(of: place, listsUnlaidOut: true, on: $0) }
+    private func read(_ place: AgentWorkspace, on engine: some WorkspaceAddressesEngine) async -> ToolProject {
+        await engine.isolated { engine in
+            var project = await ToolProject.read(of: place, listsUnlaidOut: true, on: engine)
+            let preferences = await engine.preferences.entry(for: project.root)
+            let open = placedAgents(ofProjectAt: project.root, on: engine)
+            for entry in project.others.compactMap(\.entry) {
+                let path = entry.worktree.path
+                project.shownAsCopies[PathKey.normalized(path)] = preferences.maker(ofUnmarkedAt: path).flatMap {
+                    entry.shownAsCopy(of: $0, among: open, in: engine.adapters.registry)
+                }
+            }
+            return project
+        }
+    }
+
+    private func placedAgents(ofProjectAt root: URL, on engine: isolated some WorkspaceAddressesEngine)
+        -> [PlacedAgent]
+    {
+        let key = PathKey.normalized(root)
+        return places.all().compactMap { pane, place in
+            guard PathKey.normalized(place.project) == key else { return nil }
+            let (entry, tab) = (engine.turnEntry(of: pane), engine.sessionOfOpenTab(pane))
+            guard let kind = entry?.kind ?? tab?.agent else { return nil }
+            let agent = OpenAgent(
+                pane: pane,
+                session: entry?.turn.sessionID ?? tab?.id,
+                hasExited: entry?.turn.exit != nil
+            )
+            let folder = URL(filePath: place.folder, directoryHint: .isDirectory)
+            return PlacedAgent(agent, kind: kind, workspace: folder)
+        }
     }
 }
 

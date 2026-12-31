@@ -14,6 +14,7 @@ package struct AgentTurnTimings: Sendable {
     package var wakeGrace: Duration?
     /// How long an agent launched with its prompt may start before the prompt comes; `nil` for the agent's own.
     package var promptGrace: Duration?
+    package var startGrace: Duration?
     /// How often the background shells of an agent that waits for them are checked for servers.
     package var serverProbeInterval = Duration.seconds(3)
     /// How long after its first check a shell is still checked: a server binds its port within seconds.
@@ -41,9 +42,10 @@ package struct AgentTurnTimings: Sendable {
         }
     }
 
-    package init(wakeGrace: Duration? = nil, promptGrace: Duration? = nil) {
+    package init(wakeGrace: Duration? = nil, promptGrace: Duration? = nil, startGrace: Duration? = nil) {
         self.wakeGrace = wakeGrace
         self.promptGrace = promptGrace
+        self.startGrace = startGrace
     }
 }
 
@@ -309,6 +311,7 @@ final class EngineTurns {
         startWaits(of: agentID, (change.before, change.after), startsSession: false, on: engine)
         // A launch makes its pane an agent pane, which the count reads too.
         let launch = if case .launched = fact { true } else { false }
+        if launch { awaitStart(of: agentID, on: engine) }
         if launch || Self.changesCount(from: change.before, to: change.after) {
             engine.scheduleWorkCount()
         }
@@ -374,14 +377,39 @@ final class EngineTurns {
         let grace = timings.promptGrace ?? adapters.agents.timings(of: kind).promptGrace
         engine.background.follow { [weak engine] in
             guard (try? await Task.sleep(for: grace)) != nil else { return }
-            engine?.queuePromptLapse(of: agentID, launch: launch)
+            engine?.queueLapse(.prompt, of: agentID, launch: launch)
         }
     }
 
-    func lapsePrompt(of agentID: String, launch: Int, on engine: isolated some TurnsEngine) {
-        guard kept[agentID]?.launches == launch else { return }
-        take(.promptLapsed, of: agentID, origin: nil, on: engine)
+    private func awaitStart(of agentID: String, on engine: isolated some TurnsEngine) {
+        guard let entry = kept[agentID], let own = adapters.agents.timings(of: entry.kind).startGrace else { return }
+        let grace = timings.startGrace ?? own
+        engine.background.follow { [weak engine] in
+            guard (try? await Task.sleep(for: grace)) != nil else { return }
+            engine?.queueLapse(.firstEvent, of: agentID, launch: entry.launches)
+        }
     }
+
+    enum StartWait: Sendable {
+        case prompt, firstEvent
+    }
+
+    func lapse(_ wait: StartWait, of agentID: String, launch: Int, on engine: isolated some TurnsEngine) {
+        guard let entry = kept[agentID], entry.launches == launch else { return }
+        switch wait {
+        case .prompt: take(.promptLapsed, of: agentID, origin: nil, on: engine)
+        case .firstEvent where entry.hasToldSinceLaunch: break
+        case .firstEvent: take(.startAsks(Self.startQuestion), of: agentID, origin: nil, on: engine)
+        }
+    }
+
+    func terminalEnded(ofAgent agentID: String?, on engine: isolated some TurnsEngine) {
+        guard let agentID, kept[agentID]?.turn.isStarting == true else { return }
+        // No hook tells the end of an agent whose session never started, and no window may be there to tell its code.
+        take(.exited(code: 1), of: agentID, origin: nil, on: engine)
+    }
+
+    static let startQuestion = "A question in its terminal"
 
     /// Makes the agent at the usage limit idle once the limit starts over; nothing tells when but its time, and a
     /// limit without one lasts until the agent's next event.
