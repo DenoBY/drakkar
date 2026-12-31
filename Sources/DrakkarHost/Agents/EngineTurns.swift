@@ -377,13 +377,8 @@ final class EngineTurns {
         let grace = timings.promptGrace ?? adapters.agents.timings(of: kind).promptGrace
         engine.background.follow { [weak engine] in
             guard (try? await Task.sleep(for: grace)) != nil else { return }
-            engine?.queuePromptLapse(of: agentID, launch: launch)
+            engine?.queueLapse(.prompt, of: agentID, launch: launch)
         }
-    }
-
-    func lapsePrompt(of agentID: String, launch: Int, on engine: isolated some TurnsEngine) {
-        guard kept[agentID]?.launches == launch else { return }
-        take(.promptLapsed, of: agentID, origin: nil, on: engine)
     }
 
     private func awaitStart(of agentID: String, on engine: isolated some TurnsEngine) {
@@ -391,13 +386,27 @@ final class EngineTurns {
         let grace = timings.startGrace ?? own
         engine.background.follow { [weak engine] in
             guard (try? await Task.sleep(for: grace)) != nil else { return }
-            engine?.queueStartLapse(of: agentID, launch: entry.launches)
+            engine?.queueLapse(.firstEvent, of: agentID, launch: entry.launches)
         }
     }
 
-    func lapseStart(of agentID: String, launch: Int, on engine: isolated some TurnsEngine) {
-        guard let entry = kept[agentID], entry.launches == launch, !entry.hasToldSinceLaunch else { return }
-        take(.startAsks(Self.startQuestion), of: agentID, origin: nil, on: engine)
+    enum StartWait: Sendable {
+        case prompt, firstEvent
+    }
+
+    func lapse(_ wait: StartWait, of agentID: String, launch: Int, on engine: isolated some TurnsEngine) {
+        guard let entry = kept[agentID], entry.launches == launch else { return }
+        switch wait {
+        case .prompt: take(.promptLapsed, of: agentID, origin: nil, on: engine)
+        case .firstEvent where entry.hasToldSinceLaunch: break
+        case .firstEvent: take(.startAsks(Self.startQuestion), of: agentID, origin: nil, on: engine)
+        }
+    }
+
+    func terminalEnded(ofAgent agentID: String?, on engine: isolated some TurnsEngine) {
+        guard let agentID, kept[agentID]?.turn.isStarting == true else { return }
+        // No hook tells the end of an agent whose session never started, and no window may be there to tell its code.
+        take(.exited(code: 1), of: agentID, origin: nil, on: engine)
     }
 
     static let startQuestion = "A question in its terminal"

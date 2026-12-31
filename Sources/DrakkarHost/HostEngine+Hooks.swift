@@ -149,17 +149,8 @@ extension HostEngine {
         await hooks.order.enqueue {}.value(or: ())
     }
 
-    /// Queues the end of the start of an agent whose prompt did not come, after every hook queued before it.
-    ///
-    /// - Parameters:
-    ///   - agentID: The agent's pane.
-    ///   - launch: Which start of its program waited for the prompt.
-    nonisolated func queuePromptLapse(of agentID: String, launch: Int) {
-        _ = hooks.order.enqueue { await self.isolated { $0.turns.lapsePrompt(of: agentID, launch: launch, on: $0) } }
-    }
-
-    nonisolated func queueStartLapse(of agentID: String, launch: Int) {
-        _ = hooks.order.enqueue { await self.isolated { $0.turns.lapseStart(of: agentID, launch: launch, on: $0) } }
+    nonisolated func queueLapse(_ wait: EngineTurns.StartWait, of agentID: String, launch: Int) {
+        _ = hooks.order.enqueue { await self.isolated { $0.turns.lapse(wait, of: agentID, launch: launch, on: $0) } }
     }
 
     /// The workspace the client placed the agent pane `agentID` in, `nil` for a pane placed in none or not placed.
