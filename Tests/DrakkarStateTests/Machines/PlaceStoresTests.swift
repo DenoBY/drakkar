@@ -262,7 +262,10 @@ struct PlaceStoresTests {
         // The place stays, as it last read it, and this Mac keeps that.
         #expect(project.places.stores.first === place)
         #expect(place.workspaces.map(\.folderName) == ["ring-buffer", "api-auth"])
-        #expect(await eventually { await server.cache.saved[result.hostId] != nil })
+        // A write from before the place was listed may come first.
+        #expect(
+            await eventually { await server.cache.saved[result.hostId]?.places.first?.workspaces.count == 2 }
+        )
         let kept = try #require(await server.cache.saved[result.hostId])
         #expect(kept.places.map(\.root) == [server.root.path(percentEncoded: false)])
         #expect(kept.places.first?.workspaces.map(\.folderName) == ["ring-buffer", "api-auth"])
@@ -619,7 +622,10 @@ struct PlaceStoresTests {
             AwaitedAgentRecord(workspace: $0, agent: .claude, model: nil, prompt: "Fix it", title: "fix")
         }
         harness.store.machines.noteUnreached(server.name)
-        #expect(await eventually { await server.cache.saved[result.hostId] != nil })
+        // A write from before the place was listed may come first.
+        #expect(
+            await eventually { await server.cache.saved[result.hostId]?.places.first?.workspaces.count == 1 }
+        )
         let kept = try #require(await server.cache.saved[result.hostId])
 
         // The next launch: the server does not answer, its place lists from the cache with its saved tab, not started.
@@ -746,6 +752,10 @@ actor MemoryCache: MachineCacheStoring {
 
     func save(_ cache: MachineCache, for host: HostID) {
         saved[host] = cache
+    }
+
+    func forget(_ host: HostID) {
+        saved[host] = nil
     }
 }
 

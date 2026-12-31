@@ -186,4 +186,44 @@ struct MachineListStoreTests {
         #expect(next != first)
         #expect(await FileMachineList(folder: app).load().client == next)
     }
+
+    private func folderWithARemovedServer() async throws -> (TempFolder, AppSupportFolder) {
+        let folder = try TempFolder()
+        for host in ["mac-1", "h1", "gone"] { _ = try folder.write("{}", to: "machines/\(host)/cache.json") }
+        let app = AppSupportFolder(url: folder.url)
+        let server = SavedServer(name: "dev-1", address: "me@dev-1", hostId: "h1")
+        try await FileMachineList(folder: app).save(MachineList(client: "mac-1", servers: [server]))
+        return (folder, app)
+    }
+
+    @Test func aFolderLeftOfAServerNoLongerInTheListIsNamed() async throws {
+        let (folder, app) = try await folderWithARemovedServer()
+        #expect(FileMachineList.removedHosts(in: app) == [HostID(rawValue: "gone")])
+        try FileManager.default.removeItem(at: folder.url.appending(path: "machines"))
+        #expect(FileMachineList.removedHosts(in: app).isEmpty)
+    }
+
+    @Test(arguments: [
+        "{", #"{"version": 4, "client": "mac-1", "servers": []}"#, #"{"version": 1, "client": "mac-1", "servers": []}"#,
+        #"{"version": 3, "client": "mac-1", "servers": [{"name": "dev-2"}]}"#,
+    ])
+    func aListThatDoesNotReadWholeNamesNoServerRemoved(_ list: String) async throws {
+        let (folder, app) = try await folderWithARemovedServer()
+        _ = try folder.write(list, to: "machines.json")
+        #expect(FileMachineList.removedHosts(in: app).isEmpty)
+
+        // A broken or older list is set aside now, and an empty one begun.
+        _ = FileMachineList.thisMacId(in: app)
+        #expect(FileMachineList.removedHosts(in: app).isEmpty)
+    }
+
+    @Test func aMissingListOrAServerWithNoHostYetNamesNoServerRemoved() async throws {
+        let (folder, app) = try await folderWithARemovedServer()
+        try await FileMachineList(folder: app).save(
+            MachineList(client: "mac-1", servers: [SavedServer(name: "dev-2", address: "me@dev-2")])
+        )
+        #expect(FileMachineList.removedHosts(in: app).isEmpty)
+        try FileManager.default.removeItem(at: folder.url.appending(path: "machines.json"))
+        #expect(FileMachineList.removedHosts(in: app).isEmpty)
+    }
 }

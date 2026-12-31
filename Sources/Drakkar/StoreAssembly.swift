@@ -30,6 +30,7 @@ enum StoreAssembly {
         let folder = environment.folder
         // Before anything writes state.json: until both parts are in the host's files, it is their only copy.
         let appState = FileAppStateStore(folder: folder, keepsFile: !ThisMacHost.takeFromAppState(in: folder))
+        let removedServers = FileMachineList.removedHosts(in: folder)
         let locator = environment.languageServerLocator
         // One for the app: the engine's agents, the window and the automations' files reach the same Keychain moves.
         let connections = ConnectionServices(
@@ -63,7 +64,9 @@ enum StoreAssembly {
         let serverTerminals = AttachedTerminals(helper: AttachedTerminals.bundledHelper, directory: environment.home)
         services.serverParts = { server in ServerPlaceParts.parts(of: server, locator: locator) }
         services.serverTerminals = serverTerminals
-        services.machineCache = FileMachineCache(folder: folder)
+        let machineCache = FileMachineCache(folder: folder)
+        services.machineCache = machineCache
+        Task { for server in removedServers { await machineCache.forget(server) } }
         return Launched(
             store: AppStore(
                 services: services,
