@@ -111,7 +111,7 @@ package actor HostEngine {
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
 
-    init(_ given: Given) {
+    init(_ given: EngineGiven) {
         let (role, identity, platform, adapters) = (given.role, given.identity, given.platform, given.adapters)
         let (storage, seams) = (given.storage, given.seams)
         self.identity = identity
@@ -148,9 +148,8 @@ package actor HostEngine {
         )
         self.adapters = adapters
         let turnTimings = seams.turnTimings
-        let folders = WorkspaceParts(given)
-        let machine = SessionParts(given, folders)
-        let serving = ServiceParts(given, folders, machine)
+        let parts = EngineAssembly(given)
+        let (folders, machine, serving) = (parts.folders, parts.machine, parts.serving)
         preferences = folders.preferences
         flows = EngineFlows(
             kept: folders.flows,
@@ -194,13 +193,13 @@ package actor HostEngine {
             setups: EngineSetups(projects: serving.projects),
             pushes: EnginePushes(given, projects: serving.projects, standing: notices.standing)
         )
-        pairedDevices = Self.pairedDevices(given, machine)
+        pairedDevices = parts.pairedDevices()
         runLog = machine.runLog
         tools = serving.tools
         deleter = serving.deleter
         deviceParams = serving.deviceParams
-        services = Self.services(given, folders, machine, serving)
-        startFollowing(given, folders, machine)
+        services = parts.services()
+        startFollowing(parts)
         EnginePendingAsks.follow(askSources, for: self)
     }
 

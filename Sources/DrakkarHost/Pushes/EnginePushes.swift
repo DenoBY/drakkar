@@ -26,7 +26,7 @@ final class EnginePushes {
     private var timer: (moment: ContinuousClock.Instant, task: Task<Void, Never>)?
     private var hasForgottenRemoved = false
 
-    init(_ given: HostEngine.Given, projects: EngineProjects, standing: [HostNotice]) {
+    init(_ given: EngineGiven, projects: EngineProjects, standing: [HostNotice]) {
         role = given.role
         self.projects = projects
         seams = given.seams.devices
