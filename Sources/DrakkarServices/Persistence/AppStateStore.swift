@@ -53,7 +53,7 @@ package actor FileAppStateStore: AppStateStore {
     }
 
     static func file(at url: URL) -> VersionedFile<AppState> {
-        VersionedFile(url: url, versions: Versions.self)
+        VersionedFile(url: url, versions: Versions.self, coding: .readable.dates(.secondsSince2001))
     }
 
     /// 4 gave each project its `id` and its `places` on servers, and a Scratch session its `machine`; 5 left the

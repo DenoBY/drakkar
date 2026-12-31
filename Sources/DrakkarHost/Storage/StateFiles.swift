@@ -64,7 +64,8 @@ struct StateFiles {
         return VersionedFile(
             url: folder.appending(path: name, directoryHint: .notDirectory),
             versions: Content.Versions.self,
-            mode: 0o600
+            mode: 0o600,
+            coding: Content.coding
         )
     }
 }
@@ -72,4 +73,9 @@ struct StateFiles {
 /// What one of ``StateFiles`` holds.
 protocol StateFileContent: Codable, Sendable {
     associatedtype Versions: DataFileVersions
+    static var coding: VersionedFileCoding { get }
+}
+
+extension StateFileContent {
+    static var coding: VersionedFileCoding { .readable }
 }

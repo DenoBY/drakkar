@@ -192,7 +192,7 @@ struct VersionedFileTests {
     @Test("A file without the version field it should have is broken")
     func fieldMissing() throws {
         let temp = try TempFolder()
-        _ = try temp.write(#"{"head": 7, "path": "/a", "at": 0}"#, to: "journal.json")
+        _ = try temp.write(#"{"head": 7, "path": "/a", "at": "2001-01-01T00:00:00Z"}"#, to: "journal.json")
         guard case .broken = Self.file(in: temp).read() else { Issue.record("read without a version"); return }
     }
 
@@ -223,7 +223,7 @@ struct VersionedFileTests {
     @Test("An implied file goes to version 2 with the key, keeping the file of version 1 beside it")
     func impliedUpgraded() throws {
         let temp = try TempFolder()
-        let original = #"{"head": 7, "path": "/a", "at": 0}"#
+        let original = #"{"head": 7, "path": "/a", "at": "2001-01-01T00:00:00Z"}"#
         _ = try temp.write(original, to: "journal.json")
         let file = VersionedFile<Journal>(
             url: temp.url.appending(path: "journal.json"),
@@ -283,7 +283,7 @@ struct VersionedFileTests {
     @Test("An older file goes up the steps to today's version; its first write keeps the original beside it")
     func upgradedThenCopied() throws {
         let temp = try TempFolder()
-        let original = #"{"version": 3, "top": 7, "path": "/Users/dev/a.json", "at": 1000}"#
+        let original = #"{"version": 3, "top": 7, "path": "/Users/dev/a.json", "at": "2001-01-01T00:16:40Z"}"#
         _ = try temp.write(original, to: "journal.json")
         _ = try temp.write("an earlier copy", to: "journal.v2.json")
         let file = Self.file(in: temp, TopToHead.self)
@@ -305,7 +305,10 @@ struct VersionedFileTests {
     @Test("An older file whose versions give no step to today's is broken, in words for people")
     func upgradeStopped() throws {
         let temp = try TempFolder()
-        _ = try temp.write(#"{"version": 1, "head": 7, "path": "/Users/dev/a.json", "at": 1000}"#, to: "journal.json")
+        _ = try temp.write(
+            #"{"version": 1, "head": 7, "path": "/Users/dev/a.json", "at": "2001-01-01T00:16:40Z"}"#,
+            to: "journal.json"
+        )
         guard case .broken(let error) = Self.file(in: temp, StopsEarly.self).read() else {
             Issue.record("expected the file broken")
             return
@@ -325,7 +328,7 @@ struct VersionedFileTests {
         let temp = try TempFolder()
         let file = Self.file(in: temp, FromFour.self)
         _ = try temp.write("an earlier one", to: "journal.v3.old.json")
-        let original = #"{"version": 3, "head": 7, "path": "/a", "at": 0}"#
+        let original = #"{"version": 3, "head": 7, "path": "/a", "at": "2001-01-01T00:00:00Z"}"#
         _ = try temp.write(original, to: "journal.json")
 
         guard case .missing = file.read() else { Issue.record("read an older file"); return }
@@ -341,7 +344,10 @@ struct VersionedFileTests {
     @Test("A cache older than the oldest version read reads as missing and is written over")
     func olderCacheRebuilt() throws {
         let temp = try TempFolder()
-        _ = try temp.write(#"{"version": 3, "head": 7, "path": "/a", "at": 0}"#, to: "journal.json")
+        _ = try temp.write(
+            #"{"version": 3, "head": 7, "path": "/a", "at": "2001-01-01T00:00:00Z"}"#,
+            to: "journal.json"
+        )
         let cache = Self.file(in: temp, CacheFromFour.self)
         guard case .missing = cache.read() else { Issue.record("read an older cache"); return }
         #expect(try Self.names(in: temp) == ["journal.json"])
@@ -399,7 +405,7 @@ struct VersionedFileTests {
         let temp = try TempFolder()
         let url = temp.url.appending(path: "api.json")
         let upgraded = VersionedFile<Journal>(url: url, versions: TopToHead.self, inElementFolder: true)
-        _ = try temp.write(#"{"version": 3, "top": 7, "path": "/a", "at": 0}"#, to: "api.json")
+        _ = try temp.write(#"{"version": 3, "top": 7, "path": "/a", "at": "2001-01-01T00:00:00Z"}"#, to: "api.json")
         let read = try #require(upgraded.read().content)
         try upgraded.write(read)
         #expect(upgraded.sibling(marked: "v3").lastPathComponent == ".api.v3.json")
@@ -451,6 +457,7 @@ struct VersionedFileTests {
         try file.write(Self.journal)
 
         let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let before = try encoder.encode(
             JournalWithVersion(version: 2, head: 7, path: "/Users/dev/a.json", at: Self.journal.at)
@@ -464,12 +471,11 @@ struct VersionedFileTests {
         let file = VersionedFile<Journal>(
             url: temp.url.appending(path: "journal.json"),
             versions: Two.self,
-            coding: .compact.dates(.iso8601)
+            coding: .compact.dates(.secondsSince2001)
         )
         try file.write(Self.journal)
 
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
         let before = try encoder.encode(
             JournalWithVersion(version: 2, head: 7, path: "/Users/dev/a.json", at: Self.journal.at)
         )
@@ -478,7 +484,7 @@ struct VersionedFileTests {
         // Without sorted keys JSONEncoder sets no order, so only the bytes' kind and the values are compared.
         #expect(!text.contains("\n"))
         #expect(text.contains(#""path":"\/Users\/dev\/a.json""#))
-        #expect(text.contains(#""at":"1970-01-01T00:16:40Z""#))
+        #expect(text.contains(#""at":-978306200"#))
         let object = try JSONSerialization.jsonObject(with: written) as? NSDictionary
         #expect(object == (try JSONSerialization.jsonObject(with: before) as? NSDictionary))
         #expect(file.read().content == Self.journal)

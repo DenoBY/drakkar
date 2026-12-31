@@ -36,7 +36,14 @@ actor WorkspaceRunFile {
     }
 
     var file: VersionedFile<Content>? {
-        url.map { VersionedFile(url: $0, versions: Versions.self, mode: 0o600) }
+        url.map {
+            VersionedFile(
+                url: $0,
+                versions: Versions.self,
+                mode: 0o600,
+                coding: .readable.dates(.secondsSince2001)
+            )
+        }
     }
 
     private enum Versions: Int, DataFileVersions {

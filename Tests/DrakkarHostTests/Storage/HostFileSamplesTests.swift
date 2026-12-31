@@ -1,5 +1,6 @@
 import DrakkarLocalFiles
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarTestSupport
 import Foundation
 import Testing
@@ -43,6 +44,25 @@ struct HostFileSamplesTests {
         #expect(journal.records().isEmpty)
         await journal.note("logs", failure: nil, caller: nil, at: Self.moment + 200)
         #expect(try Self.text(of: file) == newer)
+    }
+
+    @Test("The time of a request in a project's entry stays in seconds since 2001, whatever file holds the entry")
+    func requestTimes() throws {
+        let temp = try TempFolder()
+        let change = try #require(WorkspaceCommandsChange([.setup: .set("make")]))
+        let author = AgentChangeAuthor(agent: .claude, place: "shop", savedAt: Self.moment)
+        let entry = ProjectPreferences(
+            root: URL(filePath: "/srv/shop", directoryHint: .isDirectory),
+            commandsRequest: WorkspaceCommandsRequest(by: author, change)
+        )
+        let settings = MacAgentSettings(canCreateWorkspaces: true, branchTypes: [], projects: [entry])
+        try PreferencesFile.write([entry], in: temp.url)
+        StateFiles(folder: temp.url, log: .silent)
+            .write(FlowsKeeper.SettingsFile(settings: settings), to: FlowsKeeper.settingsFileName)
+        for name in [PreferencesFile.fileName, FlowsKeeper.settingsFileName] {
+            let text = try Self.text(of: temp.url.appending(path: name))
+            #expect(text?.contains(#""saved_at" : 800000000"#) == true, "\(name): \(text ?? "nothing")")
+        }
     }
 
     @Test("places.json reads as written and is written back the same")

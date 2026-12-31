@@ -42,13 +42,15 @@ struct HostDataFileSamplesTests {
     }
 
     private static let automationStateSamples: [DataFileSamples] = [
-        .of("automation-enabled.json") { AutomationPlaces(folder: $0).ticks.stored },
+        .of("automation-enabled.json") { AutomationPlaces(folder: $0).ticks.stored }.excusing(.snakeOrIdKeys),
         .of("automation-approvals.json") { AutomationPlaces(folder: $0).approvals.stored },
-        .of("automation-schedule.json") { AutomationPlaces(folder: $0).schedule.stored },
+        .of("automation-schedule.json") { AutomationPlaces(folder: $0).schedule.stored }.excusing(.snakeOrIdKeys),
         .of("automation-mode.json") { AutomationPlaces(folder: $0).mode.stored },
         .of("automation-change-notices.json") { AutomationPlaces(folder: $0).changeNotices.stored },
         .of("automation-app-change-notices.json") { AutomationPlaces(folder: $0).appChangeNotices.stored },
-        .of("automation-change-requests.json") { AutomationPlaces(folder: $0).changeRequests.file },
+        .of("automation-change-requests.json") {
+            AutomationPlaces(folder: $0).changeRequests.file
+        }.excusing(.snakeOrIdKeys, .secondsSince2001),
         .of("automation-trashed.json") { AutomationPlaces(folder: $0).trashed.stored },
         .of("automation-sessions--idle-end.json") {
             try state(IdleEndRecord.self, AutomationSessions.idleEndFile, in: $0)
@@ -68,7 +70,7 @@ struct HostDataFileSamplesTests {
                 versions: AutomationRunStart.Versions.self,
                 coding: runFileCoding
             )
-        },
+        }.excusing(.snakeOrIdKeys, .secondsSince2001),
         .of("automation-run-notices--run.json") { folder -> VersionedFile<AutomationRunNotices> in
             AutomationRecordFile.at(
                 AutomationPlaces(folder: folder).runNotices(of: UUID()),
@@ -81,26 +83,23 @@ struct HostDataFileSamplesTests {
                 AutomationPlaces(folder: folder).runs.appending(path: "a/r/\(AutomationRun.fileName)"),
                 versions: AutomationRunStore.RunVersions.self
             )
-        },
+        }.excusing(.snakeOrIdKeys),
         .of("inbox--item.json") { folder -> VersionedFile<InboxItem> in
             AutomationRecordFile.at(
                 AutomationPlaces(folder: folder).inbox.appending(path: "\(UUID().uuidString.lowercased()).json"),
                 versions: InboxFolder.ItemVersions.self
             )
-        },
+        }.excusing(.snakeOrIdKeys),
     ]
 
     private static let claudeSamples: [DataFileSamples] = [
         .of("session-index.json", bytes: .anyKeyOrder) {
             SessionIndexFile(url: $0.appending(path: "session-index.json"), build: "0.4.0 (812)").stored
-        },
+        }.excusing(.secondsSince2001),
         .of("moves--sessions.json", bytes: .anyKeyOrder) {
             SessionMover.storedRecord(of: UUID(), in: MoveFolders(root: $0))
         },
-        .of("claude-token.json") { folder -> VersionedFile<ClaudeAuth.KeptToken> in
-            let folders = claudeFolders(in: folder)
-            return folders.agent.stored(folders.token, versions: ClaudeAuth.KeptTokenVersions.self)
-        },
+        .of("claude-token.json") { ClaudeAuth.storedToken(in: claudeFolders(in: $0)) }.excusing(.secondsSince2001),
         .of("instructions.json") {
             await AgentInstructionsSync(folders: claudeFolders(in: $0).agent) { _ in true }.instructionsList
         },
@@ -121,12 +120,16 @@ struct HostDataFileSamplesTests {
         .of("sign-ins--connection.json") { folder in
             let signIns = SignInFiles(folder: folder.appending(path: "sign-ins"), log: .silent)
             return try await some(signIns.file(of: "logs"))
-        },
-        .of("connection-calls--calls.json") { ConnectionCallJournal(inMachineFolder: $0, log: .silent).stored },
+        }.excusing(.snakeOrIdKeys),
+        .of("connection-calls--calls.json") {
+            ConnectionCallJournal(inMachineFolder: $0, log: .silent).stored
+        }.excusing(.secondsSince2001),
     ]
 
     private static let flowsMovesNoticesSamples: [DataFileSamples] = [
-        .of("flows-copy.json") { try state(FlowsKeeper.CopyFile.self, FlowsKeeper.copyFileName, in: $0) },
+        .of("flows-copy.json") {
+            try state(FlowsKeeper.CopyFile.self, FlowsKeeper.copyFileName, in: $0)
+        }.excusing(.snakeOrIdKeys, .secondsSince2001),
         .of("flow-proposals.json") { try state(FlowsKeeper.ProposalsFile.self, FlowsKeeper.proposalsFileName, in: $0) },
         .of("mac-settings.json") { try state(FlowsKeeper.SettingsFile.self, FlowsKeeper.settingsFileName, in: $0) },
         .of("moves--journal.json", bytes: .anyKeyOrder) { MoveFolders(root: $0).storedJournal(of: UUID()) },
@@ -145,7 +148,7 @@ struct HostDataFileSamplesTests {
         },
         .of("backlog--replica.json") { folder in
             try await some(ProjectFileStore<BacklogFile>(folder: folder, log: .silent).file(of: project))
-        },
+        }.excusing(.secondsSince2001),
         .of("review-notes--notes.json") { folder in
             try await some(ProjectFileStore<ReviewNotesFile>(folder: folder, log: .silent).file(of: project))
         },
@@ -157,7 +160,9 @@ struct HostDataFileSamplesTests {
         .of("state.json", as: "workspace-groups.json from this Mac's state.json") { folder in
             WorkspaceGroupsFile.file(in: folder, splitFrom: folder.appending(path: "state.json"))
         },
-        .of("workspace-runs.json") { try await some(WorkspaceRunFile(folder: $0, log: .silent).file) },
+        .of("workspace-runs.json") { try await some(WorkspaceRunFile(folder: $0, log: .silent).file) }.excusing(
+            .secondsSince2001
+        ),
         .of("agent-starts.json") { try state(EngineChildStarts.File.self, EngineChildStarts.fileName, in: $0) },
         .of("devices.json") { try some(DeviceBookFile(folder: $0, log: .silent).stored) },
         .of("pushes.json") { try state(PushesFile.self, PushesFile.name, in: $0) },

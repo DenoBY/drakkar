@@ -48,7 +48,7 @@ extension ConnectionCallJournal {
         self.init(
             file: own.appending(path: "calls.json", directoryHint: .notDirectory),
             lock: own.appending(path: ".lock", directoryHint: .notDirectory),
-            dates: .standard,
+            dates: .secondsSince2001,
             log: log
         )
     }

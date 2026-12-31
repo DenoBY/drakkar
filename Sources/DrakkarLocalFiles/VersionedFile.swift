@@ -494,7 +494,7 @@ package struct VersionedFileCoding: Sendable, Hashable {
     /// How dates are written.
     package enum Dates: Sendable, Hashable {
         /// Seconds since 2001, JSONEncoder's default.
-        case standard
+        case secondsSince2001
         case iso8601
     }
 
@@ -503,7 +503,7 @@ package struct VersionedFileCoding: Sendable, Hashable {
     package var escapesSlashes: Bool
     package var dates: Dates
 
-    package init(pretty: Bool, sortedKeys: Bool, escapesSlashes: Bool, dates: Dates = .standard) {
+    package init(pretty: Bool, sortedKeys: Bool, escapesSlashes: Bool, dates: Dates = .iso8601) {
         self.pretty = pretty
         self.sortedKeys = sortedKeys
         self.escapesSlashes = escapesSlashes

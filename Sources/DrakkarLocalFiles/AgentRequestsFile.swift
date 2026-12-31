@@ -56,7 +56,12 @@ package struct AgentRequestsFile<Change: AgentRequestChange>: Sendable {
     }
 
     private func file<Versions: DataFileVersions>(_ versions: Versions.Type) -> VersionedFile<Stored> {
-        VersionedFile(url: url, versions: versions, mode: isPrivate ? 0o600 : nil)
+        VersionedFile(
+            url: url,
+            versions: versions,
+            mode: isPrivate ? 0o600 : nil,
+            coding: .readable.dates(.secondsSince2001)
+        )
     }
 
     package struct Stored: Codable, Sendable {

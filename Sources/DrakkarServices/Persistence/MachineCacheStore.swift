@@ -339,7 +339,12 @@ package actor FileMachineCache: MachineCacheStoring {
         )
     }
 
-    private static let coding = VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: true)
+    private static let coding = VersionedFileCoding(
+        pretty: false,
+        sortedKeys: true,
+        escapesSlashes: true,
+        dates: .secondsSince2001
+    )
 
     private static func splitFrom(in folder: URL) -> DataFileSplit {
         .init(folder.appending(path: "cache.json"), ownSince: MachineCacheFile.Versions.v7.rawValue)

@@ -80,7 +80,13 @@ struct SessionIndexEntry: Sendable {
 extension SessionIndexFile {
     /// The file, owner-only from the start: it holds first prompts, which may hold keys.
     var stored: VersionedFile<Document> {
-        VersionedFile(url: url, versions: Versions.self, mode: 0o600, coding: .compact, replacesNewer: true)
+        VersionedFile(
+            url: url,
+            versions: Versions.self,
+            mode: 0o600,
+            coding: .compact.dates(.secondsSince2001),
+            replacesNewer: true
+        )
     }
 
     enum Versions: Int, DataFileVersions {

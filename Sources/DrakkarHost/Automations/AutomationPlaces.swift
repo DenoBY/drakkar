@@ -215,7 +215,7 @@ enum AutomationRecordFile {
     static func at<Content, Versions: DataFileVersions>(
         _ url: URL,
         versions: Versions.Type,
-        coding: VersionedFileCoding = VersionedFileCoding.readable.dates(.iso8601),
+        coding: VersionedFileCoding = .readable,
         inElementFolder: Bool = false
     ) -> VersionedFile<Content> {
         VersionedFile(
