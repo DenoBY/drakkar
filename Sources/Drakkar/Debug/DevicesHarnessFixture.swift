@@ -69,6 +69,7 @@ nonisolated private struct SampleDevices: DevicesHost {
         let old = device("Old iPhone", seen: 24 * 24 * hour)
         switch state {
         case "first", "damaged", "unreadable": return []
+        case "connected": return [phone, device("iPad Pro", .iPad, isConnected: true, seen: 0)]
         case "standings":
             return [
                 phone, device("iPad Pro (11-inch) (3rd generation)", .iPad, seen: 5 * 60),

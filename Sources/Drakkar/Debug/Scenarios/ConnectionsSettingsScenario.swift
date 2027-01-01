@@ -1578,7 +1578,7 @@ enum ConnectionsSettingsScenario {
     }
 
     /// Opens Add under the list and chooses `item` in its menu.
-    private static func chooseAdd(_ item: String, _ s: ScenarioContext, settings: NSWindow) async throws {
+    static func chooseAdd(_ item: String, _ s: ScenarioContext, settings: NSWindow) async throws {
         try await s.step("Click Add") {
             try s.user.press(try s.ui.accessibleButton("Add", in: settings))
         } expect: {
@@ -1613,7 +1613,7 @@ enum ConnectionsSettingsScenario {
 
     // MARK: - Parts
 
-    private static func paste(_ text: String, _ s: ScenarioContext, in window: NSWindow) throws {
+    static func paste(_ text: String, _ s: ScenarioContext, in window: NSWindow) throws {
         let area = try s.found(
             s.ui.views(in: window).compactMap { $0 as? NSTextView }.first {
                 $0.accessibilityLabel() == "Server config as JSON"
