@@ -127,7 +127,7 @@ enum AgentCopiesScenario {
         try await s.step("Look at ⑂ 1 agent worktree while the subagent runs") {
         } expect: {
             let row = try s.ui.sidebarButton("1 agent worktree", in: window)
-            try ScenarioCheckFailure.requireEqual(row.accessibilityLabel(), "1 agent worktree, working", "the row")
+            try ScenarioCheckFailure.requireEqual(row.accessibilityLabel(), "1 agent worktree", "the row")
         }
         await s.shot("working", of: window)
 
@@ -142,9 +142,9 @@ enum AgentCopiesScenario {
         }
         try await s.step("Look at ⑂ 1 agent worktree once the subagent stopped") {
         } expect: {
-            let label = try s.ui.sidebarButton("1 agent worktree", in: window).accessibilityLabel() ?? ""
+            let row = try s.ui.sidebarButton("1 agent worktree", in: window)
             // Its commit is not in main: the copy stays, as unmerged work.
-            try s.check(label.hasSuffix("unmerged"), "“… unmerged” on the row", got: label)
+            try ScenarioCheckFailure.requireEqual(row.accessibilityLabel(), "1 agent worktree", "the row")
             try s.check(s.disk.exists(copy), "the copy kept", got: "removed")
             // A copy's finish is no event of its own: its main agent's status tells it.
             try AgentStatusScenario.requireRings(0, in: window, s: s)
@@ -153,7 +153,7 @@ enum AgentCopiesScenario {
         try await s.step("Click ⑂ 1 agent worktree") {
             try s.user.press(try s.ui.sidebarButton("1 agent worktree", in: window))
         } expect: {
-            _ = try s.ui.sidebarButton(name, in: window)
+            _ = try s.ui.label("unmerged", in: window, inside: try s.ui.sidebarButton(name, in: window))
             try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
         await s.shot("copies", of: window)
@@ -1028,7 +1028,7 @@ enum AgentCopiesScenario {
 
 extension UIProbe {
     /// A row of the Workspaces sidebar whose name VoiceOver starts with `label`, such as `1 agent worktree`
-    /// (`1 agent worktree, +1 unmerged`).
+    /// (`1 agent worktree, 1 clean`).
     ///
     /// Only a row laid out on screen: the sidebar adds a new row at once and places it on the next layout
     /// pass, and a right-click on the row before that lands on whatever is drawn there.

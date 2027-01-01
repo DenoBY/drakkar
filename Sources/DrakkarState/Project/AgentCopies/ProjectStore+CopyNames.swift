@@ -14,9 +14,3 @@ extension ProjectStore {
         return agents.subagentCopyNames.shortName(name, folder: copy.folderName)
     }
 }
-
-extension [SubagentCopyNames] {
-    package func shortName(_ name: String, folder: String) -> String {
-        name == folder ? agentID(name: name) ?? name : name
-    }
-}

@@ -58,14 +58,14 @@ struct AgentWorktreesTests {
         #expect(listed.map(\.agentWorktrees) == [1, 3])
         let shown = try await stand.projects.agentWorktrees(under: stand.address)
         let byName = Dictionary(uniqueKeysWithValues: shown.map { ($0.name, $0) })
-        #expect(byName.keys.sorted() == ["clean", "merged", "working"])
-        #expect(byName["clean"]?.state == .clean)
-        #expect(byName["merged"]?.state == .merged)
-        let work = try #require(byName["working"])
+        #expect(byName.keys.sorted() == ["agent/clean", "agent/merged", "agent/working"])
+        #expect(byName["agent/clean"]?.state == .clean)
+        #expect(byName["agent/merged"]?.state == .merged)
+        let work = try #require(byName["agent/working"])
         #expect([AgentWorktree.State.unmerged, .noAgentRunning].contains(work.state))
         #expect(work.additions == 2 && work.deletions == 0 && work.branch == "agent/working" && work.agentID == nil)
         let ofMain = try await stand.projects.agentWorktrees(under: .main(project: stand.shop))
-        #expect(ofMain.map(\.name) == ["ofMain"])
+        #expect(ofMain.map(\.name) == ["agent/ofMain"])
 
         let address = WorkspaceAddress.agentWorktree(project: stand.shop, id: work.id)
         let files = try await HostChanges(client: stand.phone).list(of: address).files
@@ -101,8 +101,8 @@ struct AgentWorktreesTests {
         )
         let shown = try await stand.projects.agentWorktrees(under: stand.address)
         let states = Dictionary(uniqueKeysWithValues: shown.map { ($0.name, $0.state) })
-        #expect(states == ["busy": .working, "gone": .missing])
-        #expect(shown.first { $0.name == "busy" }?.agentID == WorkspaceOnDevice.agent)
+        #expect(states == ["agent/busy": .working, "agent/gone": .missing])
+        #expect(shown.first { $0.name == "agent/busy" }?.agentID == WorkspaceOnDevice.agent)
     }
 
     private static func addByCommand(_ name: String, heardOf session: String?, on stand: WorkspaceOnDevice)

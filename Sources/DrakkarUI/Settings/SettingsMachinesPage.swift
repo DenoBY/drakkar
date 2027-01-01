@@ -581,6 +581,7 @@ private struct MachinePane: View {
 struct RemoveMachineView: View {
     var machines: MachinesModel
     var name: String
+    var unsentNotes = 0
     @Environment(\.settingsFonts) private var fonts
 
     private var detail: MachineDetail { machines.details[name] ?? MachineDetail() }
@@ -595,6 +596,22 @@ struct RemoveMachineView: View {
                 VStack(alignment: .leading, spacing: MachineMetrics.blockGap) {
                     Text(intro).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                         .fixedSize(horizontal: false, vertical: true)
+                    if unsentNotes > 0 {
+                        MachineText.spans(
+                            [
+                                .init(
+                                    text: "\(plural(unsentNotes, "review note")) on this Mac",
+                                    color: Theme.Color.statusWaiting
+                                ),
+                                .init(
+                                    text: " \(unsentNotes == 1 ? "has" : "have") not reached the server; "
+                                        + "\(unsentNotes == 1 ? "it is" : "they are") deleted.",
+                                    color: Theme.Color.textMuted
+                                ),
+                            ],
+                            font: fonts.field
+                        )
+                    }
                     VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
                         CheckLine(title: "Stop Drakkar on the server", note: nil, isOn: choice.stopHost) {
                             machines.toggleStopHost()

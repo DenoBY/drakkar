@@ -473,22 +473,6 @@ package final class WorkspaceRowView: Surface {
     }
 }
 
-/// Whether a row's optional text, such as `28 clean ·` before Clean up, keeps its place.
-package enum OptionalTextFit {
-    /// True while the whole name fits with everything after it; a narrow sidebar drops the optional
-    /// text before the name is cut.
-    ///
-    /// - Parameters:
-    ///   - name: Width of the whole name.
-    ///   - others: What stays on the line besides the name, with its gaps.
-    ///   - optional: The optional text with its gap.
-    ///   - available: Width of the name's line.
-    /// - Returns: False when the optional text has to go for the name to show whole.
-    package static func keeps(name: CGFloat, others: CGFloat, optional: CGFloat, available: CGFloat) -> Bool {
-        name + others + optional <= available
-    }
-}
-
 /// Something on the name's line after it: the lock, the `⇄` chip.
 private struct AfterName {
     let view: NSView

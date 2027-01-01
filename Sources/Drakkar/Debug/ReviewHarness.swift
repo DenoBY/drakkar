@@ -263,6 +263,7 @@ final class ReviewHarness {
         case "ask-term": [AskHarnessSample.project(copy: copy)]
         case "ask-new": [AskHarnessSample.project(copy: copy), AskHarnessSample.review(copy: copy)]
         case "ask-none": []
+        case "ask-long": [AskHarnessSample.longNames(copy: copy)]
         default: [AskHarnessSample.review(copy: copy)]
         }
     }

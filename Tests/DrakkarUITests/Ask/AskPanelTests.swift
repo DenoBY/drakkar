@@ -121,7 +121,7 @@ struct AskPanelTests {
     func sentChip() {
         let html = AskPage.chip(AskChip(path: "daemon/conn.py", lines: 43...44))
         #expect(html.hasPrefix("<a class=\"ask-chip\" href=\"daemon/conn.py:43\" title=\"daemon/conn.py:43–44\">"))
-        #expect(html.hasSuffix("<span>conn.py:43–44</span></a>"))
+        #expect(html.hasSuffix("<span class=\"ask-place\">conn.py:43–44</span></a>"))
         #expect(AskPage.chip(AskChip(path: "README.md")).contains("href=\"README.md\" title=\"README.md\""))
     }
 

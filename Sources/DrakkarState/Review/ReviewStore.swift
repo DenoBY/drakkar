@@ -211,6 +211,11 @@ package final class ReviewStore {
         pick(saved ?? copy)
     }
 
+    func returnToShownCopy() {
+        guard let project, project.windowMode.isChangesPanelShown, target !== project.shownCopy else { return }
+        pick(project.shownCopy)
+    }
+
     /// Shows `changes` in the panel and reads them again.
     private func show(_ changes: ReviewChanges) {
         if self.changes !== changes { self.changes = changes }

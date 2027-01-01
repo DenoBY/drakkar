@@ -135,6 +135,8 @@ struct OfflinePlaceTests {
         let held = try #require(review.notebook.heldNotes)
         #expect(held.base[key]?.notes.map(\.note.text) == ["Seen online"])
         #expect(held.notes[key]?.notes.map(\.note.text) == ["Seen online", "Written offline"])
+        let places = opened.harness.store.serverPlaces
+        #expect(places.unsentNoteCount(onServer: opened.server.name) == 1)
         await review.notebook.sendNotes()
         #expect(typed.texts.isEmpty)
         #expect(review.notebook.notes(of: agent.workspace).isEmpty)
@@ -145,6 +147,7 @@ struct OfflinePlaceTests {
         await review.notebook.sendNotes()
         #expect(review.notebook.waitingNoteCount(of: agent.pane) == 3)
         #expect(opened.place.places.waitingNoteCount(in: agent.pane) == 3)
+        #expect(places.unsentNoteCount(onServer: opened.server.name) == 3)
         // The cache of the server holds them for a relaunch.
         let cached = await eventually {
             let held = await opened.server.cache.saved[opened.result.hostId]?.places.first?.heldNotes

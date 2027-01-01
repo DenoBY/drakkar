@@ -98,6 +98,25 @@ enum AskHarnessSample {
         )
     }
 
+    static func longNames(copy: URL) -> AskConversation {
+        AskConversation(
+            sessionID: "5b1e7d90-3c64-4f2b-8e17-9a0d6c5f4e21",
+            agent: .claude,
+            copy: copy.path(percentEncoded: false),
+            title: "What is this migration for?",
+            messages: [
+                AskMessage(
+                    question: "What is this migration for?",
+                    chips: [AskChip(path: "database/migrations/2026_11_23_100100_drop_old_fields_from_invoices.php")],
+                    answer: """
+                        It drops the fields nobody reads. What they held is moved first by \
+                        `database/migrations/2026_11_23_100300_link_approved_invoices_to_their_documents.php`.
+                        """
+                )
+            ]
+        )
+    }
+
     /// The question about the project asked with the terminals in front.
     static func project(copy: URL) -> AskConversation {
         AskConversation(

@@ -74,7 +74,7 @@ enum AskPage {
         let whole = chip.lines.map { "\(chip.path):\($0.lowerBound)–\($0.upperBound)" } ?? chip.path
         return "<a class=\"ask-chip\" href=\"\(MarkdownHTML.escape(reference.written))\" "
             + "title=\"\(MarkdownHTML.escape(whole))\">\(icon(of: chip.path))"
-            + "<span>\(MarkdownHTML.escape(place))</span></a>"
+            + "<span class=\"ask-place\">\(MarkdownHTML.escape(place))</span></a>"
     }
 
     /// The file type's icon of `path`; the plain file outline for a type without one.
@@ -101,24 +101,26 @@ enum AskPage {
             .ask-q { margin: 0 0 \(Metrics.gap)px; padding: \(Metrics.questionPadding);
               border-radius: \(radius(DesignTokens.Radius.md)); background: \(Color.surfaceChrome.css);
               border: 1px solid \(Color.borderDivider.css); \(Text.body.css) color: \(Color.textPrimary.css); }
-            .ask-qt { white-space: pre-wrap; }
+            .ask-qt { white-space: pre-wrap; overflow-wrap: anywhere; }
             .ask-qt code { font-family: \(mono); font-size: \(Metrics.codeSize)px; padding: 0; background: none;
               color: \(Color.textPrimary.css); }
             .ask-chips { display: flex; flex-wrap: wrap; gap: \(Metrics.chipGap)px; margin-bottom: \(Metrics.chipGap)px; }
             a.ask-chip, a.ask-chip:hover { display: inline-flex; align-items: center; gap: \(Metrics.chipGap)px;
               box-sizing: border-box; height: \(Metrics.chipHeight)px; padding: \(Metrics.chipPadding);
               border-radius: \(radius(DesignTokens.Radius.xs)); border: 1px solid \(Color.borderControl.css);
+              min-width: 0; max-width: 100%;
               font-family: \(mono); \(Text.monoSmall.css) color: \(Color.textBody.css); text-decoration: none; }
+            .ask-place { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
             .ask-icon { display: inline-flex; flex: none; }
             .ask-icon svg { width: \(Metrics.chipIcon)px; height: \(Metrics.chipIcon)px; }
             .ask-a { margin: 0 0 \(Metrics.gap)px; font-size: \(Int(Text.body.size))px;
-              line-height: \(Metrics.answerLine)px; color: \(Color.textBody.css); }
+              line-height: \(Metrics.answerLine)px; color: \(Color.textBody.css); overflow-wrap: anywhere; }
             .ask-a > :last-child { margin-bottom: 0; }
             .ask-a p, .ask-a ul, .ask-a ol, .ask-a blockquote, .ask-a .md-table { margin: 0 0 \(Metrics.paragraphGap)px; }
             .ask-a code { font-family: \(mono); font-size: \(Metrics.codeSize)px; line-height: \(Metrics.codeLine)px;
               padding: 0; background: none; color: \(Color.textPrimary.css); }
             .ask-a a.md-path, .ask-a a.md-path:hover { color: \(Color.codeLink.css); }
-            .ask-a a.md-path code { color: \(Color.codeLink.css); white-space: nowrap; }
+            .ask-a a.md-path code { color: \(Color.codeLink.css); }
             .ask-a .md-code { margin: \(Metrics.codeGap); }
             .ask-a pre { padding: \(Metrics.codePadding); border-radius: \(radius(DesignTokens.Radius.md));
               border: 1px solid \(Color.borderDivider.css); background: \(Color.surfaceTerminal.css); }

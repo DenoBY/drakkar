@@ -461,7 +461,7 @@ package final class NoticeCenter {
 
     /// Answers the user opening a tab: its agent's state leaves the stack, its missed notices no longer count.
     ///
-    /// The Undo of a backlog delete stays both on screen and missed: a look at the tab is no answer to it.
+    /// The Undo of an agent's backlog delete stays both on screen and missed: a look at the tab is no answer to it.
     package func tabSeen(_ tab: UUID) {
         for notice in stacks.values.joined() where notice.source.tab == tab && notice.goesWhenTabSeen {
             dismiss(notice.id, reason: .seen)

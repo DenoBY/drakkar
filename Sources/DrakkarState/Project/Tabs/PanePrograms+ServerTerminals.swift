@@ -36,11 +36,17 @@ extension PanePrograms {
     }
 
     nonisolated static func close(_ session: TerminalSessionID, on client: HostClient) {
-        Task {
-            do {
-                _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: session))
-            } catch {
-                serverTerminalLog.error("The server did not end a session", error: error)
+        Task { [weak client] in
+            guard let connections = await client?.connections() else { return }
+            for await _ in connections {
+                guard let client else { return }
+                do throws(HostError) {
+                    _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: session))
+                    return
+                } catch {
+                    serverTerminalLog.error("The server did not end a session", error: error)
+                    guard [.offline, .outcomeUnknown].contains(error) else { return }
+                }
             }
         }
     }

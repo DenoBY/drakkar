@@ -135,6 +135,14 @@ package struct HeldReviewNotes: Codable, Sendable, Hashable {
         self.waiting = waiting
     }
 
+    package var unsentCount: Int {
+        let written = notes.reduce(0) { count, copy in
+            let onServer = Set(base[copy.key]?.notes ?? [])
+            return count + copy.value.notes.count { !onServer.contains($0) }
+        }
+        return waiting.reduce(written) { $0 + $1.notes.count }
+    }
+
     private enum CodingKeys: String, CodingKey {
         case base, notes, waiting
     }

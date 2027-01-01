@@ -38,6 +38,7 @@ package final class NoticePresenter {
     /// Returns what `notice` shows: in a window's stack, or as a row of the history.
     package func face(of notice: Notice, inHistory: Bool = false) -> NoticeFace {
         var face = content(of: notice, inHistory: inHistory)
+        if notice.content.isRemovalByUser { face.mark = .dot(.quiet) }
         face.count = notice.count
         if face.project == nil { face.project = notice.source.projectName }
         if face.tab == nil { face.tab = notice.source.tabTitle }

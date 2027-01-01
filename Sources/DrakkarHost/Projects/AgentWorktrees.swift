@@ -45,7 +45,7 @@ actor AgentWorktrees {
     private let git: CLIGitClient
     private let occupancy: any WorktreeOccupancy
     private let agentFiles: any AgentFilesSyncing
-    private let copyNames: SubagentCopyNames?
+    private let agents: AgentRegistry
     private let engine: EngineReach<any AgentWorktreesEngine>
     private let log: DrakkarLog
 
@@ -59,7 +59,7 @@ actor AgentWorktrees {
         git: CLIGitClient,
         occupancy: any WorktreeOccupancy,
         agentFiles: any AgentFilesSyncing,
-        copyNames: SubagentCopyNames?,
+        agents: AgentRegistry,
         engine: EngineReach<any AgentWorktreesEngine>,
         log: DrakkarLog
     ) {
@@ -68,7 +68,7 @@ actor AgentWorktrees {
         self.git = git
         self.occupancy = occupancy
         self.agentFiles = agentFiles
-        self.copyNames = copyNames
+        self.agents = agents
         self.engine = engine
         self.log = log
     }
@@ -187,6 +187,16 @@ actor AgentWorktrees {
         }
     }
 
+    private func name(of copy: Copy) -> String {
+        let folder = copy.row.lastPathComponent
+        let name = agents.copyRowName(
+            branch: copy.entry.worktree.branch,
+            madeOn: copy.entry.marker?.branch,
+            folder: folder
+        )
+        return agents.subagentCopyNames.shortName(name, folder: folder)
+    }
+
     private func row(of parts: [Copy], busy: [URL: [BusyReason]], works: [URL: CopyWork]) -> AgentWorktree? {
         guard let first = parts.first, case .agent(let owner) = first.entry.kind else { return nil }
         let present = parts.filter { !$0.entry.worktree.isPrunable }
@@ -206,8 +216,7 @@ actor AgentWorktrees {
         let pane = first.entry.marker?.paneID
         return AgentWorktree(
             id: Self.id(ofRow: first.row),
-            name: parts.count > 1
-                ? first.row.lastPathComponent : first.entry.marker?.name ?? first.row.lastPathComponent,
+            name: parts.count > 1 ? first.row.lastPathComponent : name(of: first),
             branch: first.entry.worktree.branch,
             agentName: owner.displayName,
             agentID: pane.flatMap { places.isPlaced($0) ? $0 : nil },
@@ -234,7 +243,7 @@ actor AgentWorktrees {
         var reasons = await occupancy.busyReasons(of: copies.map(\.entry))
         let tabs = Set(places.all().values.map { PathKey.normalized($0.folder) })
         for entry in copies.map(\.entry) {
-            let subagent = copyNames?.agentID(name: entry.marker?.agentName)
+            let subagent = agents.copyMaker?.subagentCopies?.agentID(name: entry.marker?.agentName)
             guard tabs.contains(PathKey.normalized(entry.worktree.path)) || subagent.map(running.contains) == true
             else { continue }
             reasons[entry.worktree.path, default: []].append(.drakkarTab)

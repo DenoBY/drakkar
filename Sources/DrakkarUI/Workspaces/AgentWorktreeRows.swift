@@ -9,7 +9,6 @@ enum WorktreeRowMetrics {
     static let chevronSize: CGFloat = 10
     /// The `⑂` icon: 13 points in the grid's 14-point column.
     static let iconSize: CGFloat = 13
-    /// Gap between the state, `28 clean ·` and Clean up (`gap: 8px`), and the right padding.
     static let gap: CGFloat = DesignTokens.Space.s8
     static let rightPadding: CGFloat = DesignTokens.Space.s10
     /// The least a copy's name keeps beside its counts, about four characters; below it the counts of the
@@ -286,8 +285,6 @@ final class CopyStateView: FlippedView {
     }
 }
 
-/// `⑂ N agent worktrees` under a workspace, YOUR BRANCH or one of their tabs: a chevron, the count and
-/// either the most important state of the copies (closed) or `28 clean · Clean up`.
 final class WorktreeGroupRow: Surface, DepthIndented {
     var onToggle: (() -> Void)?
     /// Clean up: asks before removing the clean copies.
@@ -304,10 +301,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
     private let chevron = IconView(.chevronRight, size: WorktreeRowMetrics.chevronSize)
     private let icon = IconView(.worktree, size: WorktreeRowMetrics.iconSize)
     private let title = TextLabel("", font: Typography.row, color: Theme.Color.textBody)
-    private let state = CopyStateView()
-    private let cleanCount = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let cleanUp = ChromeButton("Clean up", style: .link)
-    /// The copies Clean up would remove, for its tooltip once a narrow row drops `28 clean ·`.
     private var clean = 0
     /// The press began on this row as a plain click.
     private var isPressed = false
@@ -319,7 +313,7 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         showsPointingHand = true
         cleanUp.textFont = DesignTokens.Text.small.nsFont
         cleanUp.onPress = { [weak self] in self?.onCleanUp?() }
-        [chevron, icon, title, state, cleanCount, cleanUp].forEach(addSubview)
+        [chevron, icon, title, cleanUp].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -327,23 +321,13 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Shows the count of copies with `rollup`, the state a closed row shows, and `clean`, the copies
-    /// Clean up would remove.
-    ///
-    /// The row shows its copies' most important state: one that outranks clean and
-    /// merged stays before `28 clean · Clean up`, which stands for those two on its own.
-    func show(count: Int, isOpen: Bool, rollup: CopyStateDisplay?, clean: Int?) {
+    func show(count: Int, isOpen: Bool, clean: Int) {
         chevron.icon = isOpen ? .chevronDown : .chevronRight
         title.stringValue = plural(count, "agent worktree")
-        let showsClean = (clean ?? 0) > 0
-        cleanCount.isHidden = !showsClean
-        cleanUp.isHidden = !showsClean
-        self.clean = clean ?? 0
-        if showsClean { cleanCount.stringValue = "\(self.clean) clean ·" }
-        let saysClean = rollup == .state(.clean) || rollup == .state(.merged)
-        state.isHidden = rollup == nil || (showsClean && saysClean)
-        if let rollup { state.show(rollup) }
-        state.toolTip = state.wordHint
+        self.clean = clean
+        cleanUp.isHidden = clean == 0
+        cleanUp.toolTip =
+            "Delete \(plural(clean, "copy that holds", "copies that hold")) nothing their parent lacks; asks first"
         isShownOpen = isOpen
         needsLayout = true
     }
@@ -364,32 +348,10 @@ final class WorktreeGroupRow: Surface, DepthIndented {
         icon.frame = NSRect(x: iconX, y: iconTop, width: Dims.iconSize, height: Dims.iconSize)
         let titleX = indent + Grid.nameX(level: 1)
         var right = bounds.width - Dims.rightPadding
-        let stateWidth = state.isHidden ? 0 : state.intrinsicContentSize.width
         if !cleanUp.isHidden {
             let width = cleanUp.intrinsicContentSize.width
             cleanUp.frame = NSRect(x: right - width, y: 0, width: width, height: height)
             right -= width + Dims.gap
-            let countWidth = cleanCount.fittingWidth
-            // The title and the state outrank `28 clean ·`: a narrow row keeps only the link, its
-            // tooltip the count.
-            let keepsCount = OptionalTextFit.keeps(
-                name: title.fittingWidth,
-                others: width + Dims.gap + (state.isHidden ? 0 : stateWidth + Dims.gap),
-                optional: countWidth + Dims.gap,
-                available: bounds.width - Dims.rightPadding - titleX
-            )
-            if keepsCount {
-                place(cleanCount, x: right - countWidth, height: height, width: countWidth)
-                right -= countWidth + Dims.gap
-                cleanUp.toolTip = "Delete the copies that hold nothing their parent lacks; asks first"
-            } else {
-                cleanCount.frame = .zero
-                cleanUp.toolTip = plural(clean, "clean copy", "clean copies") + " can go"
-            }
-        }
-        if !state.isHidden {
-            state.frame = NSRect(x: right - stateWidth, y: 0, width: stateWidth, height: height)
-            right -= stateWidth + Dims.gap
         }
         place(title, x: titleX, height: height, width: max(0, right - titleX))
     }
@@ -404,12 +366,8 @@ final class WorktreeGroupRow: Surface, DepthIndented {
 
     override func accessibilityRole() -> NSAccessibility.Role? { .button }
 
-    /// The row as it reads: `1 agent worktree, +1 unmerged`, `3 agent worktrees, 2 clean`.
     override func accessibilityLabel() -> String? {
-        var parts = [title.stringValue]
-        if !state.isHidden { parts.append(state.spokenWord) }
-        if !cleanCount.isHidden { parts.append("\(clean) clean") }
-        return parts.joined(separator: ", ")
+        clean > 0 ? "\(title.stringValue), \(clean) clean" : title.stringValue
     }
 
     override func isAccessibilityExpanded() -> Bool { isShownOpen }

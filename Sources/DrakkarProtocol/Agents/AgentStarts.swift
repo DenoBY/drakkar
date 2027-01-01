@@ -19,14 +19,17 @@ package struct MacAgentSettings: Codable, Hashable, Sendable {
     /// The rights the agents of Scratch start with; `nil` from a Mac that does not tell.
     package var scratchRights: [AgentKind: AgentPermissionMode.Name]?
     package var mainAgent: AgentKind?
+    package var deletedWorkspaceBranch: BranchChoice?
 
     package init(
         canCreateWorkspaces: Bool,
         branchTypes: [String],
         projects: [ProjectPreferences],
         scratchRights: [AgentKind: AgentPermissionMode.Name]? = nil,
-        mainAgent: AgentKind? = nil
+        mainAgent: AgentKind? = nil,
+        deletedWorkspaceBranch: BranchChoice? = nil
     ) {
+        self.deletedWorkspaceBranch = deletedWorkspaceBranch
         self.scratchRights = scratchRights
         self.mainAgent = mainAgent
         self.canCreateWorkspaces = canCreateWorkspaces

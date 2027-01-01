@@ -8,7 +8,7 @@ extension WindowApplies {
     {
         guard let project = app.appWindows.projectOrMember(at: tell.project), let review = project.openReview(),
             let workspace = project.workspace(spelledAnyWay: tell.workspace), !workspace.isMain
-        else { return .deleteTold(nil) }
+        else { return .deleteOfWorkspaceNotShown(branch: app.settings.defaultBranchChoice) }
         let group = project.groups.workspaceGroup(of: workspace)
         do {
             let request: WindowAnswer.ToldDelete.Request =

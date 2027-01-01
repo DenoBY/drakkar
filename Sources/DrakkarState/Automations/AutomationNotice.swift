@@ -66,6 +66,15 @@ package enum AutomationNotice: Sendable, Hashable {
         }
     }
 
+    var isRemovalByUser: Bool {
+        switch self {
+        case .archived, .inboxDeleted, .archivedItems, .inboxDeletedItems, .deleted, .filesDeleted,
+            .connectionDeleted:
+            true
+        case .changed, .inboxItem, .callFailed, .signInExpired, .bound, .movedIntoBound: false
+        }
+    }
+
     /// Whether leaving unanswered counts as missed: a change waits for the user, a reply to their own action does not.
     var awaitsReaction: Bool {
         switch self {

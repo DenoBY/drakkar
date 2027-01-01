@@ -64,6 +64,29 @@ private struct Fixture {
 @MainActor
 @Suite("A project's notice in a window of several projects")
 struct ProjectNoticeTests {
+    @Test("What the user removed has the grey dot of something read, with its Undo; a failed teardown stays yellow")
+    func removalByUser() throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let task = BacklogTask(number: 1, title: "Old task", createdAt: Date())
+        let tasks = try #require(fixture.post(.tasksDeleted([BacklogNotice.Item(task: task, index: 0)])))
+        #expect(fixture.presenter.face(of: tasks).mark == .dot(.quiet))
+        #expect(fixture.links(of: tasks) == ["Undo"])
+        let connection = try #require(fixture.post(.automation(.connectionDeleted(name: "db", stopped: []))))
+        #expect(fixture.presenter.face(of: connection).mark == .dot(.quiet))
+        for (teardownFailed, dot) in [(false, DotStyle.quiet), (true, .waiting)] {
+            let deleted = ReviewNotice.deleted(
+                title: "ws-3 deleted",
+                detail: "",
+                teardownFailed: teardownFailed,
+                output: nil,
+                undo: nil
+            )
+            let notice = try #require(fixture.post(.review(deleted)))
+            #expect(fixture.presenter.face(of: notice).mark == .dot(dot))
+        }
+    }
+
     @Test("An agent at the usage limit: a grey dot, `Claude hit the usage limit` and when it resets, if known")
     func usageLimit() throws {
         let fixture = try Fixture()
