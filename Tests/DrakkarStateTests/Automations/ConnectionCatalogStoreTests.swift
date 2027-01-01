@@ -75,6 +75,20 @@ struct ConnectionCatalogStoreTests {
         store.stop()
     }
 
+    @Test("An agent of a tab restored before the window read the connections starts with its secrets")
+    func restoredBeforeTheFirstRead() async throws {
+        let fixture = try AutomationsFixture()
+        let config = ConnectionsConfig(folder: fixture.support, keychain: fixture.keychain)
+        _ = try await config.saveFromForm(try Connection.secret(name: "KEY"), replacing: nil)
+        try await config.secrets.set("value", for: "KEY", in: "KEY")
+        try await config.addFolder("cloud", moving: "KEY")
+        try await config.bind(folder: "cloud", to: ConnectionBinding(projects: [Self.shop]))
+        let store = fixture.connections
+
+        #expect(store.entry(named: "cloud.KEY") == nil)
+        #expect(await store.agentEnvironment(for: .project(Self.shop)) == ["KEY": "value"])
+    }
+
     @Test("The environment the user marks is saved, shows in the catalog, and an agent's version keeps it")
     func environment() async throws {
         let fixture = try AutomationsFixture()
