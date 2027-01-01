@@ -141,6 +141,25 @@ struct OpenTabsTellingTests {
         #expect(await told(harness).count == 1)
     }
 
+    @Test("A list the host did not take is told again, without another change")
+    func refusedOnce() async throws {
+        let calls = HostCallLog()
+        let harness = Harness(transport: calls.wrap)
+        let project = await harness.open()
+        let tab = project.tabState.newTab(.claude)
+        let pane = try #require(tab.agentPane)
+        #expect(await eventually { pane.command != nil })
+        pane.isStarting = false
+        pane.status = .idle
+        #expect(await eventually { await agentTold(harness)?.status == .idle })
+
+        let method = RPCMethod<ProjectsCall, Empty>(ProjectsCall.tellTabs(nil).method, changesState: false)
+        calls.refuseNext(method)
+        project.tabState.rename(tab, to: "Totals")
+        #expect(await eventually { await told(harness).first?.tabs.map(\.title) == ["Totals"] })
+        #expect(calls.sent.contains { $0.method == method.name })
+    }
+
     @Test("With no paired device the tabs are not told; the first one paired gets them")
     func onlyForDevices() async throws {
         let harness = Harness()
