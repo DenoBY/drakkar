@@ -188,6 +188,14 @@ struct InstallServer: Sendable {
         return try await DockerSSHServer.run(docker, ["exec", "-u", "drakkar", container, "sh", "-c", line])
     }
 
+    func runAsRoot(_ line: String) async throws -> String {
+        let docker = try #require(DockerSSHServer.docker)
+        return try await DockerSSHServer.run(
+            docker,
+            ["exec", "--privileged", "-u", "root", "-e", "HOME=/root", container, "sh", "-c", line]
+        )
+    }
+
     /// The processes whose program is `program` and whose first argument is `command`.
     func processes(of program: String, running command: String) async throws -> [Int32] {
         let line = """
