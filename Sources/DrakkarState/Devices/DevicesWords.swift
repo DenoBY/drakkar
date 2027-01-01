@@ -4,13 +4,14 @@ import Foundation
 
 package enum DevicesWords {
     package static let lead =
-        "See and control your agents from an iPhone. Everything is encrypted end to end: only your devices can read it."
+        "See and control your agents from an iPhone or iPad. Everything is encrypted end to end: only your devices "
+        + "can read it."
     package static let addDevice = "Add device…"
     package static let removeDevice = "Remove…"
     package static let newCode = "New code"
     package static let pairTitle = "Pair a device"
     package static let install: [(text: String, isStrong: Bool)] = [
-        ("Get ", false), ("Drakkar", true), (" for iPhone at ", false),
+        ("Get ", false), ("Drakkar", true), (" for iPhone and iPad at ", false),
     ]
     package static let installAddress = "drakkar.run/mobile"
     package static let installPage = URL(string: "https://\(installAddress)")
