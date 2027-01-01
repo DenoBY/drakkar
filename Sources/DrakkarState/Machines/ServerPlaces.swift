@@ -342,6 +342,14 @@ extension ServerPlaces {
         changeCaches { [kept] cache in await cache.save(kept, for: id) }
     }
 
+    package func unsentNoteCount(onServer name: String) -> Int {
+        guard let id = machines.servers.first(where: { $0.name == name })?.hostId.map(HostID.init(rawValue:)) else {
+            return 0
+        }
+        keepCache(of: id)
+        return machines.caches[id]?.places.reduce(0) { $0 + ($1.heldNotes?.unsentCount ?? 0) } ?? 0
+    }
+
     private func keepsCache(of id: HostID) -> Bool {
         id == services.thisMacId || machines.serverName(of: id) != nil
     }

@@ -113,8 +113,9 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
             return
         }
         guard removeMachine == nil else { return }
+        let unsentNotes = model.app.serverPlaces.unsentNoteCount(onServer: name)
         let card = MachineCard(width: MachineMetrics.removeWidth) {
-            AnyView(RemoveMachineView(machines: machines, name: name))
+            AnyView(RemoveMachineView(machines: machines, name: name, unsentNotes: unsentNotes))
         }
         card.onCancel = { machines.cancelRemove() }
         removeMachine = card
