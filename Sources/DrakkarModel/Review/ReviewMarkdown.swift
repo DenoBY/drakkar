@@ -31,6 +31,12 @@ package enum ReviewMarkdown {
             + "Line numbers are of the files in \(hash) (`git show \(hash):<path>`); the files may have changed since."
     }
 
+    package static func branchTitle(_ branch: String, folderBranch: String?) -> String {
+        "# Review comments on branch \(branch)\n"
+            + "The code is in that branch, not in this folder" + (folderBranch.map { ", which is on \($0)" } ?? "")
+            + ". Line numbers are of the files in \(branch) (`git show \(branch):<path>`)."
+    }
+
     /// Renders notes grouped by file, files and lines sorted.
     ///
     /// ```

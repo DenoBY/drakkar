@@ -217,6 +217,8 @@ final class ReviewDiffTabView: FlippedView, CustomTabView {
         emptyLine.stringValue =
             if let commit = changes.commit {
                 "\(GitText.short(commit.hash)) does not change \(diff.name)."
+            } else if let branch = changes.branch {
+                "\(branch.name) does not change \(diff.name)."
             } else if changes.agentFiles.unreadable.contains(diff.path) {
                 "\(diff.name) could not be read."
             } else if changes.comparison == .sinceBase {

@@ -26,6 +26,18 @@ struct ReviewMarkdownTests {
         #expect(ReviewMarkdown.render([note], title: title) == expected)
     }
 
+    @Test("Notes on a branch the folder is not on say where the code is", arguments: ["main", nil])
+    func branchTitle(folderBranch: String?) {
+        let folder = folderBranch == nil ? "this folder" : "this folder, which is on main"
+        #expect(
+            ReviewMarkdown.branchTitle("feature/export-csv", folderBranch: folderBranch) == """
+                # Review comments on branch feature/export-csv
+                The code is in that branch, not in \(folder). Line numbers are of the files in feature/export-csv \
+                (`git show feature/export-csv:<path>`).
+                """
+        )
+    }
+
     @Test("Notes are grouped by file, files and lines sorted, text indented")
     func render() {
         let notes = [

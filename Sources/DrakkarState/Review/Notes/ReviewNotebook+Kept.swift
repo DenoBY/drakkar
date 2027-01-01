@@ -181,36 +181,26 @@ extension ReviewNotebook {
     /// Files of the copy with notes that no longer differ: CHANGED FILES keeps them, so the notes stay in
     /// reach, each as a diff without changes, with why it has no lines when it has none.
     func keptForNotes(
-        of workspace: WorkspaceModel,
+        at place: ReviewNotesPlace,
         found: [FileDiff],
         agent: ReviewChanges.AgentFilesRead?,
         unreadable: [String: UnreadableText]
     ) -> [FileDiff] {
         let listed = Set(found.map(\.change.path))
-        return Set(notes(of: workspace).map(\.note.path)).filter { !listed.contains($0) && agent?.diffs[$0] == nil }
+        return Set(notes(at: place).map(\.note.path)).filter { !listed.contains($0) && agent?.diffs[$0] == nil }
             .sorted()
             .map { FileDiff(change: FileChange(path: $0, kind: .modified), hunks: [], unreadable: unreadable[$0]) }
     }
 
-    /// Finds, off the main actor, the line each note of the copy is on now, or marks it outdated
-    /// (``DiffDocument/anchor(_:previousLines:)``).
-    ///
-    /// - Parameters:
-    ///   - workspace: The copy.
-    ///   - found: The changed files.
-    ///   - lines: Lines of files, by path.
-    ///   - agent: The copy's agent files.
-    ///   - previous: The lines Review read last, by path, before the new ones replace them: a note follows its line
-    ///     from them.
-    /// - Returns: The notes as they were and as they are anchored; `nil` without notes.
     func anchoredNotes(
-        of workspace: WorkspaceModel,
+        at place: ReviewNotesPlace,
         found: [FileDiff],
         lines: [String: [String]],
         agent: ReviewChanges.AgentFilesRead?,
         previous: [String: [String]]
     ) async -> AnchoredNotes? {
-        guard let notes = notesByCopy[ReviewStore.key(workspace)], !notes.isEmpty else { return nil }
+        let notes = notes(at: place)
+        guard !notes.isEmpty else { return nil }
         let diffs = Dictionary(found.map { ($0.change.path, $0) }, uniquingKeysWith: { first, _ in first })
         var documents: [NotedDocument] = []
         for path in Set(notes.map(\.note.path)).sorted() {
@@ -246,13 +236,9 @@ extension ReviewNotebook {
         return anchored
     }
 
-    /// Takes the anchored notes of the copy, unless they changed while they were anchored: the next load
-    /// anchors them again.
-    func take(_ anchored: AnchoredNotes?, of workspace: WorkspaceModel) {
-        let key = ReviewStore.key(workspace)
-        guard let anchored, anchored.after != anchored.before, notesByCopy[key] == anchored.before else { return }
-        notesByCopy[key] = anchored.after
-        notesChanged()
+    func take(_ anchored: AnchoredNotes?, at place: ReviewNotesPlace) {
+        guard let anchored, anchored.after != anchored.before, notes(at: place) == anchored.before else { return }
+        changeNotes(at: place) { $0 = anchored.after }
     }
 }
 

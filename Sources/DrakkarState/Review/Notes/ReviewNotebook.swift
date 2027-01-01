@@ -59,19 +59,20 @@ protocol ReviewHeldNotesPlace: AnyObject {
 
 extension TabPlaces: ReviewHeldNotesPlace {}
 
-/// Where notes are written: a copy's own changes, or a commit Review shows in it.
 package struct ReviewNotesPlace {
     package let copy: WorkspaceModel
     package let commit: Commit?
+    package let branch: ReviewedBranch?
 
-    package init(copy: WorkspaceModel, commit: Commit? = nil) {
+    package init(copy: WorkspaceModel, commit: Commit? = nil, branch: ReviewedBranch? = nil) {
         self.copy = copy
         self.commit = commit
+        self.branch = branch
     }
 
-    /// The key of the notes on ``commit``; `nil` for the copy's own changes.
     var commitKey: String? {
-        commit.map { ReviewNotebook.commitKey(copy, $0.hash) }
+        if let commit { return ReviewNotebook.commitKey(copy, commit.hash) }
+        return branch.map { ReviewNotebook.commitKey(copy, "\($0.project):\($0.name)") }
     }
 }
 
@@ -84,10 +85,9 @@ package final class ReviewNotebook {
     /// Where the drafts of each copy are, by file; their text is apart, so typing does not redraw Review.
     var draftPlaces: [String: [String: NoteDraft.Place]] = [:]
     @ObservationIgnored var draftTexts: [String: [String: String]] = [:]
-    /// Notes on commits, by ``commitKey(_:_:)``: apart from the copy's own, whose line numbers are another
-    /// file's; never kept between launches.
+    /// Notes on commits and other branches, by ``ReviewNotesPlace/commitKey``: apart from the copy's own, whose line
+    /// numbers are another file's; never kept between launches.
     var commitNotes: [String: [LineNote]] = [:]
-    /// Drafts on the files of commits, by ``commitKey(_:_:)`` and file, as ``draftPlaces`` and ``draftTexts`` are.
     var commitDraftPlaces: [String: [String: NoteDraft.Place]] = [:]
     @ObservationIgnored var commitDraftTexts: [String: [String: String]] = [:]
     /// The read of the notes and drafts kept from the last launch.
@@ -165,9 +165,11 @@ package final class ReviewNotebook {
         notes(at: place).filter { $0.note.path == path }
     }
 
-    /// The notes shown as one markdown message, `nil` without notes; those on a commit say which commit their line
-    /// numbers are of.
     package var notesMarkdown: String? {
+        if let branch = shown?.branch {
+            let title = ReviewMarkdown.branchTitle(branch.name, folderBranch: shown?.copy.branch)
+            return ReviewMarkdown.render(notes, title: title)
+        }
         guard let commit = shown?.commit else { return ReviewMarkdown.render(notes) }
         let title = ReviewMarkdown.commitTitle(hash: GitText.short(commit.hash), subject: commit.subject)
         return ReviewMarkdown.render(notes, title: title)
@@ -278,14 +280,13 @@ package final class ReviewNotebook {
         changeNotes(at: place) { $0.removeAll { $0.id == id } }
     }
 
-    /// Removes every note shown: the target's, or those on the commit it shows.
     package func clearNotes() {
         guard let shown else { return }
         changeNotes(at: shown) { $0 = [] }
     }
 
     /// Changes the notes at `place`: a copy's own, kept between launches, or those on a commit.
-    private func changeNotes(at place: ReviewNotesPlace, _ change: (inout [LineNote]) -> Void) {
+    func changeNotes(at place: ReviewNotesPlace, _ change: (inout [LineNote]) -> Void) {
         if let key = place.commitKey {
             var notes = commitNotes[key] ?? []
             change(&notes)
@@ -307,7 +308,7 @@ package final class ReviewNotebook {
     package func sendNotes(to agent: PaneModel? = nil) async {
         guard let shown else { return }
         let target = shown.copy
-        // Notes on a commit live only in this window: they go now or stay.
+        // Notes on a commit or another branch live only in this window: they go now or stay.
         if let key = shown.commitKey {
             let sent = commitNotes[key] ?? []
             guard let markdown = notesMarkdown,

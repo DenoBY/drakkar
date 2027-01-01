@@ -30,6 +30,7 @@ enum Scenarios {
         ("review-in-window", ReviewInWindowScenario.scenario),
         ("changes-and-ask", ChangesAndAskScenario.scenario),
         ("review-rollback", ReviewRollbackScenario.scenario),
+        ("review-swap", ReviewSwapScenario.scenario),
         ("review-wide-line", ReviewWideLineScenario.scenario),
         ("review-image", ReviewImageScenario.scenario),
         ("git-log-image", GitLogImageScenario.scenario),

@@ -22,14 +22,13 @@ extension ReviewChanges {
         String(data: data, encoding: .utf8).map(ReviewStore.lines(of:))
     }
 
-    /// The lines of the file at `path` as `commit` left it, `nil` when they are not text or not read.
-    func commitLines(_ path: String, of commit: Commit, isText: Bool) async -> [String]? {
-        guard isText, let delegate, let project = delegate.project else { return nil }
-        let place = delegate.commitPlace(of: commit, in: copy)
+    func readLines(_ path: String, at revision: String, isText: Bool) async -> [String]? {
+        guard isText, let project = delegate?.project else { return nil }
+        let place = filePlace(of: path)
         do {
             let data = try await project.services.git.fileContents(
                 place.path(of: path),
-                at: .ref(commit.hash),
+                at: .ref(revision),
                 in: place.folder,
                 // A file past what the diff shows is read no further.
                 readingAtMost: GitFileText.byteLimit + 1
@@ -43,15 +42,15 @@ extension ReviewChanges {
 
     /// Reads the versions of a changed image or PDF the comparison shown has.
     ///
-    /// The old version is the commit's parent for a commit, HEAD for uncommitted changes, and the fork point from
-    /// the base in "vs"; the new one is the commit's, or the file on disk.
+    /// The old version is the commit's parent for a commit, HEAD for uncommitted changes, and the fork point of the two
+    /// branches in "vs"; the new one is the commit's or the branch's, or the file on disk.
     ///
     /// - Parameter file: The changed file; a renamed one is read at its old path before the change.
     /// - Returns: The versions, `nil` when the review has no project.
     func readPictures(of file: ReviewFile) async -> ReviewPictures? {
-        guard let delegate, let project = delegate.project, let kind = PictureKind.of(file.path) else { return nil }
+        guard let project = delegate?.project, let kind = PictureKind.of(file.path) else { return nil }
         let git = project.services.git
-        let place = commit.map { delegate.commitPlace(of: $0, in: copy) } ?? copyPlace(of: file.path)
+        let place = filePlace(of: file.path)
         let versions = ReviewPictures.versions(of: file.kind)
         var before: ReviewPictureSide?
         if versions.before {
@@ -66,8 +65,8 @@ extension ReviewChanges {
         var after: ReviewPictureSide?
         if versions.after {
             after =
-                if let commit {
-                    await ReviewPictures.read(place.path(of: file.path), at: commit.hash, in: place.folder, git: git)
+                if let revision = commit?.hash ?? branchSpan?.tip {
+                    await ReviewPictures.read(place.path(of: file.path), at: revision, in: place.folder, git: git)
                 } else {
                     await diskPicture(copy.path.appending(path: file.path))
                 }
@@ -75,9 +74,9 @@ extension ReviewChanges {
         return ReviewPictures(kind: kind, before: before, after: after)
     }
 
-    /// The project of the copy that holds `path`, the copy itself in a copy of one repository.
-    private func copyPlace(of path: String) -> CopyProject {
-        CopyProject.project(of: path, in: places)
+    private func filePlace(of path: String) -> CopyProject {
+        if let commit, let delegate { return delegate.commitPlace(of: commit, in: copy) }
+        return CopyProject.project(of: path, in: places)
             ?? CopyProject(name: "", prefix: "", folder: copy.path, root: copy.path)
     }
 
@@ -87,6 +86,7 @@ extension ReviewChanges {
             // A merge's group of another parent in the Git log shows the commit against that parent.
             return openCommit?.parent ?? "\(commit.hash)^"
         }
+        if let branchSpan { return branchSpan.fork }
         let base = places.isEmpty ? compareBase : slice(of: place.prefix)?.compareBase
         guard comparison == .sinceBase, let base else { return "HEAD" }
         do {

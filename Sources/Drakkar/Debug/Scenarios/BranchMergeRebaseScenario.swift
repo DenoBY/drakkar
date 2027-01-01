@@ -71,7 +71,7 @@ enum BranchMergeRebaseScenario {
             try s.check(project.viewState.isChangesPanelShown, "the Changes panel", got: "hidden")
             let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
             try s.check(review.target === project.main, "Review of your branch", got: review.target?.name ?? "none")
-            try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "main vs docs", "the vs side")
+            try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "main ⇄ docs", "the vs side")
             // Main work is main's own since it left docs.
             _ = try s.ui.changedFileRow("README.md", in: window)
         }

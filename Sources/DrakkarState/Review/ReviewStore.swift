@@ -17,7 +17,6 @@ package final class ReviewStore {
     /// Untracked files larger than this are listed without their lines.
     nonisolated static let largestUntrackedFile = NewFileDiff.largestFile
 
-    /// The changes the panel shows: of its target, or of the commit open in it; `nil` before the panel first shows.
     package private(set) var changes: ReviewChanges?
     package internal(set) var dialog: ReviewDialog? {
         // This Mac's host keeps a workspace a dialog is open about from a Delete it runs at an agent's end of turn.
@@ -139,9 +138,9 @@ package final class ReviewStore {
     }
 
     /// True when the target is a workspace merged into the main branch with nothing new since; never while a
-    /// commit is shown, whose counts are its own.
+    /// commit or another branch is shown, whose counts are their own.
     package var isTargetMerged: Bool {
-        guard changes?.commit == nil else { return false }
+        guard !comparison.isReadOnly else { return false }
         return target.map { !$0.isMain && $0.isMerged } ?? false
     }
 
@@ -183,7 +182,7 @@ package final class ReviewStore {
     package func review(_ workspace: WorkspaceModel, file: String) {
         guard let project, project.repository.hasRepositories else { return }
         leaveCommit(of: workspace)
-        pick(workspace)
+        pick(workspace, branch: nil)
         project.windowMode.showChangesPanel()
         guard let changes else { return }
         open(file, of: changes, in: workspace)
@@ -192,10 +191,15 @@ package final class ReviewStore {
 
     /// Points the panel at `workspace` alone, as its target picker does: the tabs and the row of the sidebar stay.
     package func pick(_ workspace: WorkspaceModel) {
+        pick(workspace, branch: target === workspace ? changes?.branch : nil)
+    }
+
+    func pick(_ workspace: WorkspaceModel, branch: ReviewedBranch?) {
         guard let project, project.repository.hasRepositories else { return }
         followed = project.shownCopy
         // A commit opened in the copy is what it shows until its chip's ×.
-        show(changes(of: workspace, commit: memory.openCommits[Self.key(workspace)]))
+        let commit = memory.openCommits[Self.key(workspace)]
+        show(changes(of: workspace, commit: commit, branch: commit == nil ? branch : nil))
     }
 
     /// Points the panel at the copy of the tab in front once another one comes forward, and at first at the target
@@ -224,14 +228,18 @@ package final class ReviewStore {
         changes.reload()
     }
 
-    /// The changes of `workspace`, or of a commit in it, read before for the panel or a tab, else new ones to read.
-    private func changes(of workspace: WorkspaceModel, commit: OpenCommit?) -> ReviewChanges {
+    private func changes(
+        of workspace: WorkspaceModel,
+        commit: OpenCommit?,
+        branch: ReviewedBranch? = nil
+    ) -> ReviewChanges {
         let key = ReviewChangesKey(
             copy: Self.key(workspace),
-            commit: commit.map { ReviewDiffTab.ShownCommit(hash: $0.commit.hash, parent: $0.parent) }
+            commit: commit.map { ReviewDiffTab.ShownCommit(hash: $0.commit.hash, parent: $0.parent) },
+            branch: branch
         )
         if let known = kept[key], known.copy === workspace { return known }
-        let made = ReviewChanges(copy: workspace, commit: commit, delegate: self)
+        let made = ReviewChanges(copy: workspace, commit: commit, branch: branch, delegate: self)
         kept[key] = made
         return made
     }
@@ -293,18 +301,16 @@ package final class ReviewStore {
 
     /// The changes the tab `diff` shows a file of; `nil` while nothing read them.
     package func changes(showing diff: ReviewDiffTab) -> ReviewChanges? {
-        guard let known = kept[ReviewChangesKey(copy: PathKey.normalized(diff.copy), commit: diff.commit)],
+        let key = ReviewChangesKey(copy: PathKey.normalized(diff.copy), commit: diff.commit, branch: diff.branch)
+        guard let known = kept[key],
             project?.workspace(at: diff.copy) === known.copy
         else { return nil }
         return known
     }
 
-    /// Reads the changes the tab `diff` shows a file of, unless they are read: a tab of the last launch.
-    ///
-    /// - Returns: The changes; `nil` once their copy is gone, or their commit was closed with the project.
     package func readChanges(for diff: ReviewDiffTab) -> ReviewChanges? {
         if let known = changes(showing: diff) { return known }
-        guard diff.commit == nil, let workspace = project?.workspace(at: diff.copy) else { return nil }
+        guard diff.isOfOwnChanges, let workspace = project?.workspace(at: diff.copy) else { return nil }
         let made = changes(of: workspace, commit: nil)
         made.reload()
         return made
@@ -326,7 +332,7 @@ package final class ReviewStore {
 
     private func diffTab(of path: String, in changes: ReviewChanges) -> ReviewDiffTab {
         let commit = changes.openCommit.map { ReviewDiffTab.ShownCommit(hash: $0.commit.hash, parent: $0.parent) }
-        return ReviewDiffTab(copy: changes.copy.path, path: path, commit: commit)
+        return ReviewDiffTab(copy: changes.copy.path, path: path, commit: commit, branch: changes.branch)
     }
 
     func openPaths(of changes: ReviewChanges) -> Set<String> {
@@ -334,7 +340,8 @@ package final class ReviewStore {
     }
 
     private func isOf(_ diff: ReviewDiffTab, _ changes: ReviewChanges) -> Bool {
-        diff.commit == diffTab(of: diff.path, in: changes).commit && PathKey.normalized(diff.copy) == changes.key
+        diff.branch == changes.branch && diff.commit == diffTab(of: diff.path, in: changes).commit
+            && PathKey.normalized(diff.copy) == changes.key
     }
 
     /// The file of the panel's changes the tab in front shows: its row in CHANGED FILES is the selected one.
@@ -354,7 +361,7 @@ package final class ReviewStore {
     /// Shows the target's uncommitted changes or everything since its base; the copy keeps the choice
     /// until the project closes.
     package func compare(_ comparison: ReviewComparison) {
-        guard let changes, comparison != changes.comparison, comparison.commit == nil,
+        guard let changes, comparison != changes.comparison, !comparison.isReadOnly,
             comparison == .uncommitted || changes.canCompareWithBase
         else { return }
         compare(changes.copy, comparison)
@@ -366,10 +373,27 @@ package final class ReviewStore {
         guard let changes else { return }
         if let shown = changes.shownSlice { return pickBase(base, inProject: shown.project.prefix) }
         memory.pickedBases[Self.branchKey(changes.copy)] = base == changes.foundBase?.name ? nil : base
+        if changes.branch != nil { return show(ReviewedBranch(name: base), besides: changes) }
         compare(changes.copy, .sinceBase)
     }
 
-    /// Shows `workspace` compared with `comparison` and reads it again, a commit open in it closed.
+    func show(_ branch: ReviewedBranch, besides own: ReviewChanges) {
+        memory.comparisons[own.key] = .sinceBase
+        leaveCommit(of: own.copy)
+        changes(of: own.copy, commit: nil, branch: branch).takeSides(of: own, showing: branch)
+        pick(own.copy, branch: branch)
+    }
+
+    func branchEnded(_ changes: ReviewChanges, isGone: Bool) {
+        guard self.changes === changes, let branch = changes.branch else { return }
+        if isGone {
+            let project = changes.places.first { $0.prefix == branch.project }
+            let key = project.map { Self.branchKey(of: $0, branch: changes.folderBranch) }
+            memory.pickedBases[key ?? Self.branchKey(changes.copy)] = nil
+        }
+        compare(changes.copy, .sinceBase)
+    }
+
     func compare(_ workspace: WorkspaceModel, _ comparison: ReviewComparison) {
         memory.comparisons[Self.key(workspace)] = comparison
         leaveCommit(of: workspace)
@@ -481,8 +505,8 @@ package enum ReviewWording {
 
 extension ReviewStore: ReviewChangesDelegate {}
 
-/// The changes of a copy, by its normalized path, or of a commit in it.
 private struct ReviewChangesKey: Hashable {
     var copy: String
     var commit: ReviewDiffTab.ShownCommit?
+    var branch: ReviewedBranch?
 }

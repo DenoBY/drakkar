@@ -636,7 +636,7 @@ private struct DiffTabLook {
         } else if let diff = tab.reviewDiff {
             name = diff.name
             mark = diff.commit.map { GitText.short($0.hash) } ?? "diff"
-            toolTip = diff.path
+            toolTip = [diff.path, diff.branch?.name].compactMap(\.self).joined(separator: " · ")
         } else {
             return nil
         }

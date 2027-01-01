@@ -98,12 +98,27 @@ extension ReviewChanges {
     /// A project without a base shows its uncommitted changes, as a copy without one does, while "vs" stays the
     /// copy's choice for the other projects.
     func takeShownProject() {
-        guard let delegate, !projects.isEmpty, commit == nil else { return }
+        guard let delegate, !projects.isEmpty, !comparison.isReadOnly else { return }
         let shown = shownSlice
         foundBase = shown?.foundBase
         commitsAhead = shown?.commitsAhead ?? projects.reduce(0) { $0 + $1.commitsAhead }
+        baseAhead = shown?.baseAhead ?? 0
         let wanted = delegate.memory.comparisons[key] ?? .initial(kind: copy.kind)
         let comparison = canCompareWithBase ? wanted : .uncommitted
         if self.comparison != comparison { self.comparison = comparison }
+    }
+
+    var otherSide: ReviewedBranch? {
+        compareBase.map { ReviewedBranch(name: $0, project: shownSlice?.project.prefix ?? "") }
+    }
+
+    func takeSides(of own: ReviewChanges, showing branch: ReviewedBranch) {
+        foundBase = own.foundBase
+        projects = own.projects.map { slice in
+            var slice = slice
+            if slice.project.prefix == branch.project { slice.compareBase = branch.name }
+            return slice
+        }
+        folderBranch = own.branch == nil ? (own.shownSlice?.facts ?? own.facts)?.branch : own.folderBranch
     }
 }

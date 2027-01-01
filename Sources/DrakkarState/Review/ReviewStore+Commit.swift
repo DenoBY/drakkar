@@ -40,9 +40,14 @@ extension ReviewStore {
     /// The × of the commit chip: the panel shows the target's changes again as it left them, the same comparison and
     /// base; a tab of a file of the commit stays.
     package func closeCommit() {
-        guard let target, shownCommit != nil else { return }
+        guard shownCommit != nil else { return }
+        showOwnChanges()
+    }
+
+    package func showOwnChanges() {
+        guard let target, comparison.isReadOnly else { return }
         leaveCommit(of: target)
-        pick(target)
+        pick(target, branch: nil)
     }
 
     /// The repository of `workspace` that holds `commit`, and where its files' paths start in the copy: the copy

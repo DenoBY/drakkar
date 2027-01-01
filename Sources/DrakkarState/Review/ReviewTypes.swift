@@ -176,7 +176,6 @@ package nonisolated struct ReviewProjectChoice: Sendable, Hashable {
     }
 }
 
-/// What the "vs" side of the compare switch says: `feature/payments vs main ▾`.
 package nonisolated struct ReviewCompareLabel: Sendable, Hashable {
     /// The branch of the copy shown: `feature/payments`.
     package var branch: String
@@ -184,18 +183,32 @@ package nonisolated struct ReviewCompareLabel: Sendable, Hashable {
     package var base: String
     /// Why the base is what it is, after its name: `(parent)`.
     package var note: String?
-    /// True when ▾ opens the base list; the projects of several shown together pick theirs on their rows.
     package var opensBaseList: Bool
+    package var isSwapped: Bool
     /// Each project's base while they differ: `api vs main · web vs develop`.
     package var hint: String?
 
-    package init(branch: String, base: String, note: String? = nil, opensBaseList: Bool, hint: String? = nil) {
+    package init(
+        branch: String,
+        base: String,
+        note: String? = nil,
+        opensBaseList: Bool,
+        isSwapped: Bool = false,
+        hint: String? = nil
+    ) {
         self.branch = branch
         self.base = base
         self.note = note
         self.opensBaseList = opensBaseList
+        self.isSwapped = isSwapped
         self.hint = hint
     }
+
+    package var sides: (shown: String, other: String) { isSwapped ? (base, branch) : (branch, base) }
+
+    package var names: String { "\(sides.shown) \(opensBaseList ? "⇄" : "vs") \(sides.other)" }
+
+    package var swapHint: String { "Show the changes of \(sides.other)" }
 
     /// The base a found base's label names and the note after it: `vs fix-reattach (parent)` → `fix-reattach` and
     /// `(parent)`; `branch` alone without a label.
@@ -205,6 +218,11 @@ package nonisolated struct ReviewCompareLabel: Sendable, Hashable {
         guard text.hasSuffix(")"), let open = text.range(of: " (", options: .backwards) else { return (text, nil) }
         return (String(text[..<open.lowerBound]), String(text[text.index(after: open.lowerBound)...]))
     }
+}
+
+package nonisolated struct ReviewAheadOfCopy: Sendable, Hashable {
+    package var title: String
+    package var detail: String
 }
 
 /// A project of a copy of several repositories as the CHANGED FILES tree heads its files.
