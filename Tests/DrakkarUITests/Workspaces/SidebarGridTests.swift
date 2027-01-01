@@ -60,7 +60,7 @@ struct SidebarGridTests {
     @Test("The group's ⑂ stands in the tabs' glyph column, its copies' one step in; under a tab one more")
     func iconColumns() {
         let group = WorktreeGroupRow()
-        group.show(count: 2, isOpen: true, rollup: nil, clean: nil)
+        group.show(count: 2, isOpen: true, clean: 0)
         let copy = AgentCopyRow()
         copy.show(name: "agent-a19", state: .state(.clean), hint: "")
         // The chevron, then the ⑂ centred in its 14-point column.

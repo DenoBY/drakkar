@@ -155,13 +155,10 @@ extension WorkspacesSidebar {
         let group = rows.groups[key] ?? makeGroupRow(for: key, of: project, in: rows)
         group.tabIndent = tabIndent
         group.toolTip = tab == nil && project.listsTabRows(at: parent.path) ? "Copies whose tab is closed" : nil
-        // "N clean · Clean up" shows whenever there are clean copies, open or closed; a closed row
-        // keeps telling first who works or what is left.
         group.show(
             count: copies.count,
             isOpen: isOpen,
-            rollup: isOpen ? nil : Self.rollup(of: copies, in: project),
-            clean: project.agentCopies.cleanCopyCount(under: parent.path, tab: tab?.id)
+            clean: project.agentCopies.cleanCopyCount(under: parent.path, tab: tab?.id) ?? 0
         )
         order.append(Slot(group, Metrics.subRowHeight, 0))
         guard isOpen else { return }
@@ -189,16 +186,6 @@ extension WorkspacesSidebar {
                 order.append(actions)
             }
         }
-    }
-
-    /// The state a closed row shows: working first, then abandoned, then unmerged; `missing` when
-    /// every copy is gone.
-    private static func rollup(of copies: [WorkspaceModel], in project: ProjectStore) -> CopyStateDisplay {
-        let present = copies.filter { $0.availability == .present }
-        guard let state = AgentCopyState.rollup(present.compactMap(project.agentCopies.copyState(of:))) else {
-            return .missing
-        }
-        return .state(state)
     }
 
     /// The rows of the agents' copies of `store`: this sidebar's place's, or another place's listed here.
