@@ -521,7 +521,7 @@ enum SiteShotsScenario {
     static let requirementsId = "server-requirements"
 
     /// Every shot in the order taken: the site's, then the docs'.
-    static var allShots: [Shot] { shots + docShots }
+    static var allShots: [Shot] { shots + docShots + windowShots }
 
     /// True when the shot `id` is taken in this run.
     static func takes(_ id: String) -> Bool { only.isEmpty || only.contains(id) }
@@ -546,6 +546,7 @@ enum SiteShotsScenario {
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Features.swift",
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Inbox.swift",
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Welcome.swift",
+            "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Windows.swift",
         ),
         summary: "Pictures and films for the website and the docs: two Claude Code agents and a Codex in workspaces, "
             + "Review with notes sent to the agent, Sessions, the Git log, Files, the Backlog, the Inbox, a server, "
@@ -566,7 +567,7 @@ enum SiteShotsScenario {
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
         s.ui.exposeSwiftUIAccessibility()
         try await s.prepare("Every shot in SITE_SHOTS_ONLY is one of the run's") {
-            let known = Set(allShots.map(\.id)).union(welcomeIds).union([requirementsId])
+            let known = Set(allShots.map(\.id)).union(welcomeIds).union([requirementsId, setupQuestionId])
             let unknown = only.subtracting(known).sorted()
             try s.check(unknown.isEmpty, "known shots", got: unknown.joined(separator: ", "))
         }
@@ -615,6 +616,7 @@ enum SiteShotsScenario {
         try await s.prepare("The user looks at the window: a scenario's app never becomes active by itself") {
             AgentStatusScenario.look(at: project, s: s)
         }
+        if takes(setupQuestionId) { try await askSetupQuestion(of: project, in: window, s: s) }
         let onServer = try await addServerPlace(server, folder: serverFolder, repo: repo, project: project, s: s)
         // After the server's workspace: the Location is one for every machine, and the server has no ~/Projects.
         try await s.prepare("The shells of the run: the promo's zsh prompt, no login line") {

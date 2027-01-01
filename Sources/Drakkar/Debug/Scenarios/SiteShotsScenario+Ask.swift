@@ -94,7 +94,7 @@ extension SiteShotsScenario {
     }
 
     /// Shows or hides the Ask panel, as its button on the right rail does.
-    private static func setAskPanel(shown: Bool, _ site: Site, s: ScenarioContext) async throws {
+    static func setAskPanel(shown: Bool, _ site: Site, s: ScenarioContext) async throws {
         guard site.project.viewState.isAskPanelShown != shown else { return }
         try await s.step("Click Ask on the right rail") {
             try s.user.press(try s.ui.accessibleButton("Ask", in: site.window))
