@@ -138,6 +138,7 @@ struct AgentWorktreesTests {
         #expect(try await stand.projects.workspaces(of: stand.shop).map(\.agentWorktrees) == [0, 1])
         let shown = try await stand.projects.agentWorktrees(under: stand.address)
         #expect(shown.map(\.name) == ["byHand"] && shown.map(\.additions) == [1])
+        #expect(shown.map(\.agentID) == [WorkspaceOnDevice.agent])
         #expect(try await stand.projects.agentWorktrees(under: .main(project: stand.shop)).isEmpty)
         let id = try #require(shown.first?.id)
         let address = WorkspaceAddress.agentWorktree(project: stand.shop, id: id)

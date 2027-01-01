@@ -83,9 +83,12 @@ struct WorkspaceAddresses: Sendable {
             let open = placedAgents(ofProjectAt: project.root, on: engine)
             for entry in project.others.compactMap(\.entry) {
                 let path = entry.worktree.path
-                project.shownAsCopies[PathKey.normalized(path)] = preferences.maker(ofUnmarkedAt: path).flatMap {
+                let key = PathKey.normalized(path)
+                let maker = preferences.maker(ofUnmarkedAt: path)
+                project.shownAsCopies[key] = maker.flatMap {
                     entry.shownAsCopy(of: $0, among: open, in: engine.adapters.registry)
                 }
+                project.agentOfWorktree[key] = (entry.marker?.requester ?? maker)?.holder(among: open.map(\.agent))
             }
             return project
         }
