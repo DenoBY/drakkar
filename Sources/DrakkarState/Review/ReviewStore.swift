@@ -211,7 +211,7 @@ package final class ReviewStore {
         pick(saved ?? copy)
     }
 
-    package func returnToShownCopy() {
+    func returnToShownCopy() {
         guard let project, project.windowMode.isChangesPanelShown, target !== project.shownCopy else { return }
         pick(project.shownCopy)
     }

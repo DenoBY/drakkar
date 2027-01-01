@@ -166,7 +166,7 @@ package final class TabStripView: Surface {
         switch action {
         case .activate:
             if store === project { store.tabState.activate(tab) } else { project?.activate(entry) }
-            store.review?.returnToShownCopy()
+            store.returnReviewToShownCopy()
         case .keep:
             store.tabState.keep(tab)
         case .close:
