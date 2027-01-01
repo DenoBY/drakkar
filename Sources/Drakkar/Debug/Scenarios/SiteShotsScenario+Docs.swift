@@ -13,8 +13,8 @@ import WebKit
 ///
 /// The history under the bell comes first, while the notices of the agents are its newest rows; then Sessions, Find in
 /// files, Commit and Merge of health-endpoint, a report in the Inbox and pages of Settings; then Workspace settings, the
-/// agents' copies, find in a terminal and the status bar, Settings › Notifications and Proxy
-/// (``showWorkspaceSettings(_:s:)`` on), and a connection's sign-in last. Welcome's pictures come from the first
+/// agents' copies, find in a terminal and the status bar, Settings › Notifications, Proxy and
+/// Devices (``showWorkspaceSettings(_:s:)`` on), and a connection's sign-in last. Welcome's pictures come from the first
 /// launch (``welcomeShots(s:)``).
 extension SiteShotsScenario {
     static let docShots: [Shot] = [
@@ -91,6 +91,11 @@ extension SiteShotsScenario {
         .inWindow { _, s in try s.ui.settingsWindow() },
         Shot.still("settings-proxy") { site, s in
             try await showProxyPage(site, s: s)
+        }
+        .inWindow { _, s in try s.ui.settingsWindow() }
+        .tidyingUp { _, s in try await restoreCodex(s: s) },
+        Shot.still("settings-devices") { site, s in
+            try await showDevicesPage(site, s: s)
         }
         .inWindow { _, s in try s.ui.settingsWindow() },
         Shot.still("connections-sign-in") { site, s in
