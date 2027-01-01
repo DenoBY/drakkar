@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var filesProvider: FilesWorkAreaProvider?
     /// The copies of servers' videos the Files players play.
     private let videoCopies = TemporaryVideos()
-    private var screens: AppScreens?
+    private(set) var screens: AppScreens?
     private var updates: AppUpdates?
     /// Sparkle, for a build with a version outside a harness: a build from source is never updated.
     private var sparkle: SparkleUpdater?

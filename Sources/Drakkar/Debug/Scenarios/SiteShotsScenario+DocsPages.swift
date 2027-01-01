@@ -9,8 +9,8 @@ import Foundation
 import Network
 
 /// The docs' pictures after Settings › Machines: Workspace settings, the agents' copies of a workspace, find in a
-/// terminal, the status bar with background tasks, and Settings › Notifications and Proxy last, as they change what
-/// notices and agents get.
+/// terminal, the status bar with background tasks, and Settings › Notifications, Proxy and Devices last, as they change
+/// what notices and agents get and which devices Settings lists.
 extension SiteShotsScenario {
     // MARK: - Workspace settings
 
@@ -344,6 +344,7 @@ extension SiteShotsScenario {
     static let proxyBypass = "bookmarks.internal, 10.0.0.0/8"
     /// The proxy of the picture while it runs: Check goes through it.
     @MainActor private static var proxy: NWListener?
+    @MainActor private static var codexProgram: String?
 
     /// Settings › Proxy: This Mac on Custom with its fields, and Check through the proxy.
     static func showProxyPage(_ site: Site, s: ScenarioContext) async throws {
@@ -351,6 +352,11 @@ extension SiteShotsScenario {
             let started = try await SiteShotsProxy.start(port: proxyPort)
             proxy = started.listener
             return started.port
+        }
+        // OpenAI refuses some networks, and the picture would show its refusal.
+        try await s.prepare("Codex is not on this Mac") {
+            codexProgram = s.app.store.settings.agentPaths[.codex]
+            await useCodex(at: s.root.url.appending(path: "no-codex").path(percentEncoded: false), s: s)
         }
         let address = "http://127.0.0.1:\(port)"
         let store = try s.found(s.app.store.agentProxy, "the agents' proxy")
@@ -387,11 +393,40 @@ extension SiteShotsScenario {
         }
     }
 
+    /// Gives this Mac the Codex ``showProxyPage(_:s:)`` took away.
+    static func restoreCodex(s: ScenarioContext) async throws {
+        try await s.prepare("Codex is on this Mac again") { await useCodex(at: codexProgram, s: s) }
+    }
+
+    private static func useCodex(at path: String?, s: ScenarioContext) async {
+        var settings = s.app.store.settings
+        settings.agentPaths[.codex] = path
+        await s.app.store.appSettings.save(settings)
+        await s.app.store.agentPrograms.refresh(.start)
+    }
+
     /// Stops the proxy of the picture.
     static func stopProxy(s: ScenarioContext) async throws {
         try await s.prepare("The proxy client stops") {
             proxy?.cancel()
             proxy = nil
+        }
+    }
+
+    // MARK: - Settings › Devices
+
+    /// Settings › Devices with no device yet and the code of ``DevicesHarnessFixture``: a real one is a secret.
+    static func showDevicesPage(_ site: Site, s: ScenarioContext) async throws {
+        try await s.prepare("No device is connected, and the code leads nowhere") {
+            let devices = try s.found(DevicesHarnessFixture.store(for: "settings-devices-first"), "the sample devices")
+            try s.found(s.app.delegate.screens, "the app's windows").settingsModel.devices = devices
+        }
+        try await openSettings(at: "Devices", site, s: s)
+        try await s.step("Look at the code") {
+        } expect: {
+            let settings = try s.ui.settingsWindow()
+            try s.check(s.ui.showsText("Pair a device", in: settings), "Pair a device", got: "none")
+            try s.check(s.ui.showsText(startingWith: "Expires in ", in: settings), "the code's time", got: "none")
         }
     }
 }
