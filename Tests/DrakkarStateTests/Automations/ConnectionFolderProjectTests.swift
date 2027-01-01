@@ -279,4 +279,14 @@ struct ConnectionFolderProjectTests {
         #expect(store.stopReason(of: morning) == nil)
         #expect(store.snapshot.bindings.folder("shared") == ConnectionBinding(projects: [Self.other]))
     }
+
+    @Test("Bound to names an open project as its tab does, one not open as Welcome does")
+    func namesOfBoundProjects() async throws {
+        let setup = try await setup()
+        let app = setup.fixture.app
+        app.knownProjects.renameKnownProject(setup.project.project.root, to: "Old name")
+        let binding = ConnectionBinding(projects: [setup.root])
+        #expect(setup.store.bindingNames(of: binding) == [setup.project.project.name])
+        #expect(setup.store.bindingNames(of: ConnectionBinding(projects: [Self.other])) == ["other"])
+    }
 }
