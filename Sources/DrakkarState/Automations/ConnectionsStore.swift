@@ -83,7 +83,7 @@ package final class ConnectionsStore {
     /// - Parameter target: The project, by root, or Scratch.
     /// - Returns: The values by variable.
     package func agentEnvironment(for target: ConnectionTarget) async -> [String: String] {
-        await services?.connections.agentEnvironment(for: target, in: snapshot) ?? [:]
+        await services?.connections.agentEnvironment(for: target) ?? [:]
     }
 
     /// The plain secrets `automation` turned on in Tools, by variable, as a session that goes on from its run gets them;
@@ -91,6 +91,7 @@ package final class ConnectionsStore {
     package func automationEnvironment(of automation: Automation) async -> [String: String] {
         guard let reads = services?.connections else { return [:] }
         let reach = ConnectionReach.project(automation.projectPath)
+        let snapshot = await reads.snapshot()
         let pick = ConnectionEnv.pick(names: automation.turnedOnSecrets.filter { snapshot.reaches($0, as: reach) })
         var environment: [String: String] = [:]
         for (variable, name) in pick.connections {
