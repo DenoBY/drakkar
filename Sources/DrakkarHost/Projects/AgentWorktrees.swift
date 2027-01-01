@@ -213,7 +213,8 @@ actor AgentWorktrees {
             && !held.contains { work in
                 work.exists && !work.holdsOnlyAgentFiles
             }
-        let pane = first.entry.marker?.paneID
+        let asked = first.project.agentOfWorktree[PathKey.normalized(first.entry.worktree.path)]
+        let pane = asked ?? first.entry.marker?.paneID
         return AgentWorktree(
             id: Self.id(ofRow: first.row),
             name: parts.count > 1 ? first.row.lastPathComponent : name(of: first),

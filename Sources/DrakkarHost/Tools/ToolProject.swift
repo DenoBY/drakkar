@@ -84,6 +84,7 @@ struct ToolProject: Sendable {
     var others: [ToolWorkspace]
     /// ``others`` keeps them external: nothing that removes worktrees may take them for an agent's.
     var shownAsCopies: [String: ClassifiedWorktree] = [:]
+    var agentOfWorktree: [String: String] = [:]
 
     /// The place whose folder holds `folder`, the deepest one.
     ///
