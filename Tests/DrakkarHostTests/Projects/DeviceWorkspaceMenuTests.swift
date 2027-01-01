@@ -67,6 +67,11 @@ struct DeviceWorkspaceMenuTests {
             Issue.record("The workspace stayed.")
             return
         }
+        let maker = HostWorkspaceMaker(client: stand.window)
+        let root = stand.folder.deletingLastPathComponent()
+        let trashed = await maker.trashedWorktrees(root: root, projects: [stand.repository.url])
+        #expect(trashed.count == 1)
+        #expect(await maker.purge(trashed, teardown: .skip).failures.isEmpty)
         let left = try await stand.repository.git("branch", "--list", branch)
         #expect(left.isEmpty == (choice == .ifMerged))
     }
