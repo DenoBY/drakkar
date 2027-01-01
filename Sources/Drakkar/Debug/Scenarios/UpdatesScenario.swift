@@ -224,6 +224,42 @@ enum UpdatesScenario {
         }
         await s.shot("window-available", of: window)
 
+        try await s.step("drakkar.run offers 0.1.3 with a long list of changes") {
+            updater.play(
+                .found(UpdateSample.offer(notes: UpdateSample.longNotes), downloaded: false, userAsked: true)
+            )
+        } expect: {
+            let dialog = try s.ui.requireDialog("Drakkar 0.1.3 is available", in: window)
+            let box = try s.ui.checkbox("Download and install updates automatically", in: window, inside: dialog)
+            try s.check(
+                box.visibleRect.contains(box.bounds),
+                "the box in sight under the list",
+                got: "\(box.visibleRect)"
+            )
+            let last = try s.found(UpdateSample.longNotes.lines.last, "the last change")
+            let line = try s.found(s.ui.labels(last, in: window).first, "the last change in the list")
+            try s.check(
+                !line.visibleRect.intersects(line.bounds),
+                "the list's end out of sight",
+                got: "\(line.visibleRect)"
+            )
+            let list = try s.found(line.enclosingScrollView, "the list's scroll view")
+            list.documentView?.scrollToVisible(line.convert(line.bounds, to: list.documentView))
+            try s.check(
+                line.visibleRect.contains(line.bounds),
+                "the last change after scrolling the list",
+                got: "\(line.visibleRect)"
+            )
+            list.documentView?.scroll(.zero)
+        }
+        await s.shot("window-available-long", of: window)
+        try await s.step("drakkar.run offers the short list again") {
+            updater.play(.found(offer, downloaded: false, userAsked: true))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Drakkar 0.1.3 is available", in: window)
+            _ = try s.ui.label(firstChange, in: window, inside: dialog)
+        }
+
         try await s.step("Click the automatic updates box") {
             let dialog = try s.ui.requireDialog("Drakkar 0.1.3 is available", in: window)
             try s.user.press(
