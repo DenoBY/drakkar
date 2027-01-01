@@ -5,11 +5,11 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The history behind the bell: a notice with Undo that goes by unanswered counts as missed on the bell, the
-/// history opened from it zeroes the count and its Undo still works; a program in a tab out of sight tells twice, with
-/// OSC 9 and OSC 777, one notice ×2; a command past half a minute there tells its end; Settings › Notifications has
-/// ▶ after each sound, off for A server without one; with In window off for terminals, the next one goes straight to
-/// the history, missed.
+/// The history behind the bell: the user's own delete that goes by unanswered is not missed, and its Undo still works
+/// in the history; a program in a tab out of sight tells twice, with OSC 9 and OSC 777, one notice ×2, missed once it
+/// goes by unanswered; a command past half a minute there tells its end; Settings › Notifications has ▶ after each
+/// sound, off for A server without one; with In window off for terminals, the next one goes straight to the history,
+/// missed; the history opened from the bell zeroes the count.
 ///
 /// libghostty passes on at most one notification a second, and the same words once in five seconds: the two
 /// a build tells differ and come a little over a second apart.
@@ -26,13 +26,14 @@ enum NotificationsScenario {
             "Sources/DrakkarTerminal/",
         ).adding(Scenarios.notices),
         summary:
-            "⌘⌫ in the Backlog: Task deleted with Undo; unanswered it leaves and the bell has 1 missed; the bell "
-            + "opens the history, the count goes, Undo there brings the task back and the row says Undone; a shell tab "
-            + "out of sight tells Build done with OSC 9, then with OSC 777 and its text: one notice ×2; sleep 31 there "
+            "⌘⌫ in the Backlog: Task deleted with Undo; unanswered it leaves and the bell has nothing missed; the bell "
+            + "opens the history, Undo there brings the task back and the row says Undone; a shell tab "
+            + "out of sight tells Build done with OSC 9, then with OSC 777 and its text: one notice ×2, 1 missed once "
+            + "it leaves unanswered; sleep 31 there "
             + "tells “sleep 31 finished in 31s” with Go to tab, × closes it; Settings › Notifications has ▶ after "
             + "each sound, off for A server; with In "
             + "window off for terminals in Settings › Notifications, the next Build done goes to the history, "
-            + "missed: the bell has 2 missed, nothing in the window"
+            + "missed: the bell has 2 missed, nothing in the window; the bell opens the history and the count goes"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -54,7 +55,7 @@ enum NotificationsScenario {
             try Data(buildScriptText.utf8).write(to: buildScript(s))
         }
 
-        try await missedUndo(backlog: backlog, project: project, window: window, s: s)
+        try await undoFromHistory(backlog: backlog, project: project, window: window, s: s)
         let shell = try await shellOutOfSight(project: project, window: window, s: s)
         try await joinedTwice(shell, window: window, s: s)
         try await longCommand(shell, window: window, s: s)
@@ -65,9 +66,12 @@ enum NotificationsScenario {
     // MARK: - Undo from the history
 
     /// ⌘⌫ on the task, its notice left unanswered, then Undo from the history the bell opens.
-    private static func missedUndo(backlog: BacklogStore, project: ProjectStore, window: NSWindow, s: ScenarioContext)
-        async throws
-    {
+    private static func undoFromHistory(
+        backlog: BacklogStore,
+        project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
         try await s.step("Press ⌘3 (Backlog)") {
             try s.user.press("3", .command, in: window)
         } expect: {
@@ -91,7 +95,7 @@ enum NotificationsScenario {
         try await s.step("Leave the notice unanswered until it goes", within: .seconds(20)) {
         } expect: {
             try s.check((try? s.notice("Task deleted", in: window)) == nil, "the notice gone", got: "still there")
-            try ScenarioCheckFailure.requireEqual(try missed(in: window, s: s), "1 missed", "the bell's count")
+            try ScenarioCheckFailure.requireEqual(try missed(in: window, s: s), "", "the bell's count")
         }
 
         try await s.step("Click the bell") {
@@ -256,6 +260,13 @@ enum NotificationsScenario {
             try s.check(row.isMissed, "the row missed", got: "not missed")
             try ScenarioCheckFailure.requireEqual(try missed(in: window, s: s), "2 missed", "the bell's count")
             try s.check((try? s.notice(built, in: window)) == nil, "nothing in the window", got: "a notice")
+        }
+        try await s.step("Click the bell with 2 missed") {
+            try s.user.press(try bell(in: window, s: s))
+        } expect: {
+            _ = try historyRow(built, in: window, s: s)
+            try ScenarioCheckFailure.requireEqual(try missed(in: window, s: s), "", "the bell's count")
+            try ScenarioCheckFailure.requireEqual(center.missedCount, 0, "the missed count")
         }
     }
 

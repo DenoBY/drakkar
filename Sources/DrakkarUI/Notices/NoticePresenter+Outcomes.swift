@@ -49,7 +49,7 @@ extension NoticePresenter {
         case .operationStopped:
             face = stoppedFace(in: project, of: notice, inHistory: inHistory)
         case .removedMerged(_, _, let undo), .removedCopies(_, _, let undo):
-            face = NoticeFace(mark: .dot(.quiet), words)
+            face = NoticeFace(mark: .dot(.done), words)
             face.links = links(undoRemoval(undo, in: project, of: notice), of: notice, inHistory)
         case .fileRename(let outcome):
             face = NoticeFace(mark: Self.mark(of: outcome.tone), words)
@@ -268,7 +268,7 @@ extension NoticePresenter {
             )
         }
         if let review, let undo { actions.append(undoDelete(undo, review: review, of: notice)) }
-        return NoticeFace(mark: .dot(teardownFailed ? .waiting : .quiet), notice.words)
+        return NoticeFace(mark: .dot(teardownFailed ? .waiting : .done), notice.words)
     }
 
     private func undoDelete(_ undo: DeleteUndo, review: ReviewStore, of notice: Notice) -> NoticeAction {

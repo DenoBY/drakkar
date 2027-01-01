@@ -69,8 +69,12 @@ struct NoticeCenterTests {
     }
 
     /// A message that offers an action, as a Delete's Undo.
-    private func undoNotice(_ title: String = "ws-3 deleted") -> NoticeContent {
-        .project(.removedMerged(title: title, into: "main", undo: DeleteUndo(batch: UUID(), name: "ws-3")))
+    private func undoNotice() -> NoticeContent {
+        .project(.removedMerged(title: "ws-3 deleted", into: "main", undo: DeleteUndo(batch: UUID(), name: "ws-3")))
+    }
+
+    private func waiting() -> NoticeContent {
+        .terminal(title: "Build done", body: "")
     }
 
     private func message(_ title: String) -> NoticeContent {
@@ -122,9 +126,9 @@ struct NoticeCenterTests {
 
     // MARK: - Timers and missed
 
-    @Test("A notice with Undo that runs out goes to the history missed")
+    @Test("An agent's delete whose Undo runs out goes to the history missed")
     func expiredUndoIsMissed() {
-        post(undoNotice())
+        post(backlog(.deleted, "Old task"))
         advance(7.9)
         #expect(stack.count == 1)
         advance(0.2)
@@ -132,6 +136,57 @@ struct NoticeCenterTests {
         #expect(center.history.count == 1)
         #expect(center.history.first?.isMissed == true)
         #expect(center.missedCount == 1)
+    }
+
+    @Test("What the user removed goes to the history read, its Undo live; a teardown that failed is missed")
+    func removalByUserIsNotMissed() {
+        func deleted(teardownFailed: Bool) -> NoticeContent {
+            let undo = DeleteUndo(batch: UUID(), name: "ws-3")
+            return .review(
+                .deleted(title: "ws-3 deleted", detail: "", teardownFailed: teardownFailed, output: nil, undo: undo)
+            )
+        }
+        let task = BacklogTask(number: 1, title: "Old task", createdAt: Date())
+        let removals: [NoticeContent] = [
+            undoNotice(), deleted(teardownFailed: false), .tasksDeleted([BacklogNotice.Item(task: task, index: 0)]),
+            .automation(.archived(item: UUID(), title: "Logs", clearsAnswer: false)),
+            .automation(.connectionDeleted(name: "db", stopped: [])),
+        ]
+        for removal in removals {
+            let id = post(removal)
+            advance(8.1)
+            #expect(stack.isEmpty)
+            #expect(center.notice(id)?.isMissed == false)
+            #expect(center.notice(id).map { center.actionsLive($0) } == true)
+        }
+        #expect(center.missedCount == 0)
+        post(deleted(teardownFailed: true))
+        advance(8.1)
+        #expect(center.missedCount == 1)
+    }
+
+    @Test("Deleted branches are read only when git refused none and some went")
+    func deletedBranches() {
+        let refs = ["a", "b"].map { name in
+            BranchRef(name: name, fullName: "refs/heads/\(name)", kind: .local, target: "a1", isCurrent: false)
+        }
+        let source = BranchSource(
+            refs: refs,
+            remotes: [],
+            merged: MergedBranches(intoHead: ["a", "b"], intoUpstream: [:]),
+            holders: [:]
+        )
+        let keys = refs.map { BranchKey(project: "shop", ref: $0.fullName) }
+        let plan = BranchDeletionPlan.make(Set(keys), sources: ["shop": source], order: ["shop"])
+        let refused = BranchDeletionResult.Failure(item: plan.going[1], message: "protected branch")
+        let gone = BranchDeletionUndo.Branch(key: keys[0], name: "a", target: "a1", isFavourite: false)
+        let undo = BranchDeletionUndo(branches: [gone])
+        let whole = BranchDeletionResult(plan: plan, deleted: plan.going, failures: [], undo: undo)
+        let partial = BranchDeletionResult(plan: plan, deleted: [plan.going[0]], failures: [refused], undo: undo)
+        let none = BranchDeletionResult(plan: plan, deleted: [], failures: [])
+        let notices = [whole, partial, none].map(NoticeContent.branchesDeleted)
+        #expect(notices.map(\.isRemovalByUser) == [true, false, false])
+        #expect(notices.map(\.awaitsReaction) == [false, true, false])
     }
 
     @Test("An error with no place of its own, like a stash a merge left, is missed when it runs out")
@@ -179,7 +234,7 @@ struct NoticeCenterTests {
 
     @Test("A notice closed with × is not missed")
     func closedIsNotMissed() {
-        let id = post(undoNotice())
+        let id = post(waiting())
         center.dismiss(id, reason: .closed)
         #expect(stack.isEmpty)
         #expect(center.history.first?.isMissed == false)
@@ -188,7 +243,7 @@ struct NoticeCenterTests {
 
     @Test("A fourth notice pushes the oldest into the history, missed when it waited for a reaction")
     func overflowMissesTheOldest() {
-        post(undoNotice("first"))
+        post(waiting())
         post(message("second"))
         post(message("third"))
         post(message("fourth"))
@@ -344,7 +399,7 @@ struct NoticeCenterTests {
         )
         post(backlog(.deleted, "Old task"))
         let other = NoticeSource(project: root, tab: UUID())
-        post(undoNotice(), from: other)
+        post(waiting(), from: other)
         advance(8.1)
         #expect(center.missedCount == 3)
         center.tabSeen(tab)
@@ -374,7 +429,6 @@ struct NoticeCenterTests {
         }
         let several = NoticeContent.tasksDeleted(items)
         #expect(several.words(from: .app) == NoticeWords("Tasks deleted: 3", "First, Second, Third"))
-        #expect(several.isBacklogDeletion)
         let one = NoticeContent.tasksDeleted(Array(items.prefix(1)))
         #expect(one.words(from: .app) == NoticeWords("Task deleted", "First"))
     }
@@ -419,7 +473,7 @@ struct NoticeCenterTests {
 
     @Test("An Undo from the history marks the row Undone and takes it off the missed count")
     func undoFromHistory() {
-        let id = post(undoNotice())
+        let id = post(backlog(.deleted, "Old task"))
         advance(8.1)
         #expect(center.missedCount == 1)
         center.acted(on: id, undone: true)
@@ -455,7 +509,7 @@ struct NoticeCenterTests {
 
     @Test("Opening the history zeroes the count; closing it takes the rings off")
     func openAndCloseHistory() {
-        post(undoNotice())
+        post(waiting())
         advance(8.1)
         center.openHistory()
         #expect(center.missedCount == 0)
@@ -467,7 +521,7 @@ struct NoticeCenterTests {
     @Test("With In window off a notice goes straight to the history, missed")
     func inWindowOffGoesToHistory() {
         center.settings[.projectChanged].inWindow = false
-        post(undoNotice())
+        post(waiting())
         #expect(stack.isEmpty)
         #expect(center.history.first?.isMissed == true)
         #expect(center.missedCount == 1)
