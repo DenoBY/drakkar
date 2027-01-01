@@ -105,6 +105,32 @@ struct PushDeskTests {
         #expect(stand.run(5) == ["ask:2"])
     }
 
+    @Test func whyAPushGoesOrNotIsToldOnce() {
+        func lines(_ stand: inout DeskStand) -> [String] { stand.desk.takeDecisions().map(\.line) }
+        var stand = DeskStand()
+        stand.touch()
+        stand.come("a")
+        _ = stand.run(5)
+        stand.touch()
+        _ = stand.run(5)
+        #expect(lines(&stand) == ["No push (notice, needsMe): the user is at a Mac"])
+        _ = stand.run(600)
+        #expect(lines(&stand) == ["A push goes (notice, needsMe)"])
+        _ = stand.run(600)
+        #expect(lines(&stand).isEmpty)
+
+        stand.desk.disconnected(phone, at: stand.now)
+        stand.come("b", .done, waits: false)
+        _ = stand.run(5)
+        stand.pass(5)
+        _ = stand.due()
+        #expect(lines(&stand) == ["No push (notice, done): the device's line is closed"])
+        let withoutDone = PushSettings(needsMe: true, done: false, automation: true, onlyAway: true)
+        _ = stand.desk.set(withoutDone, of: phone, at: stand.date)
+        _ = stand.due()
+        #expect(lines(&stand) == ["No push (notice, done): turned off on the device"])
+    }
+
     @Test func aQuestionAnsweredAtOnceNeverGoes() {
         var stand = DeskStand()
         stand.come("ask:1")

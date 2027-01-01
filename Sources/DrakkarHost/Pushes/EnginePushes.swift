@@ -131,6 +131,7 @@ final class EnginePushes {
         let (now, date) = (seams.now(), date)
         let signIns = desk.items.values.compactMap(\.notice).filter { $0.trouble == .agentLogin }
         let pushes = desk.due(at: now, date: date) { judge($0, besides: signIns, on: engine) }
+        for decision in desk.takeDecisions() { engine.log.notice(decision.line) }
         for push in pushes { send(push, date: date, on: engine) }
         save()
         schedule(on: engine)

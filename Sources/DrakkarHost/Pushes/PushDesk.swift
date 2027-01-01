@@ -68,8 +68,25 @@ struct PushDesk {
         let until: ContinuousClock.Instant
     }
 
+    enum Reason: String, Sendable {
+        case turnedOff = "turned off on the device"
+        case olderThanSettings = "came before the device asked for it"
+        case tooOld = "too old"
+        case userSawIt = "came while the user was at a Mac"
+        case userIsHere = "the user is at a Mac"
+        case gaveUp = "the earlier tries failed"
+        case notConnected = "the device's line is closed"
+        case notNow = "the agent went on, or its ask tells of it"
+        case toldByAnother = "another notification tells of it"
+    }
+
+    struct Decision: Sendable {
+        let item: Item
+        let reason: Reason?
+    }
+
     private enum Moment {
-        case now, later(ContinuousClock.Instant), never
+        case now, later(ContinuousClock.Instant, Reason?), never(Reason?)
     }
 
     /// Two sources tell of one question, and many a question is answered at once.
@@ -93,6 +110,8 @@ struct PushDesk {
     private var attempts: [HostEngine.DeviceID: [String: Attempt]] = [:]
     private var told: [ChannelNumber: Told] = [:]
     private var closed: [String: ContinuousClock.Instant] = [:]
+    private var reasons: [HostEngine.DeviceID: [String: (at: Timestamp, reason: Reason)]] = [:]
+    private var decisions: [Decision] = []
     private(set) var userSeenAt: ContinuousClock.Instant?
     private let startsAt: ContinuousClock.Instant
     private let newNumber: @Sendable () -> ChannelNumber
@@ -126,6 +145,7 @@ struct PushDesk {
         items[key] = nil
         closed[key] = now
         for device in attempts.keys { attempts[device]?[key] = nil }
+        for device in reasons.keys { reasons[device]?[key] = nil }
     }
 
     mutating func settleAgain(_ key: String, at now: ContinuousClock.Instant) {
@@ -148,6 +168,7 @@ struct PushDesk {
 
     mutating func forget(_ device: HostEngine.DeviceID) -> Bool {
         attempts[device] = nil
+        reasons[device] = nil
         told = told.filter { $0.value.device != device }
         return devices.removeValue(forKey: device) != nil
     }
@@ -184,23 +205,64 @@ struct PushDesk {
         told = told.filter { $0.value.until > now }
         var judged: [String: Judgement] = [:]
         var pushes: [Push] = []
+        let sorted = items.values.sorted { ($0.at, $0.key) < ($1.at, $1.key) }
+        noteUntold(sorted, at: now)
         for device in devices.keys where connected.contains(device) {
-            for item in items.values.sorted(by: { ($0.at, $0.key) < ($1.at, $1.key) }) {
-                switch moment(for: item, on: device, at: now) {
-                case .never: continue
-                case .later(let moment): wake(at: moment)
-                case .now:
-                    let judgement = judged[item.key] ?? judge(item)
-                    judged[item.key] = judgement
-                    guard judgement == .tell else { continue }
-                    pushes.append(show(item, on: device, at: now, date: date))
+            for item in sorted where isDue(item, on: device, at: now) {
+                let judgement = judged[item.key] ?? judge(item)
+                judged[item.key] = judgement
+                switch judgement {
+                case .tell: pushes.append(show(item, on: device, at: now, date: date))
+                case .notNow: note(.notNow, for: item, on: device)
+                case .never: note(.toldByAnother, for: item, on: device)
                 }
             }
             pushes += withdrawals(from: device, at: now)
         }
-        for (key, judgement) in judged where judgement == .never { items[key] = nil }
+        for (key, judgement) in judged where judgement == .never {
+            items[key] = nil
+            for device in reasons.keys { reasons[device]?[key] = nil }
+        }
         closed = closed.filter { key, _ in devices.values.contains { $0.sent[key] != nil } }
         return pushes
+    }
+
+    private mutating func isDue(
+        _ item: Item,
+        on device: HostEngine.DeviceID,
+        at now: ContinuousClock.Instant
+    ) -> Bool {
+        switch moment(for: item, on: device, at: now) {
+        case .never(let reason): note(reason, for: item, on: device)
+        case .later(let moment, let reason):
+            wake(at: moment)
+            note(reason, for: item, on: device)
+        case .now: return true
+        }
+        return false
+    }
+
+    private mutating func noteUntold(_ items: [Item], at now: ContinuousClock.Instant) {
+        for device in devices.keys where !connected.contains(device) {
+            for item in items {
+                switch moment(for: item, on: device, at: now) {
+                case .never(let reason), .later(_, let reason): note(reason, for: item, on: device)
+                case .now: note(.notConnected, for: item, on: device)
+                }
+            }
+        }
+    }
+
+    private mutating func note(_ reason: Reason?, for item: Item, on device: HostEngine.DeviceID) {
+        guard let reason else { return }
+        if let last = reasons[device]?[item.key], last == (item.at, reason) { return }
+        reasons[device, default: [:]][item.key] = (item.at, reason)
+        decisions.append(Decision(item: item, reason: reason))
+    }
+
+    mutating func takeDecisions() -> [Decision] {
+        defer { decisions = [] }
+        return decisions
     }
 
     private mutating func wake(at moment: ContinuousClock.Instant) {
@@ -212,24 +274,29 @@ struct PushDesk {
         on device: HostEngine.DeviceID,
         at now: ContinuousClock.Instant
     ) -> Moment {
-        guard let kept = devices[device], kept.settings.has(item.category),
-            let since = kept.since[item.category], item.at >= since,
-            kept.sent[item.key].map({ $0 < item.at }) ?? true
-        else { return .never }
-        if !item.waits {
-            guard let came = item.came, now - came < Self.lifetime else { return .never }
-            if kept.settings.onlyAway, let userSeenAt, came <= userSeenAt { return .never }
-        }
+        guard let kept = devices[device], kept.sent[item.key].map({ $0 < item.at }) ?? true
+        else { return .never(nil) }
+        if let reason = reasonToSkip(item, kept, at: now) { return .never(reason) }
         var moments: [ContinuousClock.Instant] = []
         if let settles = item.settles { moments.append(settles) }
-        if kept.settings.onlyAway, let userSeenAt { moments.append(userSeenAt + UserPresence.awayAfter) }
+        let awayAt = kept.settings.onlyAway ? userSeenAt.map { $0 + UserPresence.awayAfter } : nil
+        if let awayAt { moments.append(awayAt) }
         switch stateOfAttempt(at: item, on: device, now) {
         case .underWay(let moment), .waits(let moment): moments.append(moment)
-        case .over: return .never
+        case .over: return .never(.gaveUp)
         case nil: break
         }
         guard let last = moments.max(), last > now else { return .now }
-        return .later(last)
+        return .later(last, last == awayAt ? .userIsHere : nil)
+    }
+
+    private func reasonToSkip(_ item: Item, _ kept: Device, at now: ContinuousClock.Instant) -> Reason? {
+        guard kept.settings.has(item.category) else { return .turnedOff }
+        guard let since = kept.since[item.category], item.at >= since else { return .olderThanSettings }
+        guard !item.waits else { return nil }
+        guard let came = item.came, now - came < Self.lifetime else { return .tooOld }
+        if kept.settings.onlyAway, let userSeenAt, came <= userSeenAt { return .userSawIt }
+        return nil
     }
 
     private mutating func stateOfAttempt(
@@ -267,6 +334,8 @@ struct PushDesk {
         attempts[device, default: [:]][item.key] = attempt
         told[number] = Told(device: device, item: item, at: date, until: now + Self.shownWait)
         wake(at: now + Self.answerWait)
+        reasons[device]?[item.key] = nil
+        decisions.append(Decision(item: item, reason: nil))
         return Push(device: device, number: number, act: .show(item))
     }
 
@@ -346,6 +415,23 @@ extension PushSettings {
         case .needsMe: needsMe
         case .done: done
         case .automation: automation
+        }
+    }
+}
+
+extension PushDesk.Decision {
+    var line: String {
+        let news = "\(item.source.word), \(item.category.rawValue)"
+        return reason.map { "No push (\(news)): \($0.rawValue)" } ?? "A push goes (\(news))"
+    }
+}
+
+extension PushDesk.Item.Source {
+    fileprivate var word: String {
+        switch self {
+        case .ask: "ask"
+        case .notice: "notice"
+        case .setup: "setup"
         }
     }
 }
