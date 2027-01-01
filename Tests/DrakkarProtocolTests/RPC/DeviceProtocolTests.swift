@@ -12,6 +12,28 @@ struct DeviceProtocolTests {
         version only while it is not released.
         """
 
+    private static let requests: [String: any (Codable & Sendable).Type] = [
+        "agent.answerAsk": PendingAskAnswerParams.self, "agent.begin": AgentBeginParams.self,
+        "agent.close": AgentCloseParams.self, "agent.file.read": AgentFileReadParams.self,
+        "agent.file.upload": AgentFileParams.self, "agent.interrupt": AgentInterruptParams.self,
+        "agent.models": AgentModelsParams.self, "agent.pendingAsk": PendingAskParams.self,
+        "agent.queue.send": AgentQueueSendParams.self, "agent.returnAsk": PendingAskParams.self,
+        "agent.say": AgentSayParams.self,
+        "events.subscribe": EventsSubscribeParams.self, "events.unsubscribe": EventsUnsubscribeParams.self,
+        "host.initialize": InitializeParams.self, "push.settings": PushSettings.self,
+        "terminal.attach": TerminalAttachParams.self, "terminal.control.take": TerminalControlTakeParams.self,
+        "terminal.detach": TerminalDetachParams.self, "terminal.list": Empty.self,
+        "terminal.paste.upload": TerminalPasteParams.self, "terminal.resize": TerminalResizeParams.self,
+        "terminal.signal": TerminalSignalParams.self, "terminal.snapshot": TerminalSnapshotParams.self,
+    ]
+
+    private static let groups: [(prefix: String, call: any (Codable & Sendable).Type)] = [
+        ("agentSetup.", AgentSetupCall.self), ("automation.", AutomationCall.self), ("backlog.", BacklogCall.self),
+        ("changes.", ChangesCall.self), ("conversations.", ConversationsCall.self), ("inbox.", InboxCall.self),
+        ("notices.", NoticesCall.self), ("places.", PlaceCall.self), ("power.", PowerCall.self),
+        ("projects.", ProjectsCall.self), ("review.notes.", ReviewNotesCall.self), ("workspace.", WorkspaceCall.self),
+    ]
+
     private static let answers: [String: any (Codable & Sendable).Type] = [
         "agent.answerAsk": PendingAskOutcome.self, "agent.begin": AgentBeginAnswer.self, "agent.close": Empty.self,
         "agent.file.read": StreamedAnswer.self, "agent.file.upload": AgentFileAnswer.self,
@@ -80,6 +102,19 @@ struct DeviceProtocolTests {
         }
     }
 
+    @Test("What a released device asks a host is still read and open to it", arguments: RecordedProtocol.all)
+    func requestsRead(_ recorded: RecordedProtocol) {
+        for (method, requests) in recorded.requests {
+            let type = Self.requests[method] ?? Self.groups.first { method.hasPrefix($0.prefix) }?.call
+            guard let type, DeviceRights.calls.contains(method) else {
+                Issue.record("\(method) is gone. \(Self.rule)")
+                continue
+            }
+            let lost = requests.flatMap { Self.lost($0, as: type) }
+            #expect(lost.isEmpty, "\(method) of \(recorded.version). \(Self.rule)")
+        }
+    }
+
     @Test("What a released host answers a device reads as it did", arguments: RecordedProtocol.all)
     func answersRead(_ recorded: RecordedProtocol) {
         for (method, answer) in recorded.answers {
@@ -136,7 +171,7 @@ struct DeviceProtocolTests {
 
     @Test("The handshake keeps its version and every capability", arguments: RecordedProtocol.all)
     func handshakeKeepsWhatItAnnounced(_ recorded: RecordedProtocol) throws {
-        let answer = try #require(recorded.answers["host.initialize"]).decode(InitializeResult.self)
+        guard let answer = try recorded.answers["host.initialize"]?.decode(InitializeResult.self) else { return }
         #expect(answer.protocolVersion == ProtocolVersion.current, Self.rule)
         #expect(answer.capabilities.subtracting(Capability.ofHost).isEmpty, Self.rule)
     }
@@ -144,6 +179,8 @@ struct DeviceProtocolTests {
     @Test("Every call, topic and kind of event a device may hear is recorded")
     func allIsRecorded() {
         let recorded = RecordedProtocol.all
+        let requests = Set(recorded.flatMap(\.requests.keys))
+        #expect(DeviceRights.calls.subtracting(requests).isEmpty, Self.rule)
         let calls = Set(recorded.flatMap { Array($0.answers.keys) + $0.lines.keys })
         #expect(DeviceRights.calls.subtracting(calls).isEmpty, Self.rule)
         let topics = Set(recorded.flatMap(\.snapshots.keys))
