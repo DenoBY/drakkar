@@ -21,7 +21,7 @@ package enum ProjectNotice: Sendable, Hashable {
     case removedMerged(title: String, into: String, undo: DeleteUndo)
     /// Clean up moved an agent row's clean copies to the trash: `Deleted 28 clean agent worktrees`,
     /// with the copies that changed since the confirmation and stayed, and Undo while they are there.
-    case removedCopies(title: String, detail: String?, undo: DeleteUndo)
+    case removedCopies(title: String, detail: String?, isPartial: Bool, undo: DeleteUndo)
     /// What a rename in the Files tree did to the references of what it renamed.
     case fileRename(FileRenameOutcome)
     /// What Send to <machine> of the Files tree did.

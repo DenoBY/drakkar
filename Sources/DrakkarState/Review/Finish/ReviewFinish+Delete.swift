@@ -206,7 +206,7 @@ extension ReviewFinish {
             notice = .deleted(
                 title: "\(undo.name) not restored",
                 detail: "Not connected to its machine. Undo again once it is back.",
-                teardownFailed: false,
+                kind: .notRestored,
                 output: nil,
                 undo: undo
             )
@@ -223,12 +223,13 @@ extension ReviewFinish {
     ///
     /// A teardown readied for the trash runs at the purge, so a reason it will not run is told in the
     /// future tense; one that ran because a folder was erased instead tells how it ended.
-    func report(_ result: RemovalResult, name: String, target: String, undo: DeleteUndo?) -> Bool {
+    func report(_ result: RemovalResult, name: String, target: String, byAgent: Bool, undo: DeleteUndo?) -> Bool {
         var title: String?
         // After Undo the agent's edit is not where it was: it says where to look.
         var details = result.steps.compactMap(\.setAside).map { "\($0.file) moved to \($0.folder)/." }
         var stopped: String?
         var teardownFailed = false
+        var isPartial = false
         var output: TeardownOutput?
         var undo = undo
         undo?.teardownWaits = result.steps.contains { $0.outcome == .teardownAtPurge }
@@ -238,20 +239,24 @@ extension ReviewFinish {
                 let told = Self.teardownReport(outcome, name: name, trashed: undo != nil)
                 title = title ?? told.title
                 teardownFailed = teardownFailed || told.failed
+                isPartial = true
                 details.append(told.detail)
                 output = told.output ?? output
             case (.deleteBranch(let branch, _), .failed(let reason)):
                 title = title ?? "Deleted \(name); a branch stays"
                 details.append("\(branch) not deleted: \(reason)")
+                isPartial = true
             case (.keepBranch(let branch, _), .keptBranch(let commits)):
                 title = title ?? "Deleted \(name); a branch stays"
                 let only =
                     commits > 0 ? ", " + plural(commits, "commit is", "commits are") + " only there" : ""
                 details.append("\(branch) is not merged into \(target)\(only).")
+                isPartial = true
             case (let step, .failed(let reason)) where !step.continuesOnFailure:
                 stopped = reason
             case (.dropStaleEntry(let url), .failed(let reason)):
                 details.append("git's entry for \(url.lastPathComponent) stays: \(reason)")
+                isPartial = true
             default:
                 break
             }
@@ -260,11 +265,13 @@ extension ReviewFinish {
             notice = .failure(title: "\(name) not deleted", detail: ([stopped] + details).joined(separator: " "))
             return false
         }
+        let kind: DeletedKind =
+            teardownFailed ? .teardownFailed : isPartial ? .partial : byAgent ? .byAgent : .byUser
         if let title {
             notice = .deleted(
                 title: title,
                 detail: details.joined(separator: " "),
-                teardownFailed: teardownFailed,
+                kind: kind,
                 output: output,
                 undo: undo
             )
@@ -272,7 +279,7 @@ extension ReviewFinish {
             notice = .deleted(
                 title: "\(name) deleted",
                 detail: details.joined(separator: " "),
-                teardownFailed: false,
+                kind: kind,
                 output: nil,
                 undo: undo
             )

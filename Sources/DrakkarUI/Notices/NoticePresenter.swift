@@ -167,7 +167,7 @@ package final class NoticePresenter {
             action = undo(deletion.name, of: notice) { [store] in try await store.automations.undoDelete(deletion) }
         case .filesDeleted(let deletion):
             action = undo(deletion.name, of: notice) { [store] in try await store.automations.undoDelete(deletion) }
-        case .connectionDeleted(let name, _):
+        case .connectionDeleted(let name, _, _):
             action = undo(name, of: notice) { [store] in try await store.connections.undoDelete(name) }
         case .bound(let change):
             action = undo(change.shownName, of: notice) { [store] in try await store.connections.undoBinding(change) }

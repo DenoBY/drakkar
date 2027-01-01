@@ -265,7 +265,7 @@ struct SetupApprovalEndToEndTests {
         try await delete(workspace)
         #expect(!disk.exists(workspace.path))
         #expect(!FileManager.default.fileExists(atPath: mark))
-        guard case .deleted(_, let detail, false, _, let undo?) = review.notice else {
+        guard case .deleted(_, let detail, .byUser, _, let undo?) = review.notice else {
             Issue.record("expected the deletion with Undo, got \(String(describing: review.notice))")
             return
         }

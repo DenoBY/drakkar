@@ -136,12 +136,12 @@ struct TrySetupPinTests {
             return true
         }
         #expect(await eventually(shown), sourceLocation: sourceLocation)
-        guard case .deleted(let title, let detail, let teardownFailed, _, let undo)? = review.notice else {
+        guard case .deleted(let title, let detail, let kind, _, let undo)? = review.notice else {
             Issue.record("No Delete notice: \(String(describing: review.notice))", sourceLocation: sourceLocation)
             return
         }
         #expect(title == "\(name) deleted", sourceLocation: sourceLocation)
-        #expect(detail.isEmpty && !teardownFailed, sourceLocation: sourceLocation)
+        #expect(detail.isEmpty && kind == .byAgent, sourceLocation: sourceLocation)
         let batch = try #require(undo, sourceLocation: sourceLocation)
         #expect(batch.name == name, sourceLocation: sourceLocation)
         #expect(fixture.disk.app.workspaceTrash.trash.holds(batch.batch), sourceLocation: sourceLocation)

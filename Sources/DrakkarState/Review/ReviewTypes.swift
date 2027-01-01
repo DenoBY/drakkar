@@ -924,6 +924,14 @@ package nonisolated struct TeardownOutput: Sendable, Hashable {
     package var text: String
 }
 
+package nonisolated enum DeletedKind: Sendable, Hashable {
+    case byUser
+    case byAgent
+    case partial
+    case teardownFailed
+    case notRestored
+}
+
 /// A notice Review shows at the bottom right of the window.
 package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// Push branch went through.
@@ -954,11 +962,7 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// read, would have gone with the folder. Open in Review shows `workspace`, the worktree that holds
     /// them (the merged one, or a copy inside it), at `file` when one is known.
     case keptAgentFiles(title: String, detail: String, workspace: URL, file: String?)
-    /// Delete went through: `ws-3 deleted`, or with something to tell, such as a branch that stays or why
-    /// the teardown won't run at the purge; `teardownFailed` when the project's teardown ran and failed
-    /// because the folder was erased instead of trashed, `output` what that teardown printed (`nil` when
-    /// it printed nothing). `undo` is `nil` when the folders were erased, not trashed.
-    case deleted(title: String, detail: String, teardownFailed: Bool, output: TeardownOutput?, undo: DeleteUndo?)
+    case deleted(title: String, detail: String, kind: DeletedKind, output: TeardownOutput?, undo: DeleteUndo?)
     /// Blocks of changes went back: `Change rolled back`, `daemon/conn.py · lines 52–53 as in HEAD`.
     case rolledBack(title: String, detail: String)
     /// Nothing was rolled back: the file changed on disk since its diff was shown; the diff reloads.

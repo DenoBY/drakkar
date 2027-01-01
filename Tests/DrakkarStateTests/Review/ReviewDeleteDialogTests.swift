@@ -132,13 +132,13 @@ struct ReviewDeleteDialogTests {
         let steps = plans(opened).first ?? []
         #expect(steps.firstIndex(of: .teardown(facts.removed.path)) == 1)
         #expect(removedFolders(opened) == ["agent-1", opened.workspace.path.lastPathComponent])
-        guard case .deleted(let title, let detail, let teardownFailed, let output, _) = opened.review.notice else {
+        guard case .deleted(let title, let detail, let kind, let output, _) = opened.review.notice else {
             Issue.record("expected a teardown notice, got \(String(describing: opened.review.notice))")
             return
         }
         let name = opened.workspace.name
         #expect(title == "Deleted \(name) · teardown failed")
-        #expect(teardownFailed)
+        #expect(kind == .teardownFailed)
         #expect(detail.contains("code 1"))
         #expect(detail.contains("No such container"))
         #expect(output == TeardownOutput(workspace: name, text: "No such container"))
@@ -163,12 +163,12 @@ struct ReviewDeleteDialogTests {
         let steps = plans(opened).first ?? []
         #expect(steps.contains(.keepBranch(opened.branch, uniqueCommits: 2)))
         #expect(!steps.contains { if case .deleteBranch = $0 { true } else { false } })
-        guard case .deleted(let title, _, let teardownFailed, _, _) = opened.review.notice else {
+        guard case .deleted(let title, _, let kind, _, _) = opened.review.notice else {
             Issue.record("expected a kept-branch notice, got \(String(describing: opened.review.notice))")
             return
         }
         #expect(title == "Deleted \(opened.workspace.name); a branch stays")
-        #expect(!teardownFailed)
+        #expect(kind == .partial)
     }
 
     @Test("The dialog's ticks take a copy's work and the branches of the workspace and its copy")
@@ -268,7 +268,7 @@ struct ReviewDeleteDialogTests {
         await opened.review.finish.runDelete(choice: facts.defaultChoice)
         #expect(!opened.disk.exists(path))
         #expect(opened.review.dialog == nil)
-        guard case .deleted(let title, _, false, _, let undo?)? = opened.review.notice else {
+        guard case .deleted(let title, _, .byUser, _, let undo?)? = opened.review.notice else {
             Issue.record("expected the deleted notice with Undo, got \(String(describing: opened.review.notice))")
             return
         }

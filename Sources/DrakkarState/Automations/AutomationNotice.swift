@@ -22,7 +22,7 @@ package enum AutomationNotice: Sendable, Hashable {
     /// Files or a skill of an automation went to the Trash; `Undo` brings them back.
     case filesDeleted(AutomationFilesDeletion)
     /// A connection was deleted; `Undo` brings it back, and the automations it stopped go on.
-    case connectionDeleted(name: String, stopped: [String])
+    case connectionDeleted(name: String, stopped: [String], byAgent: Bool)
     /// A folder or a connection was bound anew, which stopped automations; `Undo` binds it back.
     case bound(ConnectionBindingChange)
     /// A connection moved into a folder bound to a project, which stopped automations of others; `Undo` moves it back.
@@ -45,7 +45,7 @@ package enum AutomationNotice: Sendable, Hashable {
         case .inboxDeletedItems(let group): group.words("Deleted")
         case .deleted(let deletion): ("Deleted \(deletion.name)", "Its folder went to the Trash.")
         case .filesDeleted(let deletion): ("Deleted \(deletion.name)", deletion.detail)
-        case .connectionDeleted(let name, let stopped):
+        case .connectionDeleted(let name, let stopped, _):
             ("Deleted \(name)", stopped.isEmpty ? nil : "\(stopped.joined(separator: ", ")) stopped.")
         case .bound(let change):
             (
@@ -68,9 +68,8 @@ package enum AutomationNotice: Sendable, Hashable {
 
     var isRemovalByUser: Bool {
         switch self {
-        case .archived, .inboxDeleted, .archivedItems, .inboxDeletedItems, .deleted, .filesDeleted,
-            .connectionDeleted:
-            true
+        case .archived, .inboxDeleted, .archivedItems, .inboxDeletedItems, .deleted, .filesDeleted: true
+        case .connectionDeleted(_, _, let byAgent): !byAgent
         case .changed, .inboxItem, .callFailed, .signInExpired, .bound, .movedIntoBound: false
         }
     }
@@ -79,8 +78,9 @@ package enum AutomationNotice: Sendable, Hashable {
     var awaitsReaction: Bool {
         switch self {
         case .changed, .inboxItem, .callFailed, .signInExpired: true
-        case .archived, .inboxDeleted, .archivedItems, .inboxDeletedItems, .deleted, .filesDeleted,
-            .connectionDeleted, .bound, .movedIntoBound:
+        case .connectionDeleted(_, _, let byAgent): byAgent
+        case .archived, .inboxDeleted, .archivedItems, .inboxDeletedItems, .deleted, .filesDeleted, .bound,
+            .movedIntoBound:
             false
         }
     }

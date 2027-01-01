@@ -259,7 +259,7 @@ extension ReviewGroupFinish {
         } catch {
             return GroupMergeAsk(done: GroupMergeDone(refusal: ErrorText.of(error)), delete: delete)
         }
-        if deleteAfter { askDeleteAfter(delete, of: facts.workspace, group: group) }
+        if deleteAfter { askDeleteAfter(delete, of: facts.workspace, group: group, byAgent: false) }
         // Closing the dialog from here on stops the merge up to right before git.
         let id = UUID()
         let params = GroupMergeParams(
@@ -485,9 +485,14 @@ extension ReviewGroupFinish {
 
     /// Follows the Delete `id` after the merge of `workspace` of several repositories until the host answers: the window
     /// runs it as the dialog's Delete, for an agent's merge too, as the merge went in.
-    private func askDeleteAfter(_ id: UUID, of workspace: WorkspaceModel, group: WorkspaceGroup) {
+    private func askDeleteAfter(_ id: UUID, of workspace: WorkspaceModel, group: WorkspaceGroup, byAgent: Bool) {
         finish.askedInHost.insert(id)
-        finish.deletingInHost[id] = DeletingInHost(workspace: workspace, group: group, byUser: true)
+        finish.deletingInHost[id] = DeletingInHost(
+            workspace: workspace,
+            group: group,
+            byUser: true,
+            byAgent: byAgent
+        )
     }
 
     /// Shows the Delete this Mac's host ran after a merge that went in whole: the removal with Undo, why the workspace
@@ -523,7 +528,7 @@ extension ReviewGroupFinish {
             report.kept = refusal.reason
         case .removed(let removal):
             notice = nil
-            await show(removal, of: workspace, group: group, retired: retired?.folders)
+            await show(removal, of: workspace, group: group, retired: retired?.folders, byAgent: caller != nil)
             var undo: DeleteUndo?
             var kept: String?
             switch notice {
@@ -607,7 +612,9 @@ extension ReviewGroupFinish {
         if claims != nil {
             groupConflicts[ReviewStore.key(workspace)] = nil
             change = await told(change, of: workspace, group: group, caller: caller, id: delete)
-            if deleteAfter, change.merge != nil { askDeleteAfter(delete, of: workspace, group: group) }
+            if deleteAfter, change.merge != nil {
+                askDeleteAfter(delete, of: workspace, group: group, byAgent: true)
+            }
         }
         let answer: AgentToolAnswer
         do throws(HostError) {

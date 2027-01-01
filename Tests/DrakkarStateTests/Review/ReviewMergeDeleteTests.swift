@@ -117,12 +117,12 @@ struct ReviewMergeDeleteTests {
         await opened.review.finish.beginMerge(opened.workspace)
         await opened.review.finish.runMerge(.mergeCommit, deleteAfter: true)
         #expect(removedFolders(opened) == ["agent-1", opened.workspace.path.lastPathComponent])
-        guard case .deleted(let title, _, let teardownFailed, _, _) = opened.review.notice else {
+        guard case .deleted(let title, _, let kind, _, _) = opened.review.notice else {
             Issue.record("expected the teardown notice, got \(String(describing: opened.review.notice))")
             return
         }
         #expect(title == "Deleted \(opened.workspace.name) · teardown failed")
-        #expect(teardownFailed)
+        #expect(kind == .teardownFailed)
 
         let plain = try await open(copy: true)
         await plain.review.finish.beginMerge(plain.workspace)

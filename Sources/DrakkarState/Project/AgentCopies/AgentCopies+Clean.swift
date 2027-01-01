@@ -366,6 +366,7 @@ extension AgentCopies {
         delegate?.notice = .removedCopies(
             title: "Deleted \(name)",
             detail: detail,
+            isPartial: !failed.isEmpty || !changed.isEmpty,
             undo: DeleteUndo(batch: batch, name: name)
         )
     }

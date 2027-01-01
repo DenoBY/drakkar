@@ -126,9 +126,9 @@ struct NoticeCenterTests {
 
     // MARK: - Timers and missed
 
-    @Test("An agent's delete whose Undo runs out goes to the history missed")
+    @Test("A delete not of the user whose Undo runs out goes to the history missed")
     func expiredUndoIsMissed() {
-        post(backlog(.deleted, "Old task"))
+        post(undoNotice())
         advance(7.9)
         #expect(stack.count == 1)
         advance(0.2)
@@ -138,19 +138,23 @@ struct NoticeCenterTests {
         #expect(center.missedCount == 1)
     }
 
-    @Test("What the user removed goes to the history read, its Undo live; a teardown that failed is missed")
+    @Test("What the user removed goes to the history read, its Undo live; an agent's or a partial one is missed")
     func removalByUserIsNotMissed() {
-        func deleted(teardownFailed: Bool) -> NoticeContent {
-            let undo = DeleteUndo(batch: UUID(), name: "ws-3")
-            return .review(
-                .deleted(title: "ws-3 deleted", detail: "", teardownFailed: teardownFailed, output: nil, undo: undo)
-            )
+        let undo = DeleteUndo(batch: UUID(), name: "ws-3")
+        func deleted(_ kind: DeletedKind) -> NoticeContent {
+            .review(.deleted(title: "ws-3 deleted", detail: "", kind: kind, output: nil, undo: undo))
+        }
+        func cleaned(isPartial: Bool) -> NoticeContent {
+            .project(.removedCopies(title: "Deleted 2", detail: nil, isPartial: isPartial, undo: undo))
+        }
+        func disconnected(byAgent: Bool) -> NoticeContent {
+            .automation(.connectionDeleted(name: "db", stopped: [], byAgent: byAgent))
         }
         let task = BacklogTask(number: 1, title: "Old task", createdAt: Date())
         let removals: [NoticeContent] = [
-            undoNotice(), deleted(teardownFailed: false), .tasksDeleted([BacklogNotice.Item(task: task, index: 0)]),
+            deleted(.byUser), cleaned(isPartial: false), .tasksDeleted([BacklogNotice.Item(task: task, index: 0)]),
             .automation(.archived(item: UUID(), title: "Logs", clearsAnswer: false)),
-            .automation(.connectionDeleted(name: "db", stopped: [])),
+            disconnected(byAgent: false),
         ]
         for removal in removals {
             let id = post(removal)
@@ -160,9 +164,14 @@ struct NoticeCenterTests {
             #expect(center.notice(id).map { center.actionsLive($0) } == true)
         }
         #expect(center.missedCount == 0)
-        post(deleted(teardownFailed: true))
-        advance(8.1)
-        #expect(center.missedCount == 1)
+        let waits =
+            [DeletedKind.byAgent, .partial, .teardownFailed, .notRestored].map(deleted)
+            + [cleaned(isPartial: true), disconnected(byAgent: true), undoNotice()]
+        for (index, waiting) in waits.enumerated() {
+            post(waiting)
+            advance(8.1)
+            #expect(center.missedCount == index + 1)
+        }
     }
 
     @Test("Deleted branches are read only when git refused none and some went")

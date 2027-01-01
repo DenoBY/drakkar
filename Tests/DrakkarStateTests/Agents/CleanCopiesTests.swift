@@ -23,7 +23,7 @@ struct CleanCopiesTests {
     }
 
     private func undo(of project: ProjectStore) -> DeleteUndo? {
-        guard case .removedCopies(_, _, let undo) = project.notice else {
+        guard case .removedCopies(_, _, _, let undo) = project.notice else {
             Issue.record("expected a removed-copies notice, got \(String(describing: project.notice))")
             return nil
         }
@@ -111,7 +111,7 @@ struct CleanCopiesTests {
         #expect(!disk.exists(first) && !disk.exists(second))
         #expect(disk.exists(late))
         #expect(project.agentWorktrees(of: project.main).map(\.folderName) == ["wf_aaa-3"])
-        guard case .removedCopies(let title, let detail, _) = project.notice else {
+        guard case .removedCopies(let title, let detail, true, _) = project.notice else {
             Issue.record("expected a removed-copies notice, got \(String(describing: project.notice))")
             return
         }
@@ -264,7 +264,7 @@ struct CleanCopiesTests {
         await project.agentCopies.runCleanup(plan)
         #expect(!disk.exists(stale))
         #expect(disk.exists(live) && disk.exists(foreign))
-        guard case .removedCopies(let title, _, _) = project.notice else {
+        guard case .removedCopies(let title, _, false, _) = project.notice else {
             Issue.record("expected a removed-copies notice, got \(String(describing: project.notice))")
             return
         }

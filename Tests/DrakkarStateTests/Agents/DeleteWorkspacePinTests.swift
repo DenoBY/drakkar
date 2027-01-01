@@ -294,7 +294,7 @@ struct DeleteWorkspacePinTests {
                 + "stays, as Drakkar's settings say."
         )
         #expect(!fixture.disk.exists(fixture.workspace.path))
-        guard case .deleted(let title, let detail, false, _, let undo?)? = fixture.review.notice else {
+        guard case .deleted(let title, let detail, .byAgent, _, let undo?)? = fixture.review.notice else {
             Issue.record("expected the deleted notice with Undo, got \(String(describing: fixture.review.notice))")
             return
         }
