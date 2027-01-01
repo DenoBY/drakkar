@@ -22,6 +22,8 @@ package struct ListedDevice: Identifiable, Hashable, Sendable {
         name = DevicesWords.name(device.name, kind: device.kind)
     }
 
+    package var isTablet: Bool { kind == .iPad }
+
     package var canBeRemoved: Bool {
         if case .paired = standing { true } else { false }
     }

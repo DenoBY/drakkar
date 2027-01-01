@@ -71,7 +71,8 @@ nonisolated private struct SampleDevices: DevicesHost {
         case "first", "damaged", "unreadable": return []
         case "standings":
             return [
-                phone, device("iPad Pro", .iPad, seen: 5 * 60), device("iPhone 15", seen: 30 * hour), old,
+                phone, device("iPad Pro (11-inch) (3rd generation)", .iPad, seen: 5 * 60),
+                device("iPhone 15", seen: 30 * hour), old,
                 device("iPhone Air", seen: nil), device("", DeviceKind(rawValue: "Vision"), seen: 3 * hour),
             ]
         case "full": return (1...DeviceLimits.devices).map { device("iPhone \($0)", seen: 24 * hour) }

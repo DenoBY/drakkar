@@ -43,8 +43,12 @@ package enum DevicesWords {
     // MARK: - The list
 
     static func name(_ name: String, kind: DeviceKind) -> String {
-        guard name.isEmpty else { return name }
+        guard name.isEmpty else { return shortModel(name) }
         return [.iPhone, .iPad].contains(kind) ? kind.word : "Device"
+    }
+
+    private static func shortModel(_ name: String) -> String {
+        name.replacing(/\ \(\d+\w+ generation\)/, with: "").replacing(/\(([\d.]+-inch)\)/) { $0.1 }
     }
 
     static func line(_ device: PairedDevice, now: Date, calendar: Calendar = .current) -> String {

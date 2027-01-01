@@ -36,6 +36,17 @@ struct DevicesWordsTests {
         #expect(DevicesWords.line(device(seen: seconds), now: now, calendar: calendar) == "Last seen \(words)")
     }
 
+    @Test(
+        arguments: [
+            ("iPad Pro (11-inch) (3rd generation)", "iPad Pro 11-inch"),
+            ("iPad Pro (12.9-inch) (6th generation)", "iPad Pro 12.9-inch"), ("iPad (10th generation)", "iPad"),
+            ("iPad Air 11-inch (M3)", "iPad Air 11-inch (M3)"), ("iPhone 17", "iPhone 17"), ("", "iPad"),
+        ]
+    )
+    func modelIsNamedWithoutItsGeneration(_ model: String, _ name: String) {
+        #expect(DevicesWords.name(model, kind: .iPad) == name)
+    }
+
     @Test func connectedAndNeverConnected() {
         #expect(DevicesWords.line(device(isConnected: true, seen: 900), now: now, calendar: calendar) == "Connected")
         #expect(

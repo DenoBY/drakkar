@@ -66,7 +66,8 @@ private struct DeviceRow: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Space.s12) {
-            SettingsIcon(.phone).icon(size: DevicesSettingsMetrics.rowIcon, color: Theme.Color.textMuted.color)
+            SettingsIcon(device.isTablet ? .tablet : .phone)
+                .icon(size: DevicesSettingsMetrics.rowIcon, color: Theme.Color.textMuted.color)
             VStack(alignment: .leading, spacing: 0) {
                 Text(device.name)
                     .font(fonts.font(DesignTokens.Text.bodyStrong))
