@@ -179,6 +179,46 @@ struct CopyOwnerTests {
         #expect(kept.map { Array($0.values) } == [cleared])
     }
 
+    @Test func aCopyWithoutAMarkerWorksWhileASubagentWorksInIt() async throws {
+        let fixture = try await fixture()
+        let git = "git worktree add -b beside ../beside"
+        try command(.preToolUse, git, in: fixture.second, fixture)
+        let path = try await addByHand("beside", in: "..", fixture)
+        let neighbour = try await addByHand("beside-2", in: "..", fixture)
+        try command(.postToolUse, git, in: fixture.second, fixture)
+        await fixture.project.refreshGit()
+        let copies = fixture.project.agentWorktrees.values.joined()
+        let copy = try #require(copies.first { PathKey.normalized($0.path) == PathKey.normalized(path) })
+        let other = try #require(copies.first { PathKey.normalized($0.path) == PathKey.normalized(neighbour) })
+        let pane = try fixture.pane(of: fixture.first)
+        func tell(_ name: ClaudeHookEvent.Name, tool: String? = nil, file: String? = nil) throws {
+            fixture.disk.app.handle(
+                ClaudeHookEvent(
+                    name: name,
+                    sessionID: try #require(pane.sessionID),
+                    agentID: pane.agentID,
+                    subagentID: "a1",
+                    toolName: tool,
+                    toolInput: file.map { .init(filePath: $0) }
+                )
+            )
+        }
+        fixture.disk.app.handle(
+            ClaudeHookEvent(
+                name: .stop,
+                sessionID: Self.secondSession,
+                agentID: try fixture.pane(of: fixture.second).agentID
+            )
+        )
+        #expect(fixture.project.agentCopies.copyState(of: copy) == .clean)
+        try tell(.subagentStart)
+        try tell(.postToolUse, tool: "Edit", file: path.appending(path: "a/b.txt").path(percentEncoded: false))
+        #expect(fixture.project.agentCopies.copyState(of: copy) == .working)
+        #expect(fixture.project.agentCopies.copyState(of: other) == .clean)
+        try tell(.subagentStop)
+        #expect(fixture.project.agentCopies.copyState(of: copy) == .clean)
+    }
+
     @Test("A copy an agent adds beside the repository stands under its tab")
     func addedOutsideAgentsFolders() async throws {
         let fixture = try await fixture()

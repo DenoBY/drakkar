@@ -172,6 +172,36 @@ struct AgentWorktreesTests {
         #expect(FileManager.default.fileExists(atPath: copy.appending(path: "README.md").path(percentEncoded: false)))
     }
 
+    @Test(arguments: machines)
+    func worktreeAnAgentWorksInIsToldAsWorkingUntilItsTurnEnds(role: HostEngine.Role) async throws {
+        let stand = try await WorkspaceOnDevice(role: role)
+        try await stand.startAgent()
+        let copy = try await Self.addByCommand("byHand", heardOf: "s1", on: stand)
+        func states() async throws -> [AgentWorktree.State] {
+            try await stand.projects.agentWorktrees(under: stand.address).map(\.state)
+        }
+        var heard = await stand.phone.events([.workspaces, .agents]).makeAsyncIterator()
+        _ = try await heard.next()
+        var toldFolders: [String] = []
+        func awaitNews() async throws {
+            while case .event(let event) = try await heard.next() {
+                if case .agentNotice(.event(let told), _) = event.body { toldFolders += told.workFolders ?? [] }
+                if case .changed(.workspaces, HostEngine.worktreeWorkKind, _) = event.body {
+                    #expect(event.key == PathKey.plain(stand.repository.url))
+                    return
+                }
+            }
+        }
+        #expect(try await states() == [.clean])
+        await stand.tell(.edits(copy.appending(path: "README.md").path(percentEncoded: false)))
+        try await awaitNews()
+        #expect(try await states() == [.working])
+        await stand.tell(.turnEnded("Done"))
+        try await awaitNews()
+        #expect(try await states() == [.clean])
+        #expect(toldFolders.isEmpty)
+    }
+
     @Test func manyAsksAtOnceReadOnce() async throws {
         let processes = RecordingProcesses()
         let stand = try await WorkspaceOnDevice(role: .server, processes: processes)

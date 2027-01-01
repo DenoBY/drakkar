@@ -143,6 +143,22 @@ package enum DeviceRights {
         }
     }
 
+    package static func changed(_ event: HostEvent, telling body: HostEventBody) -> HostEvent? {
+        guard case .agentNotice(.event(var agentEvent), let source) = body, agentEvent.workFolders != nil else {
+            return nil
+        }
+        agentEvent.workFolders = nil
+        let told = HostEventBody.agentNotice(.event(agentEvent), source: source)
+        return try? HostEvent(
+            hostId: event.hostId,
+            seq: event.seq,
+            key: event.key,
+            body: told,
+            at: event.at,
+            runId: event.runId
+        )
+    }
+
     package static func mayHear(_ body: HostEventBody) -> Bool {
         switch body {
         case .agentNotice, .notice, .awake, .askAppeared, .askClosed, .workspaceListed, .changed, .servers,

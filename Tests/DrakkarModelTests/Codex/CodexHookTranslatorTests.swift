@@ -176,6 +176,19 @@ struct CodexHookTranslatorTests {
         #expect(try translator.translate(Self.hook(CodexHookSamples.preToolUseBash))?.worktreeAdd == nil)
     }
 
+    @Test func foldersOfPatchesAndCommandsAreTold() throws {
+        let translator = Translator()
+        let patch =
+            #"*** Begin Patch\n*** Update File: /p/app-5/a.swift\n*** Add File: /p/app-5/b/c.swift\n*** End Patch"#
+        let patched = #""tool_name":"apply_patch","tool_input":{"command":"\#(patch)"}"#
+        #expect(
+            try translator.translate(Self.event("PostToolUse", patched))?.workFolders == ["/p/app-5", "/p/app-5/b"]
+        )
+        let command = #""tool_name":"Bash","tool_input":{"command":"git -C /p/app-5 commit -am x"}"#
+        #expect(try translator.translate(Self.event("PreToolUse", command))?.workFolders == ["/p/app-5"])
+        #expect(try translator.translate(Self.event("PostToolUse", command))?.workFolders == nil)
+    }
+
     @Test(
         "An unknown event tells nothing, and fields of another shape cost only themselves",
         arguments: [

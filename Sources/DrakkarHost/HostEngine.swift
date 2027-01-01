@@ -691,7 +691,7 @@ package actor HostEngine {
                         hostId: identity.hostId,
                         head: journal.head,
                         snapshots: nil,
-                        events: events.filter { client.peer.mayHear($0.body) },
+                        events: events.filter { client.peer.mayHear($0.body) }.map(client.peer.told),
                         runId: runId
                     )
                     // A tail longer than an RPC frame goes as the snapshots, as after a gap in the journal: the client
@@ -773,10 +773,10 @@ package actor HostEngine {
         if topic == .preferences { flows.preferencesChanged(ofProject: key, on: self) }
         if topic == .agents { turns.beats.told(of: key) }
         guard let event = try? journal.append(key: key, body: body, at: Timestamp(Date())),
-            let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
+            let told = ToldEvent(event, telling: body)
         else { return }
         for client in clients.values where client.topics.contains(topic) && client.peer.mayHear(body) {
-            try? client.connection.sendRPC(json)
+            try? client.connection.sendRPC(told.json(for: client.peer))
         }
         pushes.take(body, key: key, on: self)
     }

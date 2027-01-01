@@ -342,8 +342,17 @@ extension AgentCopies {
         // Observed: the hooks' news reaches the rows through it.
         _ = app.subagentsApp.subagentRuns
         let activity = app.subagentsApp.subagentActivity
-        guard let marker = subagentMarker(of: copy) else { return activity.runsWorkflowAgent(at: copy.path) }
+        guard let marker = subagentMarker(of: copy) else {
+            return activity.runsWorkflowAgent(at: copy.path) || isWorkedIn(copy)
+        }
         return activity.mayWork(in: marker, at: copy.path, liveSessions: app.subagentsApp.liveAgentSessions)
+    }
+
+    private func isWorkedIn(_ copy: WorkspaceModel) -> Bool {
+        guard let app, case .agent = copy.kind, watch.entry(at: copy.path)?.marker == nil else { return false }
+        let host = model.services.server?.id ?? model.services.thisMacId
+        let folders = app.subagentsApp.workFolders(on: host)
+        return AgentWorkFolders.anyLies(folders, in: copy.path, outside: watch.nested(in: copy.path))
     }
 
     /// The state of an agent's copy as its row shows it: `working` while its agent works there, whatever

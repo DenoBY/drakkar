@@ -51,6 +51,7 @@ package final class PaneModel: Identifiable {
     private var shownAsk: AgentAsk?
     private var shownSessionID: String?
     private var shownExit: PaneExit?
+    private(set) var workFolders: Set<String> = []
     private var shownHoldCount = 0
     private var shownHoldNames: [String] = []
     private var shownAwaitedWake: UUID?
@@ -190,6 +191,8 @@ package final class PaneModel: Identifiable {
         if shownAsk != turn.ask { shownAsk = turn.ask }
         if shownSessionID != turn.sessionID { shownSessionID = turn.sessionID }
         if shownExit != turn.exit { shownExit = turn.exit }
+        let folders = turn.workFolders.all
+        if workFolders != folders { workFolders = folders }
         mirrorHold()
     }
 

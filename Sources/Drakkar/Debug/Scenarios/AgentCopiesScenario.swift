@@ -52,6 +52,8 @@ enum AgentCopiesScenario {
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Clean.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Files.swift",
             "Sources/DrakkarModel/Worktrees/AgentCopyState.swift",
+            "Sources/DrakkarModel/Agents/AgentWorkFolders.swift",
+            "Sources/DrakkarModel/Agents/CommandFolders.swift",
             "Sources/DrakkarState/Project/Worktrees/",
             "Sources/DrakkarState/Review/ProjectStore+ReviewTargets.swift",
             "Sources/DrakkarUI/Review/ReviewDiffTabView.swift",
@@ -238,6 +240,7 @@ enum AgentCopiesScenario {
         try await goneOnceMerged(repo: repo, window: window, project: project, pane: pane, s: s)
         try await goneOnceRenamedMerged(repo: repo, window: window, project: project, pane: pane, s: s)
         try await cleanUp(merged, window: window, s: s)
+        try await addedByCommand(repo: repo, window: window, project: project, pane: pane, s: s)
         try await filesFromWorkspace(repo: repo, window: window, project: project, s: s)
         try await beforeItsMarker(repo: repo, project: project, pane: pane, s: s)
     }
@@ -779,6 +782,93 @@ enum AgentCopiesScenario {
                 "no ⑂ row in the sidebar",
                 got: "the row"
             )
+        }
+    }
+
+    // MARK: - Added by the agent's own command
+
+    static let commandName = "feature/refund-form"
+    private static let leftName = "fix/receipt-totals"
+    private static let emptyName = "docs/refund-notes"
+
+    private static func addedByCommand(
+        repo: URL,
+        window: NSWindow,
+        project: ProjectStore,
+        pane: PaneModel,
+        s: ScenarioContext
+    ) async throws {
+        func folder(_ branch: String) -> URL {
+            s.root.url.appending(path: "shop-" + (branch.split(separator: "/").last ?? ""), directoryHint: .isDirectory)
+        }
+        let copy = folder(commandName)
+        let all = [commandName, leftName, emptyName]
+        func tell(
+            _ name: ClaudeHookEvent.Name,
+            _ tool: String? = nil,
+            _ input: ClaudeHookEvent.ToolInput? = nil,
+            by subagent: String? = "a24"
+        ) {
+            s.app.store.handle(
+                ClaudeHookEvent(
+                    name: name,
+                    sessionID: session,
+                    agentID: pane.agentID,
+                    subagentID: subagent,
+                    toolName: tool,
+                    toolInput: input
+                )
+            )
+        }
+        try await s.prepare("The agent adds three worktrees with git worktree add, one with work, and ends its turn") {
+            let adds = all.map { "git worktree add -b \($0) \(folder($0).path(percentEncoded: false))" }
+            let add = ClaudeHookEvent.ToolInput(command: adds.joined(separator: " && "))
+            tell(.preToolUse, "Bash", add, by: nil)
+            for branch in all {
+                let path = folder(branch).path(percentEncoded: false)
+                _ = try await s.disk.git(["worktree", "add", "--quiet", "-b", branch, path], in: repo)
+            }
+            tell(.postToolUse, "Bash", add, by: nil)
+            let receipt = (1...12).map { "receipt \($0)" }.joined(separator: "\n") + "\n"
+            try await s.disk.commit("Add the receipts", writing: ["receipts.txt": receipt], in: folder(leftName))
+            tell(.stop, by: nil)
+        }
+        try await s.prepare("Its subagent a24 edits a file in \(commandName) and goes on") {
+            tell(.subagentStart)
+            let file = copy.appending(path: "refund.txt")
+            try Data("name\namount\nreason\n".utf8).write(to: file)
+            tell(.postToolUse, "Write", .init(filePath: file.path(percentEncoded: false)))
+            await project.refreshGit()
+        }
+        try await s.step("Look at \(commandName) under ⑂ 3 agent worktrees while the subagent works there") {
+            let group = try s.ui.sidebarButton("3 agent worktrees", in: window)
+            if !group.isAccessibilityExpanded() { try s.user.press(group) }
+        } expect: {
+            try s.ui.statusDot("working", in: window, inside: try s.ui.sidebarButton(commandName, in: window))
+            for other in [leftName, emptyName] {
+                let row = try s.ui.sidebarButton(other, in: window)
+                let isWorking = (try? s.ui.statusDot("working", in: window, inside: row)) != nil
+                try s.check(!isWorking, "\(other) not working", got: "working")
+            }
+        }
+        await s.shot("by-command-working", of: window)
+
+        try await s.prepare("Subagent a24 stops") { tell(.subagentStop) }
+        try await s.step("Look at \(commandName) once its subagent stopped") {
+        } expect: {
+            let row = try s.ui.sidebarButton(commandName, in: window)
+            let isWorking = (try? s.ui.statusDot("working", in: window, inside: row)) != nil
+            try s.check(!isWorking, "\(commandName) not working", got: "working")
+            try s.check(s.disk.exists(copy), "the copy kept", got: "removed")
+        }
+        await s.shot("by-command-stopped", of: window)
+
+        try await s.prepare("git in a terminal removes the three worktrees") {
+            for branch in all {
+                let path = folder(branch).path(percentEncoded: false)
+                _ = try await s.disk.git(["worktree", "remove", "--force", path], in: repo)
+            }
+            await project.refreshGit()
         }
     }
 

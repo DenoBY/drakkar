@@ -17,7 +17,7 @@ enum EndlessCommand {
     static func matches(_ script: String) -> Bool {
         guard let steps = ShellSteps.read(script) else { return false }
         for step in steps {
-            let words = step.drop { isAssignment($0) || wrappers.contains($0) }
+            let words = step.words.drop { isAssignment($0) || wrappers.contains($0) }
             guard let program = words.first.map(name(of:)) else { continue }
             if !quick.contains(program) { return isEndless(program, Array(words.dropFirst())) }
         }
@@ -94,99 +94,5 @@ enum EndlessCommand {
 
     private static func name(of program: String) -> String {
         program.split(separator: "/").last.map(String.init) ?? program
-    }
-}
-
-/// The commands of a shell script that run one after another, each as its words without quotes and redirections.
-private struct ShellSteps {
-    private var steps: [[String]] = []
-    private var words: [String] = []
-    private var word: String?
-    private var skipsNextWord = false
-
-    /// - Returns: `nil` for a script with more than plain commands: a pipe, a job in the background, a subshell, a
-    ///   substitution or a here-document.
-    static func read(_ script: String) -> [[String]]? {
-        var reader = ShellSteps()
-        return reader.takes(script) ? reader.steps : nil
-    }
-
-    private mutating func takes(_ script: String) -> Bool {
-        var rest = Substring(script)
-        while let character = rest.popFirst() {
-            switch character {
-            case "'", "\"", "\\":
-                guard takesQuoted(character, from: &rest) else { return false }
-            case "`", "(", ")", "&", "|", "<", ">":
-                guard takesOperator(character, from: &rest) else { return false }
-            case "#" where word == nil: rest = rest.drop { $0 != "\n" }
-            case " ", "\t": endWord()
-            case "\n", ";": endStep()
-            default: word = (word ?? "") + String(character)
-            }
-        }
-        endStep()
-        return true
-    }
-
-    private mutating func takesQuoted(_ quote: Character, from rest: inout Substring) -> Bool {
-        if quote == "\"" { return takesDoubleQuoted(from: &rest) }
-        if quote == "\\" {
-            guard let next = rest.popFirst() else { return false }
-            if next != "\n" { word = (word ?? "") + String(next) }
-            return true
-        }
-        guard let end = rest.firstIndex(of: "'") else { return false }
-        word = (word ?? "") + rest[..<end]
-        rest = rest[rest.index(after: end)...]
-        return true
-    }
-
-    private mutating func takesOperator(_ sign: Character, from rest: inout Substring) -> Bool {
-        switch (sign, rest.first) {
-        case ("&", ">"): endWord()
-        case ("&", "&"), ("|", "|"):
-            rest.removeFirst()
-            endStep()
-        case ("<", "<"): return false
-        case ("<", _), (">", _):
-            if word?.allSatisfy(\.isNumber) == true { word = nil }
-            endWord()
-            rest = rest.drop { ">&|".contains($0) }
-            skipsNextWord = true
-        default: return false
-        }
-        return true
-    }
-
-    private mutating func takesDoubleQuoted(from rest: inout Substring) -> Bool {
-        var quoted = word ?? ""
-        while let character = rest.popFirst() {
-            switch character {
-            case "\"":
-                word = quoted
-                return true
-            case "`": return false
-            case "$" where rest.first == "(": return false
-            case "\\":
-                guard let next = rest.popFirst() else { return false }
-                quoted.append(next)
-            default: quoted.append(character)
-            }
-        }
-        return false
-    }
-
-    private mutating func endWord() {
-        guard let ended = word else { return }
-        word = nil
-        if skipsNextWord { skipsNextWord = false } else { words.append(ended) }
-    }
-
-    private mutating func endStep() {
-        endWord()
-        skipsNextWord = false
-        if !words.isEmpty { steps.append(words) }
-        words = []
     }
 }

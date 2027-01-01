@@ -155,6 +155,7 @@
                 sessionID: told.hook.chat,
                 receivedAt: now,
                 cwd: told.hook.folder.map { URL(filePath: $0, directoryHint: .isDirectory) },
+                workFolders: told.hook.files?.map { PathKey.withoutPrivate(PathKey.lexical($0 + "/..")) },
                 kind: kind
             )
         }

@@ -138,6 +138,7 @@ protocol ProjectSubagentsApp: AnyObject {
     func isAlive(_ runner: SubagentRunner) -> Bool
     var subagentRuns: Int { get }
     var liveAgentSessions: Set<String> { get }
+    func workFolders(on host: HostID) -> Set<String>
     var busyProcessCheckInterval: Duration { get }
 }
 

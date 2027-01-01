@@ -108,6 +108,7 @@ package struct ClaudeHookTranslator: Sendable {
                 receivedAt: event.receivedAt,
                 cwd: event.cwd,
                 worktreeAdd: Self.worktreeAdd(of: event),
+                workFolders: Self.workFolders(of: event),
                 tasksEndedByWake: finished.isEmpty ? nil : finished,
                 kind: $0
             )
@@ -122,6 +123,19 @@ package struct ClaudeHookTranslator: Sendable {
         case .postToolUse, .postToolUseFailure: return .ended
         default: return nil
         }
+    }
+
+    private static func workFolders(of event: ClaudeHookEvent) -> [String]? {
+        let folders: [String]
+        switch (event.name, event.toolName) {
+        case (.preToolUse, "Bash"):
+            folders = event.toolInput?.command.map { CommandFolders.worked(by: $0, in: event.cwd) } ?? []
+        case (.postToolUse, let tool?) where ToolNames.editTools.contains(tool):
+            let cwd = event.cwd.map(PathKey.lexical)
+            folders = [event.toolInput?.filePath.flatMap { CommandFolders.file($0, in: cwd) }].compactMap(\.self)
+        default: return nil
+        }
+        return folders.isEmpty ? nil : folders
     }
 
     /// Forgets what it keeps of `session`, whose process is gone without its `SessionEnd`, such as one of a
