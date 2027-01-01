@@ -246,7 +246,8 @@ extension WorkspaceTools {
         agentID: String,
         on engine: isolated some WorkspaceToolsEngine
     ) async -> String {
-        let told = await engine.groupDeleteTold(of: record).group
+        var told = await engine.groupDeleteTold(of: record).group
+        told.branchChoice = .ifMerged
         let request = GroupDeleteRequest(group: record.id, caller: agentID, told: told)
         let params = GroupDeleteParams(request: request, id: UUID())
         let done = await engine.groupDelete(params, origin: "")
@@ -279,10 +280,11 @@ extension WorkspaceTools {
         agentID: String,
         on engine: isolated some WorkspaceToolsEngine
     ) async -> String {
-        guard let request = await deleteRequest(of: trial, in: project, caller: agentID, on: engine) else {
+        guard var request = await deleteRequest(of: trial, in: project, caller: agentID, on: engine) else {
             let report = AgentDelete(outcome: .refused(Self.notLaidOut(project)), workspace: trial.name)
             return report.answer(undo: EngineTrash.undoWindow)
         }
+        request.told.branchChoice = .ifMerged
         let params = WorkspaceDeleteParams(request: request, id: UUID())
         let done = await engine.deleteNow(params, origin: "")
         return Self.trialDeleted(done, named: trial.name)

@@ -17,13 +17,13 @@ struct GroupSettingsToolTests {
     private static let quietSetup = #"{"setup":"true"}"#
 
     /// Tells the engine the Mac's settings of the folder's projects, the commands of `api` approved as they are.
-    private static func tellApproved(_ server: ToolServer) async throws {
+    private static func tellApproved(_ server: ToolServer, branch: BranchChoice? = nil) async throws {
         let api = server.repository.appending(path: "api", directoryHint: .isDirectory)
         let web = server.repository.appending(path: "web", directoryHint: .isDirectory)
         var approved = ProjectPreferences(root: api)
         let settings = await server.engine.maker.settings(of: api, preferences: approved)
         approved.approvedCommands = [try #require(settings.commandSource.approvable)]
-        try await server.tell(also: [approved, ProjectPreferences(root: web)])
+        try await server.tell(also: [approved, ProjectPreferences(root: web)], branch: branch)
     }
 
     @Test("workspace_settings sums up the folder's projects, and tells one project's settings when named")
@@ -91,7 +91,7 @@ struct GroupSettingsToolTests {
     @Test("try_workspace_setup in a folder makes a trial of the projects with a setup, runs them and deletes it")
     func triesTheFolder() async throws {
         let server = try await ToolServer(projects: ["api": Self.quietSetup, "web": nil])
-        try await Self.tellApproved(server)
+        try await Self.tellApproved(server, branch: .keep)
 
         let trial = await server.call(WorkspaceSettingsMCPTools.tryWorkspaceSetup)
 
@@ -99,6 +99,7 @@ struct GroupSettingsToolTests {
         #expect(trial.text.contains(#""workspace":"setup-trial-1""#), "\(trial.text)")
         #expect(trial.text.contains(#""project":"api""#) && !trial.text.contains(#""project":"web""#))
         #expect(trial.text.contains(WorkspaceSettingsWords.trialTeardown), "\(trial.text)")
+        #expect(trial.text.contains("Deleted setup-trial-1 with its branch"), "\(trial.text)")
         #expect(await server.engine.groups.load().isEmpty)
         let web = await server.call(WorkspaceSettingsMCPTools.tryWorkspaceSetup, #"{"project":"web"}"#)
         #expect(web.isError && web.text == WorkspaceSettingsWords.nothingToTry("web"), "\(web.text)")

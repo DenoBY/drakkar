@@ -300,7 +300,8 @@ struct ToolServer {
         canCreate: Bool = true,
         preferences: ProjectPreferences? = nil,
         also: [ProjectPreferences] = [],
-        mainAgent: AgentKind? = nil
+        mainAgent: AgentKind? = nil,
+        branch: BranchChoice? = nil
     ) async throws {
         _ = try await client.call(
             .agentSettings,
@@ -308,7 +309,8 @@ struct ToolServer {
                 canCreateWorkspaces: canCreate,
                 branchTypes: ["feature", "fix"],
                 projects: [preferences ?? ProjectPreferences(root: repository)] + also,
-                mainAgent: mainAgent
+                mainAgent: mainAgent,
+                deletedWorkspaceBranch: branch
             )
         )
     }
