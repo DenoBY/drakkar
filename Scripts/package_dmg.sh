@@ -1,5 +1,5 @@
 #!/bin/sh
-# Packs Drakkar.app into the installer .dmg: a volume named Drakkar whose icon is the system's disk with the logo on
+# Packs Drakkar.app into the installer .dmg: a volume named Drakkar whose icon is the system's disk with the mark on
 # it, and whose window shows the app and a link to Applications on the artwork of assets/installer. The layout is the
 # ready-made window.DS_Store, so Finder is not driven here; the file finds the artwork and the items by name, so the
 # volume, Drakkar.app, Applications and .background/background.tiff keep theirs. Signs nothing.
@@ -34,7 +34,7 @@ ditto "$APP" "$WORK/content/Drakkar.app"
 ln -s /Applications "$WORK/content/Applications"
 cp "$ASSETS/installer/background.tiff" "$WORK/content/.background/background.tiff"
 cp "$ASSETS/installer/window.DS_Store" "$WORK/content/.DS_Store"
-swift "$ASSETS/../Scripts/volume_icon.swift" "$ASSETS/logo.svg" "$WORK/volume.iconset"
+swift "$ASSETS/../Scripts/volume_icon.swift" "$ASSETS/installer/disk-mark.svg" "$WORK/volume.iconset"
 iconutil -c icns "$WORK/volume.iconset" -o "$WORK/content/.VolumeIcon.icns"
 hdiutil create -quiet -volname Drakkar -srcfolder "$WORK/content" -fs APFS -format UDRW "$WORK/stage.dmg"
 
