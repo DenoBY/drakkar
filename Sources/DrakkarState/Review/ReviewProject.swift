@@ -77,6 +77,10 @@ extension ProjectStore: ReviewStoreProject {
 
     package func returnReviewToShownCopy() { review?.returnToShownCopy() }
 
+    package func returnReviewToChatInFront() {
+        if diffInFront == nil { returnReviewToShownCopy() }
+    }
+
     func nestedWorktrees(in copy: URL) -> [String] { watch.nested(in: copy) }
 
     func tell(_ text: String, to pane: PaneModel, through center: ReviewCenter?) async -> Bool {
