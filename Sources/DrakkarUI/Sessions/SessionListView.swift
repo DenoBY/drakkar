@@ -31,6 +31,7 @@ final class SessionListView: NSView {
     var onKey: ((NSEvent) -> Bool)?
     private let scroll = ChromeScrollView()
     private let canvas: SessionListCanvas
+    private var revealsOnceLaidOut = false
 
     init(actions: SessionRowActions) {
         canvas = SessionListCanvas(actions: actions)
@@ -57,7 +58,8 @@ final class SessionListView: NSView {
 
     /// Scrolls so the selected row is in view.
     func revealSelection() {
-        guard let rect = canvas.selectedRect else { return }
+        revealsOnceLaidOut = scroll.contentView.bounds.height <= 0
+        guard !revealsOnceLaidOut, let rect = canvas.selectedRect else { return }
         canvas.scrollToVisible(rect.insetBy(dx: 0, dy: -ListHeading.height))
     }
 
@@ -75,6 +77,7 @@ final class SessionListView: NSView {
         super.layout()
         scroll.frame = bounds
         resizeCanvas()
+        if revealsOnceLaidOut { revealSelection() }
     }
 
     private func resizeCanvas() {
