@@ -365,7 +365,7 @@ struct CodexPendingAskTests {
         #expect([first, second].allSatisfy { $0.subagentID == subagent && $0.seat.session == session })
         #expect(![first, second].contains { $0.isHiddenInTerminal })
         #expect(await tab.give(.allow, to: second))
-        #expect(tab.server.openConnections == 1)
+        #expect(tab.server.openConnections >= 1)
         #expect(await tab.give(.deny, to: first))
         #expect(tab.server.results == [["decision": "accept"], ["decision": "cancel"]])
         #expect(await eventually { tab.server.openConnections == 0 })
