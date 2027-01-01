@@ -64,8 +64,11 @@ extension AppStore {
 
 extension AppStore {
     /// Places with agents that work or wait for an answer, project by project, for the quit confirmation.
+    ///
+    /// An agent on a server whose session the next launch shows again is not here: it goes on after Drakkar quits.
     package var busyPlaces: [BusyPlace] {
-        appWindows.projects.flatMap(busyPlaces(in:)) + scratch.busyPlaces + inboxPanes.busyPlaces
+        appWindows.projects.flatMap { busyPlaces(in: $0) { $0.persistedState.serverSession == nil } }
+            + scratch.busyPlaces + inboxPanes.busyPlaces
     }
 
     /// Places of one project with agents that work or wait for an answer, in the order of their first tab:
@@ -73,10 +76,22 @@ extension AppStore {
     ///
     /// An agent that waits only for the workspaces it created loses nothing: their agents count themselves.
     package func busyPlaces(in project: ProjectStore) -> [BusyPlace] {
+        busyPlaces(in: project) { _ in true }
+    }
+
+    private func busyPlaces(in project: ProjectStore, stopping isStopped: (PaneModel) -> Bool) -> [BusyPlace] {
+        project.placeGroup.flatMap { busyPlaces(ofStore: $0, stopping: isStopped) }
+    }
+
+    private func busyPlaces(ofStore project: ProjectStore, stopping isStopped: (PaneModel) -> Bool) -> [BusyPlace] {
+        let server = project.isServerPlace ? machines.serverName(of: project.place.hostId) : nil
+        let title = [project.project.name, server].compactMap(\.self).joined(separator: " · ")
         var places: [BusyPlace] = []
         var indexes: [URL: Int] = [:]
         for tab in project.tabs {
-            let busy = tab.orderedPanes.filter { $0.kind.isAgent && $0.displayStatus.closingInterrupts }
+            let busy = tab.orderedPanes.filter {
+                $0.kind.isAgent && $0.displayStatus.closingInterrupts && isStopped($0)
+            }
             guard !busy.isEmpty else { continue }
             let workspace = project.workspace(of: tab)
             let status = AgentStatus.rollup(busy.map(\.displayStatus))
@@ -88,7 +103,7 @@ extension AppStore {
             indexes[workspace.path] = places.count
             places.append(
                 BusyPlace(
-                    project: project.project.name,
+                    project: title,
                     name: workspace.isMain ? project.mainName : workspace.name,
                     kind: Self.placeKind(of: workspace, in: project),
                     agent: busy[0].kind,

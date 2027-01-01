@@ -11,6 +11,12 @@ extension HostEngine {
         turns.checksShells(ofAgent: agentID)
     }
 
+    #if DEBUG
+        package func liveStatus(ofSession session: String, by kind: AgentKind) -> AgentPresence.Status? {
+            turns.waits.live[kind]?.first { $0.sessionID == session }?.status
+        }
+    #endif
+
     package func forgetAgentSession(_ session: String) {
         turns.forgetSession(session, on: self)
     }

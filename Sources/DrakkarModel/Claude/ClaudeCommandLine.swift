@@ -2,6 +2,7 @@
 package enum ClaudeCommandLine {
     /// Adds a folder the agent may read and edit; takes several values.
     package static let addDirOption = "--add-dir"
+    package static let modelOption = "--model"
     /// The MCP config files; takes several values, so an option after them ends the list.
     package static let mcpConfigOption = "--mcp-config"
     /// A folder of a plugin.
@@ -24,6 +25,18 @@ package enum ClaudeCommandLine {
 }
 
 extension ClaudeCommandLine {
+    package static func rule(toRead path: String) -> String? {
+        let isPlain = path.unicodeScalars.allSatisfy { scalar in
+            !ruleSigns.contains(scalar) && (scalar == " " || !scalar.properties.isWhitespace)
+                && scalar.properties.generalCategory != .control && scalar.properties.generalCategory != .format
+        }
+        // Two slashes make the path of a rule absolute.
+        return path.hasPrefix("/") && isPlain ? "Read(/\(path))" : nil
+    }
+
+    /// `--allowedTools` is a list, and the path in a rule a pattern.
+    private static let ruleSigns = Set("(),*?[]{}!\\\"'`".unicodeScalars)
+
     /// The options of `claude` that start the session of `start`, without its prompt.
     package static func sessionArguments(for start: AgentStart) -> [String] {
         switch start {

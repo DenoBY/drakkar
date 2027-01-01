@@ -19,6 +19,7 @@ package struct Settings: Sendable, Hashable, Codable {
     package var checkForUpdates = true
     /// Pauses idle system sleep while an agent is working; the display can still turn off.
     package var keepAwakeWhileWorking = true
+    package var keepAwakeOnBattery = true
 
     package var interfaceFontSize: Double = 13
     package var terminalFont = DesignTokens.Font.mono
@@ -75,6 +76,8 @@ package struct Settings: Sendable, Hashable, Codable {
 }
 
 extension Settings {
+    package var keepAwake: KeepAwake { KeepAwake(enabled: keepAwakeWhileWorking, onBattery: keepAwakeOnBattery) }
+
     /// The agent that starts where neither the user, nor a tab, a conversation or an automation names one.
     package var mainAgent: AgentKind { chosenMainAgent ?? .defaultAgent }
 

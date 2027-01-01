@@ -87,6 +87,7 @@ package final class PaneView: Surface {
     private weak var terminal: TerminalView?
     private let findCard = TerminalFindCard()
     private let scroller = TerminalScroller()
+    private let cover = TerminalCoverView()
     private var loop: ObservationLoop?
 
     init(pane: PaneModel, tab: TabModel, project: ProjectStore, pool: TerminalPool, hooks: WindowHooks) {
@@ -232,6 +233,7 @@ package final class PaneView: Surface {
         setupStrip.isHidden = setup == nil
         if let setup { setupStrip.show(setup, mainAgent: project.mainAgent) }
         updateContent(project)
+        updateCover()
         needsLayout = true
     }
 
@@ -272,6 +274,11 @@ package final class PaneView: Surface {
             // Terminals of background tabs come up too; only a shown pane may take the keyboard.
             if isFocused, window != nil, !isHiddenOrHasHiddenAncestor { window?.makeFirstResponder(view) }
         }
+    }
+
+    private func updateCover() {
+        cover.show(terminal == nil ? nil : pool.cover(of: pane))
+        if !cover.isHidden, findCard.hasFocus { focusTerminal() }
     }
 
     private func makeSetupActions() -> SetupStripActions {
@@ -408,6 +415,7 @@ package final class PaneView: Surface {
         scroller.frame = NSRect(x: area.maxX - scrollerWidth, y: 0, width: scrollerWidth, height: area.height)
         typealias Dims = TerminalFindMetrics
         let width = findCard.width(fitting: area.width - Dims.trailing * 2)
+        cover.frame = area
         findCard.frame = NSRect(x: area.maxX - Dims.trailing - width, y: Dims.top, width: width, height: Dims.height)
     }
 
@@ -463,6 +471,12 @@ package final class PaneView: Surface {
         findCard.isHidden = true
         content.addSubview(scroller)
         content.addSubview(findCard)
+        content.addSubview(cover)
+        cover.onPress = { [weak self] in
+            guard let self else { return }
+            focusTerminal()
+            pool.takeBack(pane)
+        }
         findCard.onQueryChange = { [weak self] query in self?.terminal?.setSearchNeedle(query) }
         findCard.onMove = { [weak self] direction in self?.terminal?.moveSearch(direction) }
         findCard.onClose = { [weak self] in self?.closeFind() }
@@ -497,7 +511,7 @@ package final class PaneView: Surface {
     /// Edit › Find… (⌘F) in the terminal: opens find, a one-line selection becoming the query; while open,
     /// puts the keyboard in its field.
     @objc func findInFile(_ sender: Any?) {
-        guard let terminal else { return }
+        guard let terminal, cover.isHidden else { return }
         // Read before the field takes the keyboard: the terminal drops its selection when it loses it.
         let selection = terminal.singleLineSelection
         guard terminal.beginSearch() else { return }

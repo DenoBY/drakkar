@@ -234,10 +234,7 @@ enum CodexTabScenario {
         s: ScenarioContext
     ) async throws -> PaneModel {
         let row = kind.displayName
-        try await s.step("Wait for the look at the programs of the launch", within: .seconds(30)) {
-        } expect: {
-            try s.check(s.app.store.agentPrograms.isInstalled(kind), "\(row) found", got: "not looked for yet")
-        }
+        try await waitUntilFound(kind, s: s)
         try await s.step("Press ⌘T") {
             try s.user.press("t", .command, in: window)
         } expect: {
@@ -254,6 +251,14 @@ enum CodexTabScenario {
             opened = pane
         }
         return try s.found(opened, "the \(row) pane")
+    }
+
+    static func waitUntilFound(_ kind: AgentKind, s: ScenarioContext) async throws {
+        try await s.step("Wait for the look at the programs of the launch", within: .seconds(30)) {
+        } expect: {
+            let isFound = s.app.store.agentPrograms.isInstalled(kind)
+            try s.check(isFound, "\(kind.displayName) found", got: "not looked for yet")
+        }
     }
 
     static func requireStatus(_ status: AgentStatus, of pane: PaneModel, s: ScenarioContext) throws {

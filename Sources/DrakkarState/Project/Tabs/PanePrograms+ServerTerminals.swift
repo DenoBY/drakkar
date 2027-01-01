@@ -35,12 +35,25 @@ extension PanePrograms {
         }
     }
 
-    nonisolated static func close(_ session: TerminalSessionID, on client: HostClient) {
-        Task {
-            do {
-                _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: session))
-            } catch {
-                serverTerminalLog.error("The server did not end a session", error: error)
+    nonisolated static func close(
+        _ session: TerminalSessionID,
+        on client: HostClient,
+        log: DrakkarLog = serverTerminalLog
+    ) {
+        Task { [weak client] in
+            guard let connections = await client?.connections() else { return }
+            var isRepeat = false
+            for await _ in connections {
+                guard let client else { return }
+                do throws(HostError) {
+                    _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: session))
+                    return
+                } catch {
+                    if isRepeat, error == .notFound { return }
+                    log.error("The server did not end a session", error: error)
+                    guard [.offline, .outcomeUnknown].contains(error) else { return }
+                    isRepeat = true
+                }
             }
         }
     }

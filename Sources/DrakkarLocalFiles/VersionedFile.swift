@@ -87,13 +87,14 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     package let inElementFolder: Bool
     private let upgrade: @Sendable (JSONValue, Int) throws -> JSONValue
     private let kindOfVersion: @Sendable (Int) -> DataFileKind
+    private let readsOldCopies: Bool
 
     /// A file of the versions `versions` lists: written as the last, read back to the first.
     package init<Versions: DataFileVersions>(
         url: URL,
         versions: Versions.Type,
         stamp: Stamp = .field,
-        mode: mode_t? = nil,
+        mode: mode_t? = 0o600,
         temporaryFolder: URL? = nil,
         coding: Coding = .readable,
         replacesNewer: Bool = false,
@@ -115,6 +116,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         self.inElementFolder = inElementFolder
         upgrade = { try Versions.upgrade($0, from: $1) }
         kindOfVersion = { Versions.kind(ofVersion: $0) }
+        readsOldCopies = Versions.readsOldCopies
     }
 
     /// Reads the file; a broken one stays where it is, an older one is settled (``settlingOlder(_:)``).
@@ -239,6 +241,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
     /// and stays ``Found/older(version:)`` when it cannot be; a cache is written over by the next write. A caller that
     /// reads the bytes itself passes ``decode(_:)`` through it.
     package func settlingOlder(_ found: Found) -> Found {
+        if case .content(_, let version) = found { removeExpiredCopies(before: version) }
         guard case .older(let older) = found else { return found }
         switch kind(ofVersion: older) {
         case .cache:
@@ -247,6 +250,13 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
             if OlderFiles.setAside(url, version: older, hidden: inElementFolder) != nil { return .missing }
             let movedByAnother = access(url.path(percentEncoded: false), F_OK) != 0
             return movedByAnother ? .missing : found
+        }
+    }
+
+    private func removeExpiredCopies(before version: Int) {
+        guard !readsOldCopies else { return }
+        for earlier in stride(from: 1, to: version, by: 1) {
+            OlderFiles.removeExpired(sibling(marked: "v\(earlier)"))
         }
     }
 
@@ -287,7 +297,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
 
     private func decoder() -> JSONDecoder {
         let decoder = JSONDecoder()
-        if coding.dates == .iso8601 { decoder.dateDecodingStrategy = .iso8601 }
+        decoder.dateDecodingStrategy = coding.dates.decoding
         return decoder
     }
 
@@ -351,7 +361,7 @@ package struct VersionedFile<Content: Codable & Sendable>: Sendable {
         if coding.sortedKeys { formatting.insert(.sortedKeys) }
         if !coding.escapesSlashes { formatting.insert(.withoutEscapingSlashes) }
         encoder.outputFormatting = formatting
-        if coding.dates == .iso8601 { encoder.dateEncodingStrategy = .iso8601 }
+        encoder.dateEncodingStrategy = coding.dates.encoding
         do {
             return try encoder.encode(Stamped(content: content, version: statesVersion ? version : nil))
         } catch {
@@ -494,8 +504,9 @@ package struct VersionedFileCoding: Sendable, Hashable {
     /// How dates are written.
     package enum Dates: Sendable, Hashable {
         /// Seconds since 2001, JSONEncoder's default.
-        case standard
+        case secondsSince2001
         case iso8601
+        case iso8601Milliseconds
     }
 
     package var pretty: Bool
@@ -503,7 +514,7 @@ package struct VersionedFileCoding: Sendable, Hashable {
     package var escapesSlashes: Bool
     package var dates: Dates
 
-    package init(pretty: Bool, sortedKeys: Bool, escapesSlashes: Bool, dates: Dates = .standard) {
+    package init(pretty: Bool, sortedKeys: Bool, escapesSlashes: Bool, dates: Dates = .iso8601) {
         self.pretty = pretty
         self.sortedKeys = sortedKeys
         self.escapesSlashes = escapesSlashes

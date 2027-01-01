@@ -31,6 +31,7 @@ struct DeletingInHost {
     var group: WorkspaceGroup?
     /// True for a Delete the user confirmed: no working agent there keeps it, as the user went on.
     var byUser = false
+    var byAgent = false
     /// True for the Delete of a subagent's copy of the workspace of several repositories `group`, shown as the row
     /// `workspace`: the record stays.
     var copy = false
@@ -82,6 +83,7 @@ enum OthersDelete: Hashable {
 protocol HostDeletesDelegate: AnyObject {
     var placeStores: [ProjectStore] { get }
     var reviews: ReviewCenter? { get }
+    func takeRestored(_ restored: TrashRestored, on server: HostID?) async
 }
 
 /// The window's part of the Deletes this Mac's host and the servers' hosts run: it answers before their folders go,
@@ -169,6 +171,7 @@ extension HostDeletes {
                 case .delete(.retiring(let retiring)): Task { await self.answer(retiring) }
                 case .delete(.ended(let ended)): await self.take(ended)
                 case .purged(let purge): self.workspaceTrash.trash.took(purge)
+                case .restored(let restored): await self.delegate?.takeRestored(restored, on: nil)
                 }
             }
         }
@@ -188,8 +191,15 @@ extension HostDeletes {
             await answerOwn(retiring, id: id, in: project, review: review)
             return
         }
+        if retiring.isAgreedOnDevice == true {
+            await appWindows.projectOrMember(at: retiring.project)?.openReview()?.finish.stopSetups(
+                in: retiring.folders
+            )
+        }
         // At the end of an agent's turn, or another client's Delete: the window keeps what only it knows.
-        let kept = retiring.group == nil ? keeps(retiring) : keepsGroup(retiring)
+        let kept =
+            retiring.isAgreedOnDevice == true
+            ? keepsAgreed(retiring) : retiring.group == nil ? keeps(retiring) : keepsGroup(retiring)
         if kept == nil, let project = appWindows.projectOrMember(at: retiring.project) {
             let keys = Set(retiring.folders.map(PathKey.normalized))
             // Being removed now: a Merge, Delete or setup of it waits for the outcome (``take(_:)``).
@@ -201,7 +211,7 @@ extension HostDeletes {
             } else {
                 // Another client's: what retires for it comes back should it keep the workspace.
                 let other = OthersDelete(retiring.delete, caller: retiring.caller)
-                project.review?.finish.retiredForOthers[other] = (retiring.batch, retiring.folders)
+                project.openReview()?.finish.retiredForOthers[other] = (retiring.batch, retiring.folders)
             }
             if retiring.group == nil {
                 retire(keys, batch: retiring.batch, in: project)
@@ -387,8 +397,8 @@ extension HostDeletes {
     /// Why the window keeps the workspace of `retiring` from the Delete: what the user started there since the ask, a
     /// Merge or Delete of it under way, unsent review notes, a setup that runs there; `nil` when it may go.
     private func keeps(_ retiring: DeleteRetiring) -> DeleteRefusal? {
-        guard let project = appWindows.projectOrMember(at: retiring.project), let review = project.review,
-            let workspace = project.workspace(at: retiring.workspace)
+        guard let project = appWindows.projectOrMember(at: retiring.project), let review = project.openReview(),
+            let workspace = project.workspace(spelledAnyWay: retiring.workspace)
         else { return nil }
         let checks: RemovalChecks = [.reviewBusy, .finishing, .running, .unsaved]
         if let hold = project.removals.removalHold(of: workspace, folders: retiring.folders, checking: checks) {
@@ -407,12 +417,37 @@ extension HostDeletes {
         return notes > 0 ? DeleteRefusal(.unsentNotes(notes), of: workspace.name) : nil
     }
 
+    /// Why the window keeps the workspace of `retiring` from the Delete the user agreed to on a device: what the device
+    /// could not show; `nil` when it may go.
+    private func keepsAgreed(_ retiring: DeleteRetiring) -> DeleteRefusal? {
+        guard let project = appWindows.projectOrMember(at: retiring.project), let review = project.openReview(),
+            let workspace = project.workspace(spelledAnyWay: retiring.workspace)
+        else { return nil }
+        let hold = project.removals.removalHold(
+            of: workspace,
+            folders: retiring.folders,
+            group: retiring.group,
+            checking: [.reviewBusy, .finishing, .running, .unsaved]
+        )
+        if let hold = hold ?? review.openDialogName(of: workspace).map(WorkspaceHold.openDialog) {
+            return DeleteRefusal(hold, of: workspace.name)
+        }
+        guard retiring.group == nil else { return nil }
+        let unlisted = Self.tabbedCopy(
+            inside: workspace.path,
+            folders: retiring.folders,
+            in: project,
+            agreed: true
+        )
+        return unlisted.map { DeleteRefusal(reason: Self.copyInTab($0)) }
+    }
+
     /// Why the window keeps the workspace of several repositories of `retiring` from a Delete it did not ask for: what
     /// the user started there since the ask, a Merge or Delete of it under way, its creation, or a removal, setup or
     /// teardown that runs in its folders; `nil` when it may go.
     private func keepsGroup(_ retiring: DeleteRetiring) -> DeleteRefusal? {
-        guard let project = appWindows.projectOrMember(at: retiring.project), let review = project.review,
-            let workspace = project.workspace(at: retiring.workspace)
+        guard let project = appWindows.projectOrMember(at: retiring.project), let review = project.openReview(),
+            let workspace = project.workspace(spelledAnyWay: retiring.workspace)
         else { return nil }
         // The Add would keep the record of a workspace gone.
         let hold = project.removals.removalHold(
@@ -501,7 +536,9 @@ extension HostDeletes {
     func take(_ ended: DeleteEnded) async {
         if ended.mergedInto != nil { return await takeMerged(ended) }
         if await takeOwn(ended) { return }
-        guard let project = appWindows.projectOrMember(at: ended.project), let review = project.review else { return }
+        guard let project = appWindows.projectOrMember(at: ended.project), let review = project.openReview() else {
+            return
+        }
         let asked = endDeferred(ended, in: project, review: review)
         if let asked, let group = asked.group, let removal = ended.group {
             return await review.groupFinish.showAfterTurn(
@@ -521,7 +558,7 @@ extension HostDeletes {
     {
         let other = review.finish.retiredForOthers.removeValue(forKey: OthersDelete(ended.delete, caller: ended.caller))
         let retired = asked?.retired ?? other
-        let workspace = project.workspace(at: ended.workspace)
+        let workspace = project.workspace(spelledAnyWay: ended.workspace)
         // Carried before the folder went or the workspace stayed, as the window's own Delete carried with its notice.
         if let carried = ended.carried {
             project.agentCopies.showCarry(carried.carry, of: ended.workspace, name: ended.name, base: carried.base)
@@ -540,13 +577,19 @@ extension HostDeletes {
             // The branch the host measured the work against at the end, as the branch that stays was kept for it.
             let target = ended.target ?? asked?.target ?? project.main.branch ?? "HEAD"
             review.notice = nil
-            let gone = review.finish.report(result, name: ended.name, target: target, undo: nil)
-            if gone, case .deleted(let title, let detail, let teardownFailed, let output, _)? = review.notice {
-                let plain = !teardownFailed && detail.isEmpty
+            let gone = review.finish.report(
+                result,
+                name: ended.name,
+                target: target,
+                byAgent: !ended.caller.isEmpty,
+                undo: nil
+            )
+            if gone, case .deleted(let title, let detail, let kind, let output, _)? = review.notice {
+                let plain = (kind == .byUser || kind == .byAgent) && detail.isEmpty
                 review.notice =
                     plain
                     ? nil
-                    : .deleted(title: title, detail: detail, teardownFailed: teardownFailed, output: output, undo: nil)
+                    : .deleted(title: title, detail: detail, kind: kind, output: output, undo: nil)
             }
             if gone {
                 let undo = workspaceTrash.trash.keeps(batch) ? batch : nil

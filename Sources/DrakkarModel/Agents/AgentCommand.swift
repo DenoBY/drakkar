@@ -15,6 +15,13 @@ package enum AgentLaunchProfile: Sendable, Hashable {
     /// What a run of an automation had and what reports its status, in the agent's usual permission mode: the session
     /// goes on in a terminal, with the automation's model; `nil` for the agent's default.
     case automationSession(tools: [AgentHeadlessTool], files: AgentOwnValue, model: String?)
+
+    package var endsWhenIdle: Bool {
+        switch self {
+        case .automationSession: true
+        case .regular, .clean: false
+        }
+    }
 }
 
 /// One start of an agent in a pane, as this Mac's launcher and a server's host both ask its command of the agent.
@@ -25,12 +32,15 @@ package struct AgentCommandRequest: Sendable, Hashable {
     ///
     /// The projects a workspace of a folder of several left out, or the project a session of an automation reads.
     package var addedFolders: [String]
+    package var filesReadWithoutAsking: [String]
     /// What Drakkar gives the agent.
     package var profile: AgentLaunchProfile
     package var folder: String?
     /// The folders the agent's flow packaging built from the project's flow, which only a regular start gets.
     package var flowFolders: [String]
     package var asksTrust: Bool
+    /// `nil` for the agent's own choice; a session of an automation has the model of its profile.
+    package var model: String?
     package var files: AgentOwnValue
     /// The workspace whose id names the folder of the session to resume, where a move put it; `nil` for a session that
     /// lies where the agent itself looks for it.
@@ -42,13 +52,17 @@ package struct AgentCommandRequest: Sendable, Hashable {
     /// The token every hook and tool call carries.
     package var token: String
 
+    var modelArgument: String? { model.flatMap { AgentModelName.isUsable($0) ? $0 : nil } }
+
     package init(
         session: AgentStart,
         addedFolders: [String],
+        filesReadWithoutAsking: [String] = [],
         profile: AgentLaunchProfile,
         folder: String? = nil,
         flowFolders: [String],
         asksTrust: Bool = false,
+        model: String? = nil,
         files: AgentOwnValue,
         movedWorkspace: UUID? = nil,
         agentID: String,
@@ -56,7 +70,9 @@ package struct AgentCommandRequest: Sendable, Hashable {
         token: String
     ) {
         self.session = session
+        self.model = model
         self.addedFolders = addedFolders
+        self.filesReadWithoutAsking = filesReadWithoutAsking
         self.profile = profile
         self.folder = folder
         self.flowFolders = flowFolders

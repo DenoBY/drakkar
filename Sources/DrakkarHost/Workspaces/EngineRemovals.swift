@@ -60,8 +60,6 @@ struct RetireWait: Sendable {
 ///
 /// It keeps the Deletes its agents defer to the end of their turns, what the clients told of them, and its checks of
 /// the agents' merged children.
-///
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EngineRemovals {
     /// The Delete each agent deferred, by its pane.
     private(set) var deferred: [String: DeferredDelete] = [:]
@@ -141,13 +139,23 @@ extension EngineRemovals {
     /// - Parameters:
     ///   - params: The Delete.
     ///   - origin: The client that asked.
+    ///   - isAgreedOnDevice: The user confirmed it on a device, which closes no tabs itself.
     ///   - engine: The engine whose workspaces these are.
     /// - Returns: What the removal did, or why the workspace stays.
-    func deleteNow(_ params: WorkspaceDeleteParams, origin: String, on engine: isolated some RemovalsEngine) async
-        -> DeleteDone
-    {
+    func deleteNow(
+        _ params: WorkspaceDeleteParams,
+        origin: String,
+        isAgreedOnDevice: Bool = false,
+        on engine: isolated some RemovalsEngine
+    ) async -> DeleteDone {
         if let confirmed = params.confirmed {
-            return await deleteConfirmed(params, confirmed, origin: origin, on: engine)
+            return await deleteConfirmed(
+                params,
+                confirmed,
+                origin: origin,
+                isAgreedOnDevice: isAgreedOnDevice,
+                on: engine
+            )
         }
         let request = params.request
         let name = request.told.name
@@ -199,6 +207,7 @@ extension EngineRemovals {
         _ params: WorkspaceDeleteParams,
         _ confirmed: DeleteConfirmation,
         origin: String,
+        isAgreedOnDevice: Bool,
         on engine: isolated some RemovalsEngine
     ) async -> DeleteDone {
         let request = params.request
@@ -213,13 +222,26 @@ extension EngineRemovals {
         let deleter = engine.deleter
         let done = await deleter.deleteConfirmed(request, confirmed, agents: agents, undo: undo) { folders, batch in
             let kept = await engine.isolated {
-                await $0.removals.askToRetire(request, folders: folders, batch: batch, delete: params.id, on: $0)
+                await $0.removals.askToRetire(
+                    request,
+                    folders: folders,
+                    batch: batch,
+                    delete: params.id,
+                    isAgreedOnDevice: isAgreedOnDevice,
+                    on: $0
+                )
             }
             if let kept { return kept }
             // Re-check after await: another client's dialog may have opened about it while the clients answered; the
             // asking client's closes as its Delete starts.
-            let open = await engine.isolated { $0.removals.dialog(at: key, besides: origin) }
-            return open.map { DeleteRefusal(.openDialog($0), of: name) }
+            return await engine.isolated {
+                await $0.removals.lastHold(
+                    of: (name, key),
+                    besides: origin,
+                    stoppingWorkIn: isAgreedOnDevice ? folders : [],
+                    on: $0
+                )
+            }
         }
         tellEnd(of: request, done.outcome, carried: done.carried, target: done.target, delete: params.id, on: engine)
         return done
@@ -335,6 +357,20 @@ extension EngineRemovals {
         tellEnd(of: deferred, ran.outcome, carried: ran.carried, target: ran.target, on: engine)
     }
 
+    /// Why a dialog a client other than `besides` has open keeps the workspace right before its folders go; `nil` once
+    /// what the machine itself runs in `folders` ended.
+    func lastHold(
+        of workspace: (name: String, key: String),
+        besides: String?,
+        stoppingWorkIn folders: [URL],
+        on engine: isolated some RemovalsEngine
+    ) async -> DeleteRefusal? {
+        if let open = dialog(at: workspace.key, besides: besides) {
+            return DeleteRefusal(.openDialog(open), of: workspace.name)
+        }
+        return await engine.stopWork(in: folders).map { DeleteRefusal($0, of: workspace.name) }
+    }
+
     /// Asks the clients that follow the topic `workspaces` to retire the tabs of `folders` before they go, and waits
     /// for each answer up to ``retireWait``.
     ///
@@ -345,6 +381,7 @@ extension EngineRemovals {
         folders: [URL],
         batch: UUID,
         delete: UUID? = nil,
+        isAgreedOnDevice: Bool = false,
         on engine: isolated some RemovalsEngine
     ) async -> DeleteRefusal? {
         let retiring = DeleteRetiring(
@@ -355,7 +392,8 @@ extension EngineRemovals {
             caller: request.caller,
             folders: folders,
             batch: batch,
-            delete: delete
+            delete: delete,
+            isAgreedOnDevice: isAgreedOnDevice ? true : nil
         )
         return await askToRetire(retiring, on: engine)
     }

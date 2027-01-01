@@ -16,8 +16,22 @@ package struct MacAgentSettings: Codable, Hashable, Sendable {
     /// The Mac's preferences of the host's projects it shows, each under its root on the host: their setup, copy
     /// list and the commands the user approved or skipped.
     package var projects: [ProjectPreferences]
+    /// The rights the agents of Scratch start with; `nil` from a Mac that does not tell.
+    package var scratchRights: [AgentKind: AgentPermissionMode.Name]?
+    package var mainAgent: AgentKind?
+    package var deletedWorkspaceBranch: BranchChoice?
 
-    package init(canCreateWorkspaces: Bool, branchTypes: [String], projects: [ProjectPreferences]) {
+    package init(
+        canCreateWorkspaces: Bool,
+        branchTypes: [String],
+        projects: [ProjectPreferences],
+        scratchRights: [AgentKind: AgentPermissionMode.Name]? = nil,
+        mainAgent: AgentKind? = nil,
+        deletedWorkspaceBranch: BranchChoice? = nil
+    ) {
+        self.deletedWorkspaceBranch = deletedWorkspaceBranch
+        self.scratchRights = scratchRights
+        self.mainAgent = mainAgent
         self.canCreateWorkspaces = canCreateWorkspaces
         self.branchTypes = branchTypes
         self.projects = projects
@@ -49,6 +63,13 @@ package struct HostStartedAgent: Codable, Hashable, Sendable, Identifiable {
     package var sessionID: String?
     /// The pane of the agent that created the workspace: the workspaces it created are told together.
     package var requester: String?
+    /// Where it runs when that is no workspace, which `workspace` then only stands in for.
+    package var outside: Outside?
+
+    package enum Outside: Codable, Hashable, Sendable {
+        case scratch
+        case inboxItem(UUID)
+    }
 
     package var id: String { agentID }
 
@@ -58,8 +79,10 @@ package struct HostStartedAgent: Codable, Hashable, Sendable, Identifiable {
         workspace: AgentWorkspace,
         session: TerminalSessionID,
         sessionID: String?,
-        requester: String?
+        requester: String?,
+        outside: Outside? = nil
     ) {
+        self.outside = outside
         self.agentID = agentID
         self.agent = agent
         self.workspace = workspace

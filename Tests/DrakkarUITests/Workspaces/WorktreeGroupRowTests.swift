@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 import DrakkarState
 import Testing
 
@@ -7,17 +8,15 @@ import Testing
 @MainActor
 @Suite("Agent worktrees group row")
 struct WorktreeGroupRowTests {
-    private func shownState(rollup: CopyStateDisplay, clean: Int) -> Bool {
-        let row = WorktreeGroupRow()
-        row.show(count: 30, isOpen: false, rollup: rollup, clean: clean)
-        return row.subviews.contains { $0 is CopyStateView && !$0.isHidden }
-    }
-
-    @Test("A closed row keeps a state that outranks clean beside N clean · Clean up")
-    func stateStays() {
-        #expect(shownState(rollup: .state(.working), clean: 28))
-        #expect(shownState(rollup: .missing, clean: 28))
-        #expect(shownState(rollup: .state(.unmerged(additions: 24, deletions: 3)), clean: 28))
+    @Test("Clean up stands beside the whole count only when some copies hold nothing")
+    func cleanUp() throws {
+        for (clean, isOffered) in [(0, false), (2, true)] {
+            let row = WorktreeGroupRow()
+            row.show(count: 3, isOpen: false, clean: clean)
+            let button = try #require(row.subviews.compactMap { $0 as? ChromeButton }.first)
+            #expect(button.isHidden != isOffered)
+            #expect(row.subviews.compactMap { ($0 as? TextLabel)?.stringValue } == ["3 agent worktrees"])
+        }
     }
 
     @Test("A copy an agent works in reads working with its counts in place of unmerged; once stopped, unmerged")
@@ -46,13 +45,6 @@ struct WorktreeGroupRowTests {
         view.show(.state(.unmerged(additions: 0, deletions: 0)))
         #expect(view.spokenWord == "unmerged")
     }
-
-    @Test("N clean · Clean up stands for clean and merged on its own")
-    func cleanAlone() {
-        #expect(!shownState(rollup: .state(.clean), clean: 28))
-        #expect(!shownState(rollup: .state(.merged), clean: 28))
-        #expect(shownState(rollup: .state(.clean), clean: 0))
-    }
 }
 
 @MainActor
@@ -61,7 +53,7 @@ struct AgentWorktreeRowAccessibilityTests {
     @Test("The group row is a button named by its count that opens and closes the copies")
     func groupRow() {
         let row = WorktreeGroupRow()
-        row.show(count: 1, isOpen: false, rollup: nil, clean: nil)
+        row.show(count: 1, isOpen: false, clean: 0)
         var toggles = 0
         row.onToggle = { toggles += 1 }
         #expect(row.isAccessibilityElement())
@@ -70,10 +62,10 @@ struct AgentWorktreeRowAccessibilityTests {
         #expect(!row.isAccessibilityExpanded())
         #expect(row.accessibilityPerformPress())
         #expect(toggles == 1)
-        row.show(count: 1, isOpen: true, rollup: nil, clean: nil)
+        row.show(count: 1, isOpen: true, clean: 0)
         #expect(row.isAccessibilityExpanded())
-        row.show(count: 3, isOpen: false, rollup: .state(.working), clean: 2)
-        #expect(row.accessibilityLabel() == "3 agent worktrees, working, 2 clean")
+        row.show(count: 3, isOpen: false, clean: 2)
+        #expect(row.accessibilityLabel() == "3 agent worktrees, 2 clean")
     }
 
     @Test("A copy row is a button named as it reads that opens it as a click does")

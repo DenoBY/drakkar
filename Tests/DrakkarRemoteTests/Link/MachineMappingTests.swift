@@ -156,6 +156,8 @@ struct MachineMappingTests {
             serverAgents: [("dev-1", 3)]
         )
         #expect(awake.line == "Now: keeping this Mac awake — 2 agents working and 1 automation run going here.")
+        let asked = AwakeStatus(enabled: true, canHold: true, holding: true, agents: 0, runs: 0, waiting: 2)
+        #expect(AwakeNow(asked).line == "Now: keeping this Mac awake — 2 agents waiting for you here.")
         let idle = AwakeNow(
             AwakeStatus(enabled: false, canHold: true, holding: false, agents: 0, runs: 0),
             serverAgents: [("dev-1", 1)]
@@ -165,6 +167,18 @@ struct MachineMappingTests {
         func lid(_ lid: MachineLid) -> AwakeNow.Lid {
             AwakeNow(AwakeStatus(enabled: true, canHold: true, holding: false, agents: 0, runs: 0, lid: lid)).lid
         }
+        for (power, onBattery, enabled, sleeps) in [
+            (MachinePower.battery, false, true, true), (.battery, true, true, false), (.mains, false, true, false),
+            (.battery, false, false, false),
+        ] {
+            var status = AwakeStatus(enabled: enabled, canHold: true, holding: false, agents: 1, runs: 0)
+            (status.power, status.onBattery) = (power, onBattery)
+            #expect(AwakeNow(status).hasBattery && AwakeNow(status).sleepsOnBattery == sleeps)
+        }
+        var desktop = AwakeStatus(enabled: true, canHold: true, holding: false, agents: 0, runs: 0)
+        #expect(!AwakeNow(desktop).hasBattery)
+        desktop.power = .noBattery
+        #expect(!AwakeNow(desktop).hasBattery)
         #expect(lid(.sleeps) == .sleeps)
         #expect(lid(.staysAwake) == .staysAwake)
         #expect(lid(.noLid) == .noLid)
@@ -208,17 +222,21 @@ struct MachineMappingTests {
         alpine.user = "dev"
         alpine.systemd = true
         alpine.memoryBytes = 2 << 30
+        alpine.rootCertificates = false
         for tool in ["ssh", "git", "bash", "curl", "rg", "bwrap"] { alpine.tools[tool] = nil }
         let requirements = ServerRequirements(alpine, agents: [.claude])
         let lines = requirements.lines
-        #expect(lines.map(\.kind) == [.system, .disk, .memory, .tools, .ssh, .git, .linger, .sandbox])
-        #expect(lines.map(\.verdict) == [.met, .met, .warning, .warning, .warning, .warning, .warning, .warning])
+        #expect(lines.map(\.kind) == [.system, .disk, .memory, .tools, .ssh, .git, .certificates, .linger, .sandbox])
+        #expect(
+            lines.map(\.verdict) == [.met, .met, .warning, .warning, .warning, .warning, .warning, .warning, .warning]
+        )
         #expect(lines[0].title == "Linux x86_64" && lines[0].detail == "Alpine Linux v3.20")
         #expect(lines[2].title == "Memory: 2 GB — Claude Code needs 4 GB")
         #expect(
             lines.map(\.command) == [
                 nil, nil, nil, "sudo apk add bash curl ripgrep libgcc libstdc++", "sudo apk add openssh-client",
-                "sudo apk add git", "sudo loginctl enable-linger dev", "sudo apk add bubblewrap",
+                "sudo apk add git", "sudo apk add ca-certificates", "sudo loginctl enable-linger dev",
+                "sudo apk add bubblewrap",
             ]
         )
         #expect(requirements.subtitle(address: "dev@box") == "dev@box · Alpine Linux v3.20 · x86_64")

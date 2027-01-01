@@ -4,6 +4,12 @@
     import Foundation
 #endif
 
+package enum SDKSessionsFilter: String, Codable, Sendable, Hashable {
+    case all
+    case without
+    case only
+}
+
 /// An agent session as listed in Sessions mode.
 package struct SessionSummary: Codable, Sendable, Hashable, Identifiable {
     /// Where the title of a session comes from.
@@ -85,7 +91,7 @@ package enum TranscriptItem: Codable, Sendable, Hashable {
     /// Markdown text of an answer.
     case answer(markdown: String)
     /// An image or file attached to the prompt above, such as `[Image #2]`.
-    case attachment(label: String)
+    case attachment(label: String, path: String? = nil)
     /// A tool call such as `Bash(git status)` with its output under `⎿`.
     case toolCall(ToolCall)
     /// A file edit with its diff.

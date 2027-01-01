@@ -1,5 +1,7 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -22,13 +24,14 @@ actor SessionSupervisor {
     }
 
     private let folder: String
-    /// The folder of what the sessions are given, a folder per session; `nil` when there is none.
-    nonisolated let files: String?
+    private let oldFiles: String
     private let log: DrakkarLog
+    private nonisolated let sources = Mutex<[SessionID: SessionTerminalSource]>([:])
     private var sessions: [SessionID: Session] = [:]
     /// The sessions whose sockets took the connection and did not answer the handshake in time: they run, slow or hung.
     private var unanswered: Set<SessionID> = []
     private var ended: @Sendable () async -> Void = {}
+    private var tell: @Sendable (TerminalSessionNews) -> Void = { _ in }
     /// Who waits for the last session to end, by their wait.
     private var emptyWatchers: [UUID: AsyncStream<Void>.Continuation] = [:]
     /// Set once the daemon ends every session to stop with them: no new one starts.
@@ -39,14 +42,15 @@ actor SessionSupervisor {
 
     /// - Parameters:
     ///   - folder: The sessions' folder, `<run folder>/sessions`.
-    ///   - files: The folder of what the sessions are given, a folder per session (`HostFolder.sessionFilesFolder`),
-    ///     which goes when the session does; `nil` when there is none.
+    ///   - oldFiles: `HostFolder.oldSessionFilesFolder`: a session's folder goes when it does.
     ///   - log: Where the sessions met and ended are told.
-    init(folder: String, files: String?, log: DrakkarLog) {
+    init(folder: String, oldFiles: String, log: DrakkarLog) {
         self.folder = folder
-        self.files = files
+        self.oldFiles = oldFiles
         self.log = log
     }
+
+    nonisolated func source(of id: SessionID) -> SessionTerminalSource? { sources.withLock { $0[id] } }
 
     /// Whether no session runs, as far as the daemon knows: one that did not answer in time runs too.
     var isEmpty: Bool { sessions.isEmpty && unanswered.isEmpty }
@@ -54,6 +58,10 @@ actor SessionSupervisor {
     /// Calls `action` after each session ends.
     func onEnd(_ action: @escaping @Sendable () async -> Void) {
         ended = action
+    }
+
+    func onNews(_ action: @escaping @Sendable (TerminalSessionNews) -> Void) {
+        tell = action
     }
 
     /// Meets the sessions whose sockets the daemon has not met yet, and removes the sockets nobody listens on: a
@@ -77,6 +85,13 @@ actor SessionSupervisor {
                 }
                 sessions[id] = Session(hello: hello, link: link)
                 log.info("Met session \(id) of build \(hello.build), process \(hello.pid).")
+                let terminal = TerminalSessionID(rawValue: id.rawValue)
+                if hello.servesCopies == true {
+                    sources.withLock { $0[id] = SessionTerminalSource(of: terminal, link: link) }
+                }
+                if let agent = try? hello.agent?.decode(TerminalAgent.self) {
+                    tell(.leftByLastRun(terminal, agent))
+                }
                 Task {
                     _ = await link.connection.ended()
                     await self.forget(id)
@@ -94,6 +109,8 @@ actor SessionSupervisor {
     private func forget(_ id: SessionID) async {
         guard let session = sessions.removeValue(forKey: id) else { return }
         log.info("Session \(id) ended.")
+        sources.withLock { $0.removeValue(forKey: id) }?.finish()
+        tell(.ended(TerminalSessionID(rawValue: id.rawValue)))
         if isEmpty {
             for watcher in emptyWatchers.values { watcher.yield() }
         }
@@ -106,8 +123,7 @@ actor SessionSupervisor {
 
     /// Removes the files of the sessions whose sockets are gone: they ended while no daemon ran.
     private func removeFilesOfEndedSessions() {
-        guard let files else { return }
-        for name in POSIX.names(in: files) {
+        for name in POSIX.names(in: oldFiles) {
             guard let id = SessionID(name), sessions[id] == nil, access(folder + "/" + name + ".sock", F_OK) != 0
             else { continue }
             removeFiles(of: id)
@@ -115,8 +131,7 @@ actor SessionSupervisor {
     }
 
     private func removeFiles(of id: SessionID) {
-        guard let files else { return }
-        let path = files + "/" + id.rawValue
+        let path = oldFiles + "/" + id.rawValue
         if !POSIX.removeTree(path), errno != ENOENT {
             log.error("The files of session \(id) cannot be removed", error: SystemError("rmdir", path: path))
         }

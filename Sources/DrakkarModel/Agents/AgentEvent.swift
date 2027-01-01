@@ -59,6 +59,7 @@ package struct AgentEvent: Sendable, Hashable, Codable {
     /// The folder the agent or subagent works in.
     package var cwd: URL?
     package var worktreeAdd: WorktreeAddCommand?
+    package var tasksEndedByWake: Set<String>?
     package var kind: Kind
 
     package init(
@@ -69,6 +70,7 @@ package struct AgentEvent: Sendable, Hashable, Codable {
         receivedAt: Date? = nil,
         cwd: URL? = nil,
         worktreeAdd: WorktreeAddCommand? = nil,
+        tasksEndedByWake: Set<String>? = nil,
         kind: Kind
     ) {
         self.agent = agent
@@ -78,6 +80,7 @@ package struct AgentEvent: Sendable, Hashable, Codable {
         self.receivedAt = receivedAt
         self.cwd = cwd
         self.worktreeAdd = worktreeAdd
+        self.tasksEndedByWake = tasksEndedByWake
         self.kind = kind
     }
 
@@ -155,6 +158,10 @@ package struct AgentEvent: Sendable, Hashable, Codable {
         case .sessionStarted(_, let title), .promptSubmitted(_, let title, _): title
         default: nil
         }
+    }
+
+    package var userPromptLine: String? {
+        if case .promptSubmitted(by: .user, _, let line) = kind { line } else { nil }
     }
 }
 
@@ -310,9 +317,11 @@ package struct AgentTimings: Sendable, Hashable {
     package var wakeGrace: Duration
     /// How long an agent launched with its prompt may start before that prompt is submitted.
     package var promptGrace: Duration
+    package var startGrace: Duration?
 
-    package init(wakeGrace: Duration, promptGrace: Duration) {
+    package init(wakeGrace: Duration, promptGrace: Duration, startGrace: Duration? = nil) {
         self.wakeGrace = wakeGrace
         self.promptGrace = promptGrace
+        self.startGrace = startGrace
     }
 }

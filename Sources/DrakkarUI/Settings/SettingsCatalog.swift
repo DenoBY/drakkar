@@ -45,6 +45,7 @@ enum SettingsKey: String, CaseIterable {
     case flowList, flowProjects, flowLines
     case connectionList
     case machineList
+    case deviceList
     case proxyList, proxyAddress, proxySignIn, proxyBypass, proxyCheck
     case automationMode, automationList
     case worktrees, branchTypes, deleteBranch, agentWorkspaces, fetch, review
@@ -123,7 +124,7 @@ enum SettingsKey: String, CaseIterable {
                 .sleep,
                 "Sleep",
                 "Keep this Mac awake while its agents work",
-                words: ["awake", "caffeinate", "power", "battery", "lid"]
+                words: ["awake", "caffeinate", "power", SettingsWords.onBattery, "lid"]
             )
         case .updates:
             row(
@@ -271,6 +272,16 @@ enum SettingsKey: String, CaseIterable {
                     "sign-in",
                     "Git access", SettingsWords.removeMachine, SettingsWords.syncConnections,
                     SettingsWords.syncInstructions, "Logs", "Restart host",
+                ]
+            )
+        case .deviceList:
+            row(
+                .devices,
+                nil,
+                "Devices",
+                words: [
+                    DevicesWords.addDevice, DevicesWords.removeDevice, DevicesWords.pairTitle, DevicesWords.newCode,
+                    DevicesWords.qrCode, "iPhone", "iPad", "phone", "mobile", "encrypted",
                 ]
             )
         case .proxyList:

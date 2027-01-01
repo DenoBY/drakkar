@@ -29,7 +29,8 @@ extension MarkdownPreviewOwner {
 /// from the network and no file by itself; images come from the copy through the app.
 package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenuItemValidation {
     weak var owner: (any MarkdownPreviewOwner)?
-    private let webView: PreviewWebView
+    private var webView: PreviewWebView
+    private let read: @MainActor (String) async -> Data?
     private let directory: String
     /// The links the page was rendered with besides those its text writes; a click reads them the same way.
     private let links: MarkdownLinkOptions
@@ -51,6 +52,10 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     private var pendingLine: Double?
     private var pendingSplit: Bool?
     private var shown: MarkdownPage?
+    private var pendingPosition: Double?
+    private var pendingFocus = false
+    private(set) var graphicsWatch: GraphicsProcessWatch?
+    private var lostGraphics = false
     private let messages = MessageRelay()
     /// The page's scroller: a page draws its own by WebKit's rules, which take width and cannot fade.
     private let scroller = ChromeScroller(frame: NSRect(x: 0, y: 0, width: 10, height: 100))
@@ -79,7 +84,36 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         self.links = links
         flushBackground = flush
         self.style = style
+        self.read = read
         base = MarkdownPreviewScript.fileURL(directory)
+        webView = Self.makeWebView(read: read, messages: messages)
+        super.init(frame: .zero)
+        navigation.onLoaded = { [weak self] in self?.loaded() }
+        navigation.onCrashed = { [weak self] in self?.reload() }
+        messages.onMessage = { [weak self] body in self?.received(body) }
+        wantsLayer = true
+        layer?.backgroundColor = background.nsColor.cgColor
+        scroller.target = self
+        scroller.action = #selector(scrollerMoved)
+        addSubview(scroller)
+        placeWebView()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    isolated deinit {
+        webView.configuration.userContentController.removeAllScriptMessageHandlers()
+    }
+
+    private var background: RGBA { flushBackground ?? Theme.Color.surfaceTerminal }
+
+    private static func makeWebView(
+        read: @escaping @MainActor (String) async -> Data?,
+        messages: MessageRelay
+    ) -> PreviewWebView {
         let configuration = WKWebViewConfiguration()
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         configuration.websiteDataStore = .nonPersistent()
@@ -98,9 +132,12 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
             )
         )
         controller.add(messages, contentWorld: .defaultClient, name: MarkdownPreviewScript.handler)
-        webView = PreviewWebView(frame: .zero, configuration: configuration)
-        super.init(frame: .zero)
-        let background = flush ?? Theme.Color.surfaceTerminal
+        return PreviewWebView(frame: .zero, configuration: configuration)
+    }
+
+    private func placeWebView() {
+        // The page loads and takes its place back at this size: a layout pass may come after both.
+        webView.frame = Self.wholePoints(bounds, of: self)
         webView.underPageBackgroundColor = background.nsColor
         // Workaround: the page draws its own background; the view's, near black in Dark, would show as a dark line
         // along the edge a widening preview gains before the page draws it. WebKit's setter is the private
@@ -112,26 +149,10 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         webView.allowsBackForwardNavigationGestures = false
         webView.navigationDelegate = navigation
         webView.commands = self
-        navigation.onLoaded = { [weak self] in self?.loaded() }
-        navigation.onCrashed = { [weak self] in self?.reload() }
         // Hidden until the page is there: an empty web view is white.
         webView.isHidden = true
-        messages.onMessage = { [weak self] body in self?.received(body) }
-        wantsLayer = true
-        layer?.backgroundColor = background.nsColor.cgColor
-        addSubview(webView)
-        scroller.target = self
-        scroller.action = #selector(scrollerMoved)
-        addSubview(scroller)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    isolated deinit {
-        webView.configuration.userContentController.removeAllScriptMessageHandlers()
+        addSubview(webView, positioned: .below, relativeTo: scroller)
+        needsLayout = true
     }
 
     package override func layout() {
@@ -155,6 +176,12 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
     package override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         needsLayout = true
+        replaceLostPage()
+    }
+
+    package override func viewDidUnhide() {
+        super.viewDidUnhide()
+        replaceLostPage()
     }
 
     /// Returns the rect grown to whole points of the window, in the coordinates of the view.
@@ -324,13 +351,46 @@ package final class MarkdownPreviewView: FlippedView, EditorMenuCommands, NSMenu
         load(page)
     }
 
+    func graphicsExited() {
+        graphicsWatch = nil
+        lostGraphics = true
+        replaceLostPage()
+    }
+
+    private func replaceLostPage() {
+        guard lostGraphics, window != nil, !isHiddenOrHasHiddenAncestor else { return }
+        lostGraphics = false
+        Self.log.notice("Preview lost its graphics process, showing it again")
+        if isLoaded { pendingPosition = scroller.doubleValue }
+        if let focused = window?.firstResponder as? NSView, focused.isDescendant(of: webView) { pendingFocus = true }
+        let lost = webView
+        lost.navigationDelegate = nil
+        lost.configuration.userContentController.removeAllScriptMessageHandlers()
+        webView = Self.makeWebView(read: read, messages: messages)
+        webView.passesScrollUp = lost.passesScrollUp
+        lost.removeFromSuperview()
+        placeWebView()
+        reload()
+    }
+
+    private func restorePlace() {
+        if let position = pendingPosition, position > 0, pendingLine == nil {
+            call("drakkar.scrollToPosition(position)", ["position": position])
+        }
+        pendingPosition = nil
+        if pendingFocus, let window, window.firstResponder === window { window.makeFirstResponder(webView) }
+        pendingFocus = false
+    }
+
     private func loaded() {
         isLoaded = true
         webView.isHidden = false
+        graphicsWatch = GraphicsProcessWatch(of: webView) { [weak self] in self?.graphicsExited() }
         if !isDrawn { waitUntilDrawn() }
         // A new page has none of the areas.
         shownControls = nil
         controlsMoved()
+        restorePlace()
         if let pending {
             self.pending = nil
             let line = pendingLine

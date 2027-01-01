@@ -67,6 +67,12 @@ package enum AgentTurnFact: Sendable, Hashable, Codable {
     case serversFound(Set<String>)
     /// The usage limit the agent was at started over.
     case limitEnded
+    /// The question of this subagent was answered away from the agent's terminal: no event tells it before the work it
+    /// allowed is over.
+    case subagentAnswered(String)
+    /// The agent's own question was answered away from its terminal, at this time, so that it goes on: its session
+    /// registry may tell it late or not at all.
+    case askAnswered(at: Date)
     /// One count of the workspaces the agent created (``AgentTurn/takeChildren(_:now:)``).
     case children(ChildHolds)
     /// The agent's end of turn waits for reports of the workspaces it created and messages of other agents.
@@ -82,6 +88,8 @@ package enum AgentTurnFact: Sendable, Hashable, Codable {
     case messagesSent(UUID)
     /// The wake the answer `id` sent did not come: the agent never got it, or did not wake within its grace.
     case reportWakeLapsed(UUID)
+    /// The host ended the agent when `isEnded`, else the window that runs its terminal ends it.
+    case idleLapsed(isEnded: Bool)
 }
 
 /// The status of one agent's turn as the facts about it tell: its events, the background work they list, the
@@ -104,7 +112,7 @@ package struct AgentTurn: Sendable, Hashable {
     /// Set for a moment after the registry made the agent idle, until its next event: the end of its turn may
     /// come just after.
     package var idleSettle: UUID?
-    /// The tool the agent waits on or runs, such as `Bash`.
+    /// The tool the agent waits on or runs, such as `swift test`.
     package var statusDetail: String?
     /// What the agent asks of the user while it needs them, from the event that asked; `nil` when that event did
     /// not tell.
@@ -126,6 +134,8 @@ package struct AgentTurn: Sendable, Hashable {
     package var hold = AgentHold()
     /// Set when the agent's own turn ended at the usage limit, until its status is reported.
     package var reachedLimit = false
+    package internal(set) var userAnswer = UserAnswer.none
+    package var isLaunchedByAgent = false
     /// Set when the agent went idle because its usage limit started over, until its next event: that idle is no
     /// Esc, and the work it stopped is not over.
     package var limitEnded = false
@@ -140,6 +150,8 @@ package struct AgentTurn: Sendable, Hashable {
     package private(set) var statusSetAt: Date?
 
     package init() {}
+
+    package var isRunning: Bool { exit == nil && !isRetired }
 
     /// ``status`` as it shows: a retired agent and a code of 0, the usual `/exit`, are idle; a starting agent works.
     package var ownStatus: AgentStatus {
@@ -223,6 +235,25 @@ package struct AgentTurn: Sendable, Hashable {
             noteServers(ids, now: now)
         case .limitEnded where status.limitResetsAt != nil:
             endLimit(now: now)
+        case .subagentAnswered, .askAnswered:
+            takeAnswer(fact, now: now)
+        default:
+            break
+        }
+    }
+
+    private mutating func takeAnswer(_ fact: AgentTurnFact, now: Date) {
+        switch fact {
+        case .subagentAnswered(let id) where background.asking == id:
+            let back = endSubagentAsk()
+            set(back, at: now)
+        case .askAnswered(let date) where background.asking != nil:
+            background.answerUnder(at: date)
+        case .askAnswered(let date)
+        where status == .needsYou && hookStatusDate.map { $0 < date } != false:
+            ask = nil
+            hookStatusDate = date
+            set(.working, at: date)
         default:
             break
         }
@@ -247,6 +278,8 @@ package struct AgentTurn: Sendable, Hashable {
         isStarting = true
         askAtStart(nil)
         startsWithPrompt = withPrompt
+        isLaunchedByAgent = false
+        userAnswer = .none
         status = .idle
         background = AgentBackground()
         exit = nil
@@ -273,6 +306,7 @@ package struct AgentTurn: Sendable, Hashable {
         // An event says what the registry's idle only guessed.
         idleSettle = nil
         limitEnded = false
+        if event.subagentID == nil { followAnswer(event) }
         askAtStart(nil)
         // Idle between its session's start and its prompt, a workspace's agent would release the agent that
         // created the workspace for a moment, and that agent's wait for the report would end with nothing.
@@ -330,8 +364,7 @@ package struct AgentTurn: Sendable, Hashable {
         // A subagent's question stays up over the agent's own work; it goes on under it. The agent's own
         // question shows and stays once the subagent's is answered.
         if background.asking != nil {
-            background.statusUnderAsk = own
-            background.askUnder = own == .needsYou ? ask : nil
+            background.goOnUnder(own, asking: ask, since: event.receivedAt ?? now)
             guard own == .needsYou else { return }
         }
         setStatus(own, at: event, now: now)
@@ -347,15 +380,11 @@ package struct AgentTurn: Sendable, Hashable {
             // task's result continues the work.
             background = background.forgettingWork()
         case .promptSubmitted:
-            background.woke()
+            background.woke(withEndOf: event.tasksEndedByWake ?? [])
         case .sessionEnded:
             background = AgentBackground()
-        case .helperLaunched(let launch) where launch.run == .finished:
-            // The call returned its subagent's answer, even when the subagent's end got lost.
-            if let id = launch.subagent {
-                background.stop(id)
-                background.forgetTasks(of: id)
-            }
+        case .helperLaunched(let launch):
+            if let id = launch.subagent { background.take(launch.run, afterCallOf: id) }
         case .turnEnded(_, let work), .turnFailed(_, _, _, let work, _), .limitReached(_, let work):
             if let work {
                 background.take(work.agents)
@@ -389,7 +418,7 @@ package struct AgentTurn: Sendable, Hashable {
             background.wentOn(id)
         }
         if case .needsUser(let activity, _) = event.kind {
-            background.ask(id, over: status, asking: self.ask)
+            background.ask(id, over: status, asking: self.ask, since: hookStatusDate)
             statusDetail = activity
             setStatus(.needsYou, at: event, now: now)
             self.ask = ask
@@ -397,15 +426,20 @@ package struct AgentTurn: Sendable, Hashable {
         }
         if background.asking == id {
             // Answered, or the asker went on or stopped another way.
-            let under = background.askUnder
-            let back = background.resting(background.endAsk() ?? .working)
+            let back = endSubagentAsk()
             setStatus(back, at: event, now: now)
-            self.ask = back == .needsYou ? under : nil
         } else if let under = background.statusUnderAsk {
             background.statusUnderAsk = background.resting(under)
         } else if status.isWaiting, background.resting(status) != status {
             setStatus(background.resting(status), at: event, now: now)
         }
+    }
+
+    private mutating func endSubagentAsk() -> AgentStatus {
+        let under = background.askUnder
+        let back = background.resting(background.endAsk() ?? .working)
+        ask = back == .needsYou ? under : nil
+        return back
     }
 
     /// Takes `ids`, background shells of the agent found to serve at `now`: an agent whose turn is over and that
@@ -469,6 +503,7 @@ package struct AgentTurn: Sendable, Hashable {
         background = AgentBackground()
         statusDetail = nil
         ask = nil
+        userAnswer = .none
         leaveSession()
     }
 

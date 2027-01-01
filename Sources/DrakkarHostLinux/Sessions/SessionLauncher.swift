@@ -26,21 +26,25 @@ package enum SessionLauncher {
     ///
     /// - Parameters:
     ///   - command: The session's id, folder, size and program; its `detach` is not passed on.
+    ///   - host: The `drakkar-host` that runs it.
     ///   - environment: The program's environment, `NAME=value`; `nil` for this process's.
     ///   - log: Where the way it starts, and why, is told.
     /// - Returns: The session's process and scope.
     /// - Throws: `SystemError` when no process could be started.
     @discardableResult
-    static func start(_ command: SessionCommand, environment: [String]? = nil, log: DrakkarLog)
-        async throws(SystemError) -> Started
-    {
-        guard let own = Spawn.ownProgram else {
+    static func start(
+        _ command: SessionCommand,
+        by host: String? = Spawn.ownProgram,
+        environment: [String]? = nil,
+        log: DrakkarLog
+    ) async throws(SystemError) -> Started {
+        guard let host else {
             throw SystemError("readlink", path: "/proc/self/exe", reason: "does not read")
         }
         var command = command
         command.detach = false
         let id = command.id
-        let session = [own, "session"] + command.arguments
+        let session = [host, "session"] + command.arguments
         let started: Started
         switch await userSystemd() {
         case .available(let systemdRun):

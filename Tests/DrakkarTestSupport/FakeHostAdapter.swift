@@ -15,6 +15,8 @@
         private let inbox: FakeInbox?
         private let chats: FakeChatMoving
         private let toldModels: ToldAgentModels?
+        private let asks: FakeAskSource?
+        private let askHooks: FakeAskHookReader?
 
         package init(
             setup: (any HostAgentSetup)? = nil,
@@ -24,8 +26,12 @@
             summaries: [SessionSummary] = [],
             inbox: FakeInbox? = nil,
             chats: FakeChatMoving = FakeChatMoving(folder: URL(filePath: "/no-fake-chats")),
-            toldModels: ToldAgentModels? = nil
+            toldModels: ToldAgentModels? = nil,
+            asks: FakeAskSource? = nil,
+            askHooks: FakeAskHookReader? = nil
         ) {
+            self.asks = asks
+            self.askHooks = askHooks
             self.toldModels = toldModels
             self.chats = chats
             self.inbox = inbox
@@ -36,6 +42,10 @@
             self.summaries = summaries
         }
 
+        package func pendingAskSource() -> (any PendingAskSource)? { asks }
+
+        package func pendingAskHookReader() -> (any PendingAskHookReader)? { askHooks }
+
         package func modelsToldByProgram() async -> ToldAgentModels? { toldModels }
 
         package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? { live }
@@ -43,6 +53,11 @@
         package func courier(to recipient: AgentRecipient) -> AgentCourier? {
             guard let inbox else { return nil }
             return { inbox.take($0, for: recipient.seat) }
+        }
+
+        package func queueSender(for seat: AgentSeat) -> AgentQueueSender? {
+            guard let inbox else { return nil }
+            return { () async throws(HostError) in inbox.take("now", for: seat) }
         }
 
         package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>? {

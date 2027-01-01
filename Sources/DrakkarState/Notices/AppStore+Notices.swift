@@ -4,6 +4,8 @@ import DrakkarServices
 import Foundation
 
 extension AppStore: NoticeDomain {
+    package var hasDevices: Bool { devices.hasDevices }
+
     package var noticeProblems: [NoticeProblem] {
         var problems: [NoticeProblem] = []
         if hookListening.isHookServerDown {
@@ -25,7 +27,7 @@ extension AppStore: NoticeDomain {
         case .inboxDeleted(let deletion): inbox.canUndoDelete(deletion)
         case .archivedItems(let group): inbox.canUndoArchive(group)
         case .inboxDeletedItems(let group): inbox.canUndoDelete(group)
-        case .connectionDeleted(let name, _): connections.canUndoDelete(name)
+        case .connectionDeleted(let name, _, _): connections.canUndoDelete(name)
         default: true
         }
     }
@@ -46,7 +48,7 @@ extension AppStore: NoticeDomain {
         case .teardown(let notice):
             notice.kind != .failed
                 || workspaceTrash.failedTeardownEntries.contains { $0.recordFile == notice.entry.recordFile }
-        case .project(.removedMerged(_, _, let undo)), .project(.removedCopies(_, _, let undo)):
+        case .project(.removedMerged(_, _, let undo)), .project(.removedCopies(_, _, _, let undo)):
             workspaceTrash.trash.holds(undo.batch)
         case .review(let notice):
             Self.trashUndo(of: notice).map(workspaceTrash.trash.holds) ?? true

@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarServices
 import Foundation
 
 /// A workspace being created: its row says "creating…".
@@ -19,6 +20,9 @@ package struct PendingWorkspace: Sendable, Hashable, Identifiable {
     /// The first line of its setup while that runs, empty for a setup without one; `nil` while files
     /// are copied.
     package var setupCommand: String?
+    var addedFolder: URL?
+    var workspaceID: UUID?
+    var awaited: AwaitedAgentRecord?
 
     package init(
         id: UUID = UUID(),

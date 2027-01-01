@@ -45,7 +45,7 @@ enum TabRowsScenario {
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Subagents.swift",
             "Sources/DrakkarState/Agents/AgentRuns+Subagents.swift",
             "Sources/DrakkarState/Project/AgentCopies/AgentCopies+Clean.swift",
-            "Sources/DrakkarState/Project/AgentCopyState.swift",
+            "Sources/DrakkarModel/Worktrees/AgentCopyState.swift",
             "Sources/DrakkarState/Project/Worktrees/",
             "Sources/DrakkarHost/Claude/AgentFiles/WorktreeHooks.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentCopiesScenario.swift",

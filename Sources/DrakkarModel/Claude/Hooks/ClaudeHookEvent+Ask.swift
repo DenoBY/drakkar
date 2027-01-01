@@ -45,6 +45,25 @@ extension ClaudeHookEvent {
     }
 }
 
+extension ClaudeHookEvent {
+    var activity: String? {
+        guard let tool = toolName, !tool.isEmpty else { return nil }
+        return toolInput.flatMap { activity(of: tool, $0) } ?? MCPToolName.titleOrName(of: tool)
+    }
+
+    private func activity(of tool: String, _ input: ToolInput) -> String? {
+        switch tool {
+        case "Edit", "MultiEdit", "NotebookEdit":
+            input.filePath.flatMap(nonEmpty).map { ToolActivity.file("Edit", $0) }
+        case "Write", "Read": input.filePath.flatMap(nonEmpty).map { ToolActivity.file(tool, $0) }
+        case "Bash": input.command.flatMap(nonEmpty).flatMap { ToolActivity.command($0, in: cwd) }
+        case "Grep", "Glob": input.pattern.flatMap(nonEmpty).map(ToolActivity.search)
+        case "WebSearch": input.query.flatMap(nonEmpty).map(ToolActivity.search)
+        default: nil
+        }
+    }
+}
+
 /// `text`, `nil` when it is empty or only whitespace.
 private func nonEmpty(_ text: String) -> String? {
     text.allSatisfy(\.isWhitespace) ? nil : text

@@ -191,15 +191,14 @@ extension HostSuites.HostConformanceTests {
         await family.client.disconnect()
     }
 
-    @Test func endOfTurnWhileWorkspacesHoldTheAgentIsNoNotice() async throws {
+    @Test func answerIsANoticeWhileWorkspacesHoldTheAgentAndTheirReleaseIsNone() async throws {
         let family = try await family()
         let workspace = try await family.child().path(percentEncoded: false)
         try await family.place("child", in: workspace, launchedOn: Self.secondSession)
         await family.hook("UserPromptSubmit", agent: "child", session: Self.secondSession, #","prompt":"Add it""#)
         await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
         #expect(await family.status(of: "creator") == .waiting(agents: 0, workspaces: 1))
-        #expect(await doneNotices(of: "creator", on: family.host).isEmpty)
-        // The answer to the user's prompt while the workspace still holds it is news.
+        #expect(await doneNotices(of: "creator", on: family.host).map(\.body) == ["Made"])
         await family.hook("UserPromptSubmit", agent: "creator", session: Self.firstSession, #","prompt":"Status?""#)
         await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Busy""#)
         #expect(await doneNotices(of: "creator", on: family.host).map(\.body) == ["Busy"])
@@ -230,7 +229,7 @@ extension HostSuites.HostConformanceTests {
         )
         await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Seen""#)
         #expect(await family.status(of: "creator") == .done)
-        #expect(await doneNotices(of: "creator", on: family.host).isEmpty)
+        #expect(await doneNotices(of: "creator", on: family.host).map(\.body) == ["Made"])
         await family.client.disconnect()
     }
 
@@ -335,7 +334,7 @@ extension HostSuites.HostConformanceTests {
         await family.client.disconnect()
     }
 
-    @Test func endOfTurnAtTheLimitAWorkspaceBroughtIsNoDoneNotice() async throws {
+    @Test func answerAtTheLimitAWorkspaceBroughtIsADoneNotice() async throws {
         let family = try await family()
         let workspace = try await family.child().path(percentEncoded: false)
         try await family.place("child", in: workspace, launchedOn: Self.secondSession)
@@ -344,8 +343,7 @@ extension HostSuites.HostConformanceTests {
         await family.hook("StopFailure", agent: "child", session: Self.secondSession, #","error":"rate_limit""#)
         await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
         #expect(await family.status(of: "creator")?.isLimit == true)
-        // The workspace told of its own limit.
-        #expect(await notices(of: "creator", on: family.host).isEmpty)
+        #expect(await notices(of: "creator", on: family.host).map(\.kind) == [.done])
         #expect(await notices(of: "child", on: family.host).map(\.kind) == [.limit])
         await family.client.disconnect()
     }

@@ -17,6 +17,8 @@ package struct HookAddress: Sendable, Hashable {
     /// Seconds an agent's `Stop` waits in the background for the reports of the workspaces it created and
     /// messages of other agents; by then Drakkar answers with none, and they wait for the next `Stop`.
     package static let reportWaitSeconds = 86_400
+
+    package static let askWaitSeconds = 86_400
 }
 
 /// The variables of Drakkar's shell integration in a pane's shell.

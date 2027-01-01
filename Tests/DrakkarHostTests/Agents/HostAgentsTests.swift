@@ -36,7 +36,7 @@ struct HostAgentsTests {
         }
         #expect(event.agent == agent.kind)
         #expect(event.paneID == "pane-1" && event.sessionID == session && event.status == .working)
-        #expect(agents.snapshot.map(\.status) == [.working])
+        #expect(agents.snapshot.map(\.status) == [.working] && agents.snapshot.map(\.agent) == [agent.kind])
         _ = agents.read(agent.request(.asksUser, session: session, pane: "pane-1"), at: now)
         #expect(agents.snapshot.map(\.status) == [.needsYou])
         _ = agents.read(agent.request(.turnEnded("Done."), session: session, pane: "pane-1"), at: now)
@@ -61,7 +61,7 @@ struct HostAgentsTests {
         let againRead = agents.read(line, at: Date())
         let again = try #require(againRead)
         #expect(again.notices.isEmpty)
-        #expect(agents.snapshot.first?.usage?.model == "Opus")
+        #expect(agents.snapshot.first?.usage?.model == "Opus" && agents.snapshot.first?.agent == agent.kind)
     }
 
     @Test(
@@ -88,7 +88,7 @@ struct HostAgentsTests {
             return
         }
         let records = try #require(snapshots.first?.payload).decode([AgentRecord].self)
-        #expect(records.map(\.agentID) == ["pane-1"])
+        #expect(records.map(\.agentID) == ["pane-1"] && records.map(\.agent) == [agent.kind])
         #expect(records.first?.status == .working)
         _ = await host.engine.receiveHook(agent.request(.turnEnded("Done."), session: session, pane: "pane-1"))
         guard case .event(let event) = try await deliveries.next() else {

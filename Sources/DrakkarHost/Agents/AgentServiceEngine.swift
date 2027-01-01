@@ -11,8 +11,21 @@ protocol AgentServiceEngine: AreaEngine {
     func keepMacSettings(_ settings: MacAgentSettings)
     func settingsSaved(_ saved: AgentSettingsSaved, by origin: String)
     func hand(_ text: String, to agentID: String) async -> Bool
+    func say(_ text: String, to agentID: String, from device: HostEngine.DeviceID?, isStarting: Bool)
+        async throws(HostError) -> Bool
+    func sendNow(toAgent agentID: String, from device: HostEngine.DeviceID?) async throws(HostError) -> Bool
+    func interrupt(_ agentID: String) throws(HostError) -> Bool
+    func close(_ agentID: String, stopsWork: Bool) async throws(HostError)
     func stopSetup(at key: String)
     func countWorkNow() async
+    nonisolated func queueView(_ view: AgentViewParams, from origin: String)
+    nonisolated func queueTerminal(_ launch: TerminalLaunch, ofAgent agentID: String)
+    func hasEndedIdle(_ agentID: String) -> Bool
+    func wholeAsk(_ id: PendingAsk.ID, for origin: String, as peer: HostEngine.Peer) throws(HostError) -> PendingAsk
+    func answerAsk(_ params: PendingAskAnswerParams, by origin: String, as peer: HostEngine.Peer)
+        async throws(HostError) -> PendingAskOutcome
+    func windowAnswered(_ answer: WindowAnswer, by origin: String)
+    func returnAsk(_ id: PendingAsk.ID)
 }
 
 extension HostEngine: AgentServiceEngine {}

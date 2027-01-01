@@ -105,6 +105,13 @@ package final class ProjectModel {
         tabs.first { $0.panes[pane.id] === pane }
     }
 
+    func openPane(in session: AgentSession) -> (tab: TabModel, pane: PaneModel)? {
+        let open = tabs.flatMap { tab in tab.orderedPanes.map { (tab: tab, pane: $0) } }.filter {
+            $0.pane.kind == session.agent && $0.pane.sessionID == session.id && $0.pane.launch.waiting == nil
+        }
+        return open.first { $0.pane.isUp } ?? open.first
+    }
+
     /// True for the model of a place on a server.
     var isServerPlace: Bool {
         services.server != nil

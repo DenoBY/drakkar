@@ -108,11 +108,21 @@ enum CodexScripts {
             tab=$$
             (
               trap '' HUP INT
-              while kill -0 "$tab" && kill -0 "$server"; do sleep 0.3; done 2>/dev/null
-              if is_current; then stop_ours "$(cat "$record.window" 2>/dev/null)"; fi
+              while kill -0 "$tab" && kill -0 "$server"; do
+                if [ -e "$record.reopen" ] && is_current && mv "$record.reopen" "$record.reopening"; then
+                  stop_ours "$(cat "$record.window")"
+                fi
+                sleep 0.3
+              done 2>/dev/null
+              # More than once: the tab may have been opening its window again.
+              while is_current; do
+                stop_ours "$(cat "$record.window" 2>/dev/null)"
+                kill -0 "$tab" 2>/dev/null || break
+                sleep 0.3
+              done
               if ! kill -0 "$tab" 2>/dev/null; then
                 stop_ours "$server"
-                if is_current; then drop_records; fi
+                if is_current; then stop_ours "$(cat "$record.window" 2>/dev/null)"; drop_records; fi
               fi
             ) </dev/null >/dev/null 2>&1 &
 
@@ -126,11 +136,7 @@ enum CodexScripts {
                 resume | fork) window=("$1" --remote "unix://$socket" "${@:2}") ;;
                 *) window=(--remote "unix://$socket" "$@") ;;
               esac
-              # Else bash itself tells that the window was stopped, over its last screen.
-              exec 5>&2 2>/dev/null
-              /bin/sh -c 'echo $$ >"$0"; exec "$@"' "$record.window" "$program" "${window[@]}" 2>&5 5>&-
-              status=$?
-              exec 2>&5 5>&-
+              \(runWindow)
             fi
             if ! kill -0 "$server" 2>/dev/null; then
               # The window was stopped with its screen as it was: the main screen, the cursor and plain input again.
@@ -147,6 +153,28 @@ enum CodexScripts {
 
             """
     }
+
+    /// Runs the window, and another after each one Drakkar has the tab close.
+    private static let runWindow = #"""
+        # Else bash itself tells that the window was stopped, over its last screen.
+        exec 5>&2 2>/dev/null
+        terminal_before=$(stty -g)
+        while :; do
+          /bin/sh -c 'echo $$ >"$0"; exec "$@"' "$record.window" "$program" "${window[@]}" 2>&5 5>&-
+          status=$?
+          # A window the user left meanwhile ended by itself, and stays closed.
+          [ "$status" -gt 128 ] && [ -s "$record.reopening" ] && kill -0 "$server" || break
+          window=(resume --remote "unix://$socket" "$(cat "$record.reopening")")
+          rm -f "$record.reopening"
+          # The last frame stays until the new window draws its own; raw, the terminal keeps for it what is typed
+          # meanwhile, and ⌃C does not end the tab. Codex says its last words with the output as it found it.
+          printf '\033[?2026h\033[<u\033[?47l\033[?25h\033[?2004l\033[<u'
+          stty raw -echo opost onlcr
+          is_reopened=1
+        done
+        if [ -n "${is_reopened-}" ]; then stty "$terminal_before"; fi
+        exec 2>&5 5>&-
+        """#
 
     /// Sets `hooks`, `roles` and `added` to options of the server, `trusted` to the hashes of the hooks as this Codex tells
     /// them and `count` to their number; what Codex does not take of the flow goes to the record `refused`.
@@ -227,10 +255,13 @@ enum CodexScripts {
                 sleep 0.025
               done
               exec 4>&-
-              kill "$asked" 2>/dev/null
-              for _ in $(seq 40); do kill -0 "$asked" 2>/dev/null || break; sleep 0.025; done
-              kill -9 "$asked" 2>/dev/null
-              wait "$asked" 2>/dev/null
+              # Else bash itself tells the tab that a server slow to stop was stopped.
+              {
+                kill "$asked"
+                for _ in $(seq 40); do kill -0 "$asked" || break; sleep 0.025; done
+                kill -9 "$asked"
+                wait "$asked"
+              } 2>/dev/null
               told=$(cat "$asking/out") said=$(cat "$asking/err")
               rm -rf "$asking"
             }

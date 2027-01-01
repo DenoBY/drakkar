@@ -68,6 +68,19 @@ struct SessionListViewTests {
         #expect(canvas.frame.width == scroll.frame.width)
     }
 
+    @Test("A selection revealed before the list has a size comes into view once it has one")
+    func revealsOnceLaidOut() throws {
+        for (selected, scrolls) in [("s0", false), ("s40", true)] {
+            let list = SessionListView(actions: Self.noActions)
+            let scroll = try #require(findScroll(in: list))
+            list.show(groups(60), selectedID: selected, renamingID: nil, query: "")
+            list.revealSelection()
+            list.frame = NSRect(x: 0, y: 0, width: 700, height: 400)
+            list.layoutSubtreeIfNeeded()
+            #expect((scroll.contentView.bounds.minY > 0) == scrolls)
+        }
+    }
+
     @Test("A session asked for comes into view, and again after the reader scrolled away from it")
     func askedSessionComesIntoView() async throws {
         // Sessions held in memory: transcripts on disk take a hop through the shared executors for
@@ -99,7 +112,7 @@ struct SessionListViewTests {
         screen.frame = host.bounds
         store.resume()
         defer { store.pause() }
-        #expect(await eventually { store.listed?.total == 60 })
+        #expect(await eventually { store.listed?.searched == 60 })
         // Far below the 600-point window.
         let id = try #require(store.listed?.rows[40].id)
         let scroll = try #require(findScroll(in: screen))

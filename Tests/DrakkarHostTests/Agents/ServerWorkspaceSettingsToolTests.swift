@@ -21,10 +21,10 @@ struct ServerWorkspaceSettingsToolTests {
     }
 
     /// Tells the engine the user approved the project's commands as they are.
-    private static func approve(on server: ToolServer) async throws {
+    private static func approve(on server: ToolServer, branch: BranchChoice? = nil) async throws {
         var preferences = ProjectPreferences(root: server.repository)
         preferences.approvedCommands = [try #require(await commands(of: server))]
-        try await server.tell(preferences: preferences)
+        try await server.tell(preferences: preferences, branch: branch)
     }
 
     /// Waits until the engine's list of the project has the workspace `name`, as an agent's next call finds it.
@@ -187,18 +187,19 @@ struct ServerWorkspaceSettingsToolTests {
         await server.finish()
     }
 
-    @Test("try_workspace_setup makes a trial workspace, runs its setup and deletes it")
+    @Test("try_workspace_setup makes a trial workspace, runs its setup and deletes it with its branch")
     func triesSetup() async throws {
         let server = try await ToolServer(setupFile: Self.setup, ignored: ["*.txt"])
         try await server.tell()
         let refused = await server.call(WorkspaceSettingsMCPTools.tryWorkspaceSetup)
         #expect(refused.isError && refused.text == WorkspaceSettingsWords.notTried("shop", .notAllowedYet))
-        try await Self.approve(on: server)
+        try await Self.approve(on: server, branch: .keep)
         let tried = await server.call(WorkspaceSettingsMCPTools.tryWorkspaceSetup)
         #expect(!tried.isError, "\(tried.text)")
         #expect(tried.text.contains(#""workspace":"setup-trial-1""#), "\(tried.text)")
         #expect(tried.text.contains(#""exit_status":0"#), "\(tried.text)")
         #expect(tried.text.contains(WorkspaceSettingsWords.trialTeardown.trimming(.whitespaces)), "\(tried.text)")
+        #expect(tried.text.contains("Deleted setup-trial-1 with its branch"), "\(tried.text)")
         #expect(await server.engine.isolated { $0.tools.settings.runs.trials.isEmpty })
         await server.finish()
     }

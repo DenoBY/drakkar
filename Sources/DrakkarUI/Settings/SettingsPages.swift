@@ -232,16 +232,22 @@ struct SettingsPageView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s24) {
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
-                Text(model.page.title).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
-                if let lead {
-                    Text(lead)
-                        .font(fonts.small)
-                        .foregroundStyle(Theme.Color.textMuted.color)
-                        .frame(maxWidth: SettingsMetrics.leadWidth, alignment: .leading)
+            HStack(alignment: .top, spacing: DesignTokens.Space.s24) {
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
+                    Text(model.page.title).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+                    if let lead {
+                        Text(lead)
+                            .font(fonts.small)
+                            .foregroundStyle(Theme.Color.textMuted.color)
+                            .frame(maxWidth: SettingsMetrics.leadWidth, alignment: .leading)
+                    }
+                    if model.page == .notifications, model.app.appNotices.notificationPermission == .denied {
+                        notificationsDenied
+                    }
                 }
-                if model.page == .notifications, model.app.appNotices.notificationPermission == .denied {
-                    notificationsDenied
+                if model.page == .devices {
+                    Spacer(minLength: 0)
+                    AddDeviceButton(devices: model.devices)
                 }
             }
             switch model.page {
@@ -252,6 +258,7 @@ struct SettingsPageView: View {
             case .scratch: scratch
             case .notifications: NotificationsPage(model: model)
             case .flows, .automations, .connections, .machines, .proxy: EmptyView()
+            case .devices: DevicesPage(devices: model.devices)
             case .git: git
             case .files: FilesPage(model: model)
             case .languages: LanguagesPage(model: model)
@@ -280,6 +287,8 @@ struct SettingsPageView: View {
             ScratchSettingsText.lead(model.scratchAgents)
         case .notifications:
             "Where Drakkar tells you that an agent finished, needs you or failed."
+        case .devices:
+            DevicesWords.lead
         case .files:
             "Folders the Files tree, Open file and Find in files leave out — in every project or in one."
         case .languages:
@@ -322,6 +331,23 @@ struct SettingsPageView: View {
             ) {
                 model.update { set(&$0, !value) }
             }
+        }
+    }
+
+    private var onBattery: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            SettingsSwitch(
+                text: SettingsWords.onBattery,
+                isOn: settings.keepAwakeOnBattery,
+                isEnabled: settings.keepAwakeWhileWorking
+            ) {
+                let enable = !settings.keepAwakeOnBattery
+                model.update { $0.keepAwakeOnBattery = enable }
+            }
+            Text("Off: on battery this Mac sleeps as usual, and its agents stop.").font(fonts.small)
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, SettingsMetrics.switchHintIndent)
         }
     }
 
@@ -384,6 +410,7 @@ struct SettingsPageView: View {
                                 .foregroundStyle(Theme.Color.textMuted.color)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: SettingsMetrics.hintWidth, alignment: .leading)
+                            if model.awake?.hasBattery == true { onBattery }
                             if settings.keepAwakeWhileWorking, let awake = model.awake { AwakeLine(awake: awake) }
                         }
                         .padding(.leading, SettingsMetrics.switchHintIndent)

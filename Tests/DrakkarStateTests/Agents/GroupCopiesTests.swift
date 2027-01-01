@@ -69,7 +69,7 @@ struct GroupCopiesTests {
         #expect(plan.staying.isEmpty)
         await root.agentCopies.runCleanup(plan)
 
-        guard case .removedCopies(_, _, let undo) = root.notice else {
+        guard case .removedCopies(_, _, false, let undo) = root.notice else {
             Issue.record("expected a removed-copies notice, got \(String(describing: root.notice))")
             return
         }
@@ -107,7 +107,7 @@ struct GroupCopiesTests {
         choice.confirmedBusy = true
         await review.groupFinish.runGroupDelete(facts, choice: choice)
 
-        guard case .deleted(_, _, _, _, let undo?)? = review.notice else {
+        guard case .deleted(_, _, .byUser, _, let undo?)? = review.notice else {
             Issue.record("expected a deleted notice with Undo, got \(String(describing: review.notice))")
             return
         }

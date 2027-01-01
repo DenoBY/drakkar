@@ -52,6 +52,8 @@ struct CommitDialogTests {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
         try await project.fill(commits: 1, local: 0, remote: 0, tags: 0)
+        try await project.run(["config", "user.name", "Dev"])
+        try await project.run(["config", "user.email", "dev@example.com"])
         await project.store.refreshGit()
         let gate = project.root.appending(path: ".git/hook-gate")
         let hook = project.root.appending(path: ".git/hooks/pre-commit")

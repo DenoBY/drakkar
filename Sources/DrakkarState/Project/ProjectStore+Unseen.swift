@@ -29,12 +29,23 @@ struct UnseenEvents: Equatable {
 
     /// The event a change of an agent's status to `status` from `before` stands for: a finish counts after
     /// work, and a failure or the usage limit only when it is new; `nil` for no event.
-    static func event(for status: AgentStatus, from before: AgentStatus) -> AgentStatus? {
+    static func event(
+        for status: AgentStatus,
+        from before: AgentStatus,
+        news: AgentTurnNews = AgentTurnNews()
+    ) -> AgentStatus? {
+        if news.answersUser, status == .done || status.isWaiting { return .done }
+        if news.repeatsAnswer { return nil }
         guard let event = event(for: status) else { return nil }
         if event == .done, !before.isBusy { return nil }
         if event == .error, before.isFailure { return nil }
         if event.isLimit, before.isLimit { return nil }
         return event
+    }
+
+    static func isOver(_ event: AgentStatus, at status: AgentStatus, answerMayBeUnseen: Bool) -> Bool {
+        if status == .working { return event != .done || !answerMayBeUnseen }
+        return event == .needsYou && status != .needsYou
     }
 
     /// True when `status` makes an earlier event of its agent old news: the agent works again.
@@ -65,13 +76,12 @@ struct UnseenEvents: Equatable {
         return true
     }
 
-    /// Forgets the event of `tab`; with `pane`, only one that pane's agent gave; with `only`, only that event.
+    /// Forgets the event of `tab`; with `pane`, only one that pane's agent gave.
     ///
     /// - Returns: False when there was none to forget.
     @discardableResult
-    mutating func clear(tab: UUID, from pane: UUID? = nil, only status: AgentStatus? = nil) -> Bool {
-        guard let event = events[tab], pane == nil || event.pane == pane, status == nil || event.status == status
-        else { return false }
+    mutating func clear(tab: UUID, from pane: UUID? = nil) -> Bool {
+        guard let event = events[tab], pane == nil || event.pane == pane else { return false }
         events[tab] = nil
         return true
     }
@@ -119,12 +129,15 @@ extension ProjectStore {
         if unseen.event(ofTab: tab.id) != nil { unseen.clear(tab: tab.id) }
     }
 
-    /// Takes the ring off `tab` when the agent in `pane` gave its event: that agent works again; with `only`, only
-    /// that event.
-    func forgetUnseen(of tab: TabModel, from pane: PaneModel, only status: AgentStatus? = nil) {
+    func markSeen(_ pane: PaneModel, of tab: TabModel) {
+        pane.answeredSinceSeen = false
+        forgetUnseen(of: tab, from: pane)
+    }
+
+    func forgetUnseen(of tab: TabModel, from pane: PaneModel) {
         var kept = unseen
         // Observers wake on every write, even one that changes nothing.
-        if kept.clear(tab: tab.id, from: pane.id, only: status) { unseen = kept }
+        if kept.clear(tab: tab.id, from: pane.id) { unseen = kept }
     }
 
     /// Takes every ring off, as if the user had looked at each row: the harness screenshots that show

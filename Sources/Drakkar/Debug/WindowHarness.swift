@@ -863,6 +863,14 @@ final class WindowHarness {
         let task = BacklogTask(number: 7, title: "Show the Todo count on the project tab", createdAt: Date())
         let push = GitActionReport(title: "Pushed main to origin/main", detail: "2 commits")
         center.post(.gitAction(push), category: nil, from: project.noticeSource, in: nil)
+        let deleted = ReviewNotice.deleted(
+            title: "docs-update deleted",
+            detail: "drakkar",
+            kind: .byUser,
+            output: nil,
+            undo: nil
+        )
+        center.post(.review(deleted), category: nil, from: project.noticeSource, in: nil)
         center.post(
             .tasksDeleted([BacklogNotice.Item(task: task, index: 0)]),
             category: nil,

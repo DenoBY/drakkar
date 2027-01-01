@@ -219,12 +219,14 @@ struct RowMenuEndToEndTests {
         let repo = disk.repo()
         let project = await disk.open(repo)
         let workspace = try await workspaceWithoutTabs(in: project, disk: disk)
-        try disk.transcript("older", in: workspace.path, branch: workspace.branch, hoursAgo: 3)
-        try disk.transcript("newest", in: workspace.path, branch: workspace.branch, hoursAgo: 1)
+        let (older, newest) = (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
+        try disk.transcript(older, in: workspace.path, branch: workspace.branch, hoursAgo: 3)
+        try disk.transcript(newest, in: workspace.path, branch: workspace.branch, hoursAgo: 1)
+        try disk.transcript("--continue", in: workspace.path, branch: workspace.branch, hoursAgo: 0.5)
         try disk.transcript("elsewhere", in: repo, branch: "main", hoursAgo: 0.5)
         #expect(workspace.lastSession == nil)
 
-        #expect(await project.tabState.sessionToResume(in: workspace)?.id == "newest")
+        #expect(await project.tabState.sessionToResume(in: workspace)?.id == newest)
     }
 
     @Test("A workspace without past sessions, and the main checkout, offer no Resume")

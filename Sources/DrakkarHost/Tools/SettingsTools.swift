@@ -85,8 +85,6 @@ struct SettingsSaveAsk {
 // this Mac's agents too, through its window (`agent.tool`), which tells the preferences and the workspaces as it holds
 // them (`SettingsToolFacts`, `WorkspaceRowsFacts`), starts the setup the engine decides on the workspace's row
 // (`ToolApplies`) and makes the trial workspace (`+Trials`).
-//
-// It lives on its engine's actor: what reads or changes it takes that engine.
 final class SettingsTools {
     /// The workspace settings tools the engine answers.
     static var names: Set<String> { WorkspaceSettingsMCPTools.names }

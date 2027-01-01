@@ -18,6 +18,9 @@ package struct DarwinPlatform: HostPlatform {
     package let shell: String
     package let sleepHold: (any SleepHold)?
     package let lid: (any LidState)?
+    package let power: (any PowerSource)?
+    package let relay: any RelayNetwork
+    package let terminals: any HostTerminals
     private let moveToTrash: Trash
     package let removesWhatTrashRefuses: Bool
 
@@ -33,12 +36,16 @@ package struct DarwinPlatform: HostPlatform {
     ///     way of stopping what it starts.
     ///   - trash: Where removed items go; a scenario passes its own.
     ///   - watcher: Follows folders; FSEvents unless a test passes its own.
-    ///   - follower: Follows growing files; through `watcher` unless a test passes its own.
+    ///   - follower: Follows growing files; through `watcher` and their writes unless a test passes its own.
     ///   - shell: The login shell of setup and teardown: the one the app was started with, as its terminals use.
     ///   - sleepHold: Keeps the Mac awake while it works; a power assertion unless a test passes its own.
     ///   - lid: Tells what closing the lid does; none unless given, as the app's own host's ``MacLidState``.
+    ///   - power: Tells what powers the Mac; nothing unless given, as this Mac's own ``MacPowerSource``.
+    ///   - networkChanges: Yields when another network came or the Mac woke; nothing unless given.
+    ///   - relay: Where paired devices reach it; the relay's own address unless a scenario passes its own.
     ///   - removesWhatTrashRefuses: Whether what `trash` does not take is removed: for a test's trash that takes
     ///     nothing; never for the user's, whose user takes back from it what went there.
+    ///   - terminals: The terminals of the app's windows; ones nobody else can read unless given.
     package init(
         processes: any ProcessRunner,
         trash: @escaping Trash = finderTrash,
@@ -47,7 +54,11 @@ package struct DarwinPlatform: HostPlatform {
         shell: String = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh",
         sleepHold: (any SleepHold)? = nil,
         lid: (any LidState)? = nil,
-        removesWhatTrashRefuses: Bool = false
+        power: (any PowerSource)? = nil,
+        networkChanges: @escaping @Sendable () -> AsyncStream<Void> = { AsyncStream { $0.finish() } },
+        relay: (any RelayNetwork)? = nil,
+        removesWhatTrashRefuses: Bool = false,
+        terminals: any HostTerminals = DirectTerminals()
     ) {
         self.shell = shell
         system = HostSystem(os: "macos", arch: Self.machine())
@@ -55,11 +66,14 @@ package struct DarwinPlatform: HostPlatform {
         self.log = log
         self.processes = processes
         self.watcher = watcher
-        self.follower = follower ?? WatchedFileFollower(watcher: watcher)
+        self.follower = follower ?? WatchedFileFollower(watcher: watcher, writes: OpenFileWrites.of)
         self.sleepHold = sleepHold ?? PowerAssertionHold(log: { log.error($0) })
         self.lid = lid
+        self.power = power
+        self.relay = relay ?? DarwinRelayNetwork(networkChanges: networkChanges)
         moveToTrash = trash
         self.removesWhatTrashRefuses = removesWhatTrashRefuses
+        self.terminals = terminals
     }
 
     package func trash(_ item: URL) throws {

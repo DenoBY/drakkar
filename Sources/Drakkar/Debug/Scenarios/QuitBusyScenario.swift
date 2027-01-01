@@ -179,10 +179,11 @@ enum QuitBusyScenario {
         in window: NSWindow,
         s: ScenarioContext,
         fromMenu: Bool = false,
+        within limit: Duration = ScenarioContext.stepLimit,
         expect: () async throws -> Void
     ) async throws {
         var pressed: (any Error)?
-        try await s.step(title) {
+        try await s.step(title, within: limit) {
             RunLoop.main.perform(inModes: [.default]) {
                 MainActor.assumeIsolated {
                     do {

@@ -1,4 +1,6 @@
 import CGhosttyVT
+import DrakkarHost
+import DrakkarModel
 import DrakkarProtocol
 
 /// A terminal without a screen, on libghostty-vt: it takes every byte the program writes, so a client that
@@ -28,6 +30,9 @@ final class HeadlessTerminal {
         self.size = size
         effects = Effects()
         _ = ghostty_terminal_resize(terminal, size.cols, size.rows, Self.cellWidth, Self.cellHeight)
+        // The surfaces of the app join the parts of an emoji by default: the cells of a line would differ without it.
+        var graphemes = GhosttyTerminalModeConfig(mode: ghostty_mode_new(2027, false), value: true)
+        _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_MODE_DEFAULT, &graphemes)
         var limit = Self.scrollbackBytes
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &limit)
         _ = ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_USERDATA, Unmanaged.passUnretained(effects).toOpaque())
@@ -101,38 +106,67 @@ final class HeadlessTerminal {
         effects.takeAnswers()
     }
 
-    /// What a snapshot rebuilds.
-    enum SnapshotScope {
-        /// Everything, on a terminal it resets first (RIS): a client with nothing on screen, or one whose screen
-        /// cannot be trusted.
-        case everything
-        /// The screen without the scrollback, on the client's terminal as it is: a client whose output was dropped
-        /// for a slow connection keeps its scrollback, and its snapshot stays a screen's size.
-        case screen
-    }
-
-    /// Reset to initial state, before a whole snapshot.
-    static let reset: [UInt8] = Array("\u{1B}c".utf8)
-    /// Before a snapshot of the screen: leave the alternate screen, reset the modes but not the screen or the
-    /// scrollback (DECSTR), clear the screen.
-    static let screenReset: [UInt8] = Array("\u{1B}[?1049l\u{1B}[!p\u{1B}[H\u{1B}[2J".utf8)
-
     /// VT bytes that rebuild the terminal in a client's terminal of the same size: the grid, its styles and
     /// hyperlinks, the cursor, the modes and Kitty's keyboard flags, the scrollback and soft wraps as `scope`
     /// says; then the title and the progress, which the formatter leaves out.
     ///
     /// The bytes start with the reset the scope needs. The palette is left out: the host's is not the user's
-    /// theme. Only the active screen comes out: a client that attaches while a program has the alternate screen
-    /// gets the primary one empty.
-    func snapshot(_ scope: SnapshotScope = .everything) -> [UInt8] {
-        var bytes = scope == .everything ? Self.reset : Self.screenReset
-        bytes += formatted(scope)
-        bytes += titleSequence()
-        bytes += progressSequence()
-        return bytes
+    /// theme. Under the alternate screen the primary one goes first, as it shows once the program leaves.
+    func snapshot(_ scope: TerminalSnapshotScope = .scrollback) -> [UInt8] {
+        snapshot(answering: scope).bytes
     }
 
-    private func formatted(_ scope: SnapshotScope) -> [UInt8] {
+    func snapshot(answering asked: TerminalSnapshotScope) -> (scope: TerminalSnapshotScope, bytes: [UInt8]) {
+        let primary = primaryUnderTheAlternate(asked)
+        defer { if let primary { ghostty_terminal_free(primary) } }
+        var scope = asked
+        if case .tail(let rows) = asked, Self.scrollbackRows(of: primary ?? terminal) <= rows { scope = .scrollback }
+        var bytes = scope == .screen ? TerminalReset.keepingScrollback : TerminalReset.whole
+        if let primary { bytes += Self.formatted(primary, scope, Self.screenExtras) }
+        bytes += Self.formatted(terminal, scope, GHOSTTY_FORMATTER_EXTRAS_ALL & ~GHOSTTY_FORMATTER_EXTRA_PALETTE)
+        bytes += titleSequence()
+        bytes += progressSequence()
+        return (scope, bytes)
+    }
+
+    private static let screenExtras =
+        GHOSTTY_FORMATTER_EXTRA_CURSOR | GHOSTTY_FORMATTER_EXTRA_STYLE | GHOSTTY_FORMATTER_EXTRA_HYPERLINK
+        | GHOSTTY_FORMATTER_EXTRA_PROTECTION | GHOSTTY_FORMATTER_EXTRA_KITTY_KEYBOARD | GHOSTTY_FORMATTER_EXTRA_CHARSETS
+
+    /// The formatter writes the active screen alone, so a copy of the terminal, for the caller to free, leaves the
+    /// alternate one.
+    private func primaryUnderTheAlternate(_ scope: TerminalSnapshotScope) -> GhosttyTerminal? {
+        var active = GHOSTTY_TERMINAL_SCREEN_PRIMARY
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &active)
+        guard active == GHOSTTY_TERMINAL_SCREEN_ALTERNATE, let copy = copy(scope) else { return nil }
+        let leave = Array("\u{1B}[?1049l".utf8)
+        ghostty_terminal_vt_write(copy, leave, leave.count)
+        return copy
+    }
+
+    private func copy(_ scope: TerminalSnapshotScope) -> GhosttyTerminal? {
+        var pointer: UnsafeMutablePointer<UInt8>?
+        var count = 0
+        guard ghostty_snapshot_encode_alloc(terminal, nil, &pointer, &count) == GHOSTTY_SUCCESS else { return nil }
+        defer { ghostty_free(nil, pointer, count) }
+        var made: GhosttySnapshotDecoder?
+        guard ghostty_snapshot_decoder_new_buf(nil, &made, pointer, count) == GHOSTTY_SUCCESS, let decoder = made
+        else { return nil }
+        defer { ghostty_snapshot_decoder_free(decoder) }
+        var images: UInt64 = 0
+        _ = ghostty_snapshot_decoder_set(decoder, GHOSTTY_SNAPSHOT_DECODER_OPT_KITTY_IMAGE_STORAGE_LIMIT, &images)
+        var copy: GhosttyTerminal?
+        let result =
+            scope == .screen
+            ? ghostty_snapshot_decoder_ready(decoder, &copy) : ghostty_snapshot_decoder_decode(decoder, &copy)
+        return result == GHOSTTY_SUCCESS ? copy : nil
+    }
+
+    private static func formatted(
+        _ terminal: GhosttyTerminal,
+        _ scope: TerminalSnapshotScope,
+        _ extras: GhosttyFormatterExtras
+    ) -> [UInt8] {
         var made: GhosttyFormatter?
         guard ghostty_formatter_terminal_new(nil, &made, terminal) == GHOSTTY_SUCCESS, let formatter = made else {
             return []
@@ -144,12 +178,12 @@ final class HeadlessTerminal {
         // A wrapped line comes out whole, so the client's terminal wraps it again and knows it for one line:
         // a row written out with its own newline would not join its next one when the window widens.
         var unwrap = true
-        var extras: GhosttyFormatterExtras = GHOSTTY_FORMATTER_EXTRAS_ALL & ~GHOSTTY_FORMATTER_EXTRA_PALETTE
+        var extras = extras
         _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EMIT, &emit)
         _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_TRIM, &trim)
         _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap)
         _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EXTRAS, &extras)
-        if scope == .screen, var selection = activeArea() {
+        if scope != .scrollback, var selection = rows(of: scope, in: terminal) {
             _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection)
         }
         var pointer: UnsafeMutablePointer<UInt8>?
@@ -160,24 +194,39 @@ final class HeadlessTerminal {
         return Array(UnsafeBufferPointer(start: pointer, count: count))
     }
 
-    /// The rows the cursor can move in, without the scrollback.
-    private func activeArea() -> GhosttySelection? {
+    /// The rows the cursor can move in, under those of the scrollback a tail takes.
+    private static func rows(of scope: TerminalSnapshotScope, in terminal: GhosttyTerminal) -> GhosttySelection? {
+        var cols: UInt16 = 0
+        var rows: UInt16 = 0
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_COLS, &cols)
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_ROWS, &rows)
+        guard cols > 0, rows > 0 else { return nil }
         var start = GhosttyGridRef()
         var end = GhosttyGridRef()
-        let first = GhosttyPoint(
+        var first = GhosttyPoint(
             tag: GHOSTTY_POINT_TAG_ACTIVE,
             value: GhosttyPointValue(coordinate: GhosttyPointCoordinate(x: 0, y: 0))
         )
+        if case .tail(let above) = scope {
+            first.tag = GHOSTTY_POINT_TAG_SCREEN
+            first.value.coordinate.y = UInt32(max(scrollbackRows(of: terminal) - above, 0))
+        }
         let last = GhosttyPoint(
             tag: GHOSTTY_POINT_TAG_ACTIVE,
             value: GhosttyPointValue(
-                coordinate: GhosttyPointCoordinate(x: size.cols - 1, y: UInt32(size.rows) - 1)
+                coordinate: GhosttyPointCoordinate(x: cols - 1, y: UInt32(rows) - 1)
             )
         )
         guard ghostty_terminal_grid_ref(terminal, first, &start) == GHOSTTY_SUCCESS,
             ghostty_terminal_grid_ref(terminal, last, &end) == GHOSTTY_SUCCESS
         else { return nil }
         return GhosttySelection(start: start, end: end, rectangle: false)
+    }
+
+    private static func scrollbackRows(of terminal: GhosttyTerminal) -> Int {
+        var rows = 0
+        _ = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &rows)
+        return rows
     }
 
     /// OSC 2 with the program's title, without the control bytes a title must not hold.

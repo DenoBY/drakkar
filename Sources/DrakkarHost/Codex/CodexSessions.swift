@@ -38,15 +38,12 @@ struct CodexSessions: SessionStore {
     }
 
     func followTranscript(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<[TranscriptItem], any Error> {
-        AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+        let readings = followFromEnd(at: file, of: agent)
+        return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let follow = Task {
                 do {
-                    let sizeBeforeReading = Self.size(of: file)
-                    continuation.yield(try await threads.transcript(at: file))
-                    for await _ in appends(to: file, from: sizeBeforeReading) {
-                        if let grown = try? await threads.transcript(at: file) { continuation.yield(grown) }
-                        // A turn at work writes several times a second, and each reading is of the whole conversation.
-                        try await Task.sleep(for: .seconds(1))
+                    for try await reading in readings where reading.mostBefore == nil {
+                        continuation.yield(reading.items.compactMap(\.self))
                     }
                     continuation.finish()
                 } catch {
@@ -57,23 +54,8 @@ struct CodexSessions: SessionStore {
         }
     }
 
-    private static func size(of file: URL) -> UInt64 {
-        let attributes = try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
-        return attributes?[.size] as? UInt64 ?? 0
-    }
-
-    private func appends(to file: URL, from size: UInt64) -> AsyncStream<Void> {
-        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
-            let reading = Task {
-                do {
-                    for try await _ in follower.appends(to: file, from: size) { continuation.yield() }
-                } catch {
-                    // The conversation stays as it was read.
-                }
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in reading.cancel() }
-        }
+    func followFromEnd(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<TranscriptReading, any Error> {
+        CodexConversationFollow(file: file, threads: threads, follower: follower).readings()
     }
 
     /// The running ones are the panes' own: Codex keeps no list of its processes.
@@ -110,14 +92,19 @@ struct CodexSessions: SessionStore {
     }
 }
 
+struct CodexTurnsPage: Sendable {
+    let turns: [CodexTurn]
+    let earlier: String?
+}
+
 /// Asks Codex about its conversations and keeps the last list, which stands while Codex does not answer: sessions
 /// missing from it would look removed.
 actor CodexThreads {
     /// Enough for years of work; a list that never ends stops here.
     private static let pages = 100
 
+    let log: DrakkarLog?
     private let server: CodexShortServer
-    private let log: DrakkarLog?
     private var listed: [CodexThread] = []
 
     init(server: CodexShortServer, log: DrakkarLog?) {
@@ -146,17 +133,29 @@ actor CodexThreads {
         return threads
     }
 
-    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] {
-        let path = file.path(percentEncoded: false)
-        guard let id = CodexThread.id(ofFile: file) else {
-            throw .readFailed(path: path, reason: "This is no conversation of Codex.")
-        }
+    nonisolated func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] {
+        let id = try CodexThread.idToRead(file)
         do throws(CodexQuestionError) {
-            let answer = try await server.ask(.thread(id, withTurns: true))
-            return CodexTranscript.items(ofTurns: answer["thread"]?["turns"]?.arrayValue ?? [])
+            return CodexTranscript.items(ofEach: try await turns(of: id)).flatMap(\.self)
         } catch {
-            throw .readFailed(path: path, reason: ErrorText.of(error))
+            throw .notRead(file, error)
         }
+    }
+
+    nonisolated func turns(of id: String) async throws(CodexQuestionError) -> [CodexTurn] {
+        let answer = try await server.ask(.thread(id, withTurns: true))
+        return (answer["thread"]?["turns"]?.arrayValue ?? []).map(CodexTurn.init)
+    }
+
+    nonisolated func turns(of id: String, before cursor: String?, atMost most: Int) async throws(CodexQuestionError)
+        -> CodexTurnsPage
+    {
+        let page = try await server.ask(.turns(of: id, before: cursor, atMost: most))
+        guard let newestFirst = page["data"]?.arrayValue else { throw .noAnswer }
+        return CodexTurnsPage(
+            turns: newestFirst.reversed().map(CodexTurn.init),
+            earlier: page["nextCursor"]?.stringValue
+        )
     }
 
     func title(of id: String) async -> SessionTitle? {

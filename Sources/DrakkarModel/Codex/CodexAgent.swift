@@ -57,6 +57,7 @@ package struct CodexAgent: AgentDefinition {
     package var tellsCost: Bool { false }
     package var tellsContext: Bool { true }
     package var takesTypedText: Bool { false }
+    package var sendsQueueOnceInterrupted: Bool { false }
     package var minimumVersion: AgentVersion? { AgentVersion("0.180.0") }
     package var updateCommand: String { "codex update" }
     package var abilities: Set<AgentAbility> { [.ask, .scratch, .inbox, .automations, .flows, .servers] }
@@ -122,6 +123,9 @@ package struct CodexAgent: AgentDefinition {
             continued = session
         }
         if let continued { server = continued.options }
+        if let model = request.modelArgument {
+            server += CodexConfig.option("model", CodexConfig.text(model))
+        }
         let prompt = request.session.prompt.map { ["--", $0] } ?? []
         let socket = files.sockets.path(forPane: request.agentID)
         let flow = request.profile == .regular ? request.flowFolders.first.map(PathKey.plain) : nil

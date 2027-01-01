@@ -11,6 +11,8 @@ package enum HostEventBody: Hashable, Sendable {
     case agentNotice(AgentNotice, source: String)
     /// `notices`: the host's journal of notices changed.
     case notice(NoticeChange)
+    /// `notices`, key the notice's id, not in the journal of notices.
+    case noticeShown(NoticeShown)
     /// `machine`, key ``AwakeStatus/eventKey``: what keeps the machine awake changed.
     case awake(AwakeStatus)
     /// `flows`: a client sent a copy of the flows of this version.
@@ -37,12 +39,21 @@ package enum HostEventBody: Hashable, Sendable {
     /// The client the save names makes it and answers with `agent.settingsSaved`; one that does not show the pane
     /// answers `nil` and the host asks the next.
     case settingsSave(AgentSettingsSave)
+    /// `agentStarts`, key the apply's id, not in the topic's state.
+    case windowApply(WindowApply)
+    /// `pendingAsks`, key the ask's id.
+    case askAppeared(PendingAsk)
+    /// `pendingAsks`, key the ask's id: it was answered, or takes no answer any more; `nil` when the host does
+    /// not know where.
+    case askClosed(PendingAskEnd?)
     /// `workspaces`, key the workspace's path: a workspace of a project came, changed or went.
     case workspaceListed(WorkspaceListEvent.Kind, WorkspaceListEvent)
     /// `workspaces`, key the workspace's path: a Delete the host runs is about to remove the folders, or ended.
     case delete(DeleteNews)
     /// `workspaces`, key the purged batches: a purge the host's keeper of the trash started itself.
     case trashPurged(TrashPurge)
+    /// `workspaces`, key the batch: a device brought back what a Delete had taken.
+    case trashRestored(TrashRestored)
     /// What `key` names changed, on `backlog`, `reviewNotes`, `preferences`, `git`, the topics of automations and
     /// another kind of `workspaces`.
     ///
@@ -59,6 +70,19 @@ package enum HostEventBody: Hashable, Sendable {
     case connectionDeleted(ConnectionDeletion)
     /// `connectionBook`, key the connection: the Undo of its deletion ended.
     case connectionDeleteEnded(ConnectionDeleteEnd)
+    case devices(DevicesState)
+    case servers([ServerOfMac])
+    case terminalChanged(AgentTerminalState)
+    case terminalClosed
+    case limits([AgentLimits])
+    /// `openTabs`: all of them, in place of those told before; `nil` once no window tells them.
+    case openTabs(OpenTabs?)
+    /// `openTabs`: a place among them, in place of the one of its address.
+    case openPlace(OpenPlace)
+    /// `setups`, key the workspace's id.
+    case setup(SetupOfWorkspace)
+    /// `setups`, key the workspace's id: there is nothing to tell of its setup any more, as once it was deleted.
+    case setupGone
     /// A kind this build does not know, or a payload it cannot read, as it came.
     case unknown(EventTopic, kind: String, payload: JSONValue)
 
@@ -76,16 +100,24 @@ package enum HostEventBody: Hashable, Sendable {
     package var topic: EventTopic {
         switch self {
         case .agentNotice: .agents
-        case .notice: .notices
+        case .notice, .noticeShown: .notices
         case .awake: .machine
         case .flowsSynced, .flowProposed, .flowProposalsTaken: .flows
-        case .agentStarted, .agentForgotten, .setupWaiting, .setupSettled, .setupRunning, .setupEnded, .settingsSave:
+        case .agentStarted, .agentForgotten, .setupWaiting, .setupSettled, .setupRunning, .setupEnded, .settingsSave,
+            .windowApply:
             .agentStarts
-        case .workspaceListed, .delete, .trashPurged: .workspaces
+        case .askAppeared, .askClosed: .pendingAsks
+        case .workspaceListed, .delete, .trashPurged, .trashRestored: .workspaces
         case .changed(let topic, _, _), .unknown(let topic, _, _): topic
         case .connectionCall: .connections
         case .connectionSignIn: .connectionSignIns
         case .connectionsChanged, .connectionDeleted, .connectionDeleteEnded: .connectionBook
+        case .devices: .devices
+        case .servers: .servers
+        case .terminalChanged, .terminalClosed: .terminals
+        case .limits: .limits
+        case .openTabs, .openPlace: .openTabs
+        case .setup, .setupGone: .setups
         }
     }
 
@@ -95,6 +127,7 @@ package enum HostEventBody: Hashable, Sendable {
         case .agentNotice(_, let source): source
         case .notice(.posted): Kinds.posted
         case .notice(.dismissed): Kinds.dismissed
+        case .noticeShown: Kinds.noticeShown
         case .awake: PowerCall.status.method
         case .flowsSynced: Kinds.synced
         case .flowProposed: Kinds.proposed
@@ -106,16 +139,25 @@ package enum HostEventBody: Hashable, Sendable {
         case .setupRunning: Kinds.setupRunning
         case .setupEnded: Kinds.setupEnded
         case .settingsSave: Kinds.settingsSave
+        case .windowApply: Kinds.windowApply
+        case .askAppeared: Kinds.appeared
+        case .askClosed, .terminalClosed: Kinds.closed
+        case .terminalChanged: Kinds.terminalChanged
         case .workspaceListed(let kind, _): kind.rawValue
         case .delete(.retiring): Kinds.deleteRetiring
         case .delete(.ended): Kinds.deleteEnded
         case .trashPurged: Kinds.trashPurged
+        case .trashRestored: Kinds.trashRestored
         case .changed(_, let kind, _): kind
         case .connectionCall: Kinds.connectionCall
         case .connectionSignIn: Kinds.connectionSignIn
         case .connectionsChanged: Kinds.connectionsChanged
         case .connectionDeleted: Kinds.connectionDeleted
         case .connectionDeleteEnded: Kinds.connectionDeleteEnded
+        case .devices, .servers, .limits, .openTabs: Kinds.state
+        case .openPlace: Kinds.openPlace
+        case .setup: Kinds.setup
+        case .setupGone: Kinds.gone
         case .unknown(_, let kind, _): kind
         }
     }
@@ -138,6 +180,7 @@ package enum HostEventBody: Hashable, Sendable {
         switch self {
         case .agentNotice(let notice, _): notice
         case .notice(let change): change
+        case .noticeShown(let shown): shown
         case .awake(let status): status
         case .flowProposed(let proposal): proposal
         case .flowProposalsTaken(let taken): taken
@@ -145,15 +188,28 @@ package enum HostEventBody: Hashable, Sendable {
         case .setupWaiting(let wait): wait
         case .setupRunning(let running): running
         case .settingsSave(let save): save
+        case .windowApply(let asked): asked
+        case .askAppeared(let ask): ask
+        case .askClosed(let end): end
         case .workspaceListed(_, let event): event
         case .delete(let news): news
         case .trashPurged(let purge): purge
+        case .trashRestored(let restored): restored
         case .connectionCall(let news): news
         case .connectionSignIn(let state): state
         case .connectionsChanged(let change): change
         case .connectionDeleted(let deletion): deletion
         case .connectionDeleteEnded(let end): end
-        case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .changed, .unknown: nil
+        case .devices(let state): state
+        case .servers(let servers): servers
+        case .terminalChanged(let state): state
+        case .limits(let limits): limits
+        case .openTabs(let tabs): tabs
+        case .openPlace(let place): place
+        case .setup(let setup): setup
+        case .flowsSynced, .agentForgotten, .setupSettled, .setupEnded, .terminalClosed, .setupGone, .changed,
+            .unknown:
+            nil
         }
     }
 
@@ -167,13 +223,15 @@ package enum HostEventBody: Hashable, Sendable {
         case (.agents, _):
             return (try? payload.decode(AgentNotice.self)).map { .agentNotice($0, source: kind) }
         case (.notices, _):
-            return (try? payload.decode(NoticeChange.self)).map(Self.notice).flatMap { $0.kind == kind ? $0 : nil }
+            return notice(kind: kind, payload: payload)
         case (.machine, PowerCall.status.method):
             return (try? payload.decode(AwakeStatus.self)).map(Self.awake)
         case (.flows, _):
             return flows(kind: kind, payload: payload)
         case (.agentStarts, _):
             return agentStart(kind: kind, payload: payload)
+        case (.pendingAsks, _):
+            return pendingAsk(kind: kind, payload: payload)
         case (.connections, _), (.connectionSignIns, _), (.connectionBook, _):
             return connection(topic: topic, kind: kind, payload: payload)
         case (.workspaces, _):
@@ -181,7 +239,37 @@ package enum HostEventBody: Hashable, Sendable {
         case _ where changeTopics.contains(topic):
             return change(topic, kind: kind, payload: payload)
         default:
-            return nil
+            return state(of: topic, kind: kind, payload: payload)
+        }
+    }
+
+    private static func state(of topic: EventTopic, kind: String, payload: JSONValue) -> Self? {
+        switch (topic, kind) {
+        case (.devices, Kinds.state): (try? payload.decode(DevicesState.self)).map(Self.devices)
+        case (.servers, Kinds.state):
+            (try? payload.decode([Lossy<ServerOfMac>].self)).map { .servers($0.compactMap(\.value)) }
+        case (.terminals, Kinds.terminalChanged):
+            (try? payload.decode(AgentTerminalState.self)).map(Self.terminalChanged)
+        case (.terminals, Kinds.closed): .terminalClosed
+        case (.limits, Kinds.state): .limits(AgentLimits.list(from: payload))
+        case (.openTabs, _): openTabs(kind: kind, payload: payload)
+        case (.setups, Kinds.setup): (try? payload.decode(SetupOfWorkspace.self)).map(Self.setup)
+        case (.setups, Kinds.gone): .setupGone
+        default: nil
+        }
+    }
+
+    private static func notice(kind: String, payload: JSONValue) -> Self? {
+        if kind == Kinds.noticeShown { return (try? payload.decode(NoticeShown.self)).map(Self.noticeShown) }
+        return (try? payload.decode(NoticeChange.self)).map(Self.notice).flatMap { $0.kind == kind ? $0 : nil }
+    }
+
+    private static func openTabs(kind: String, payload: JSONValue) -> Self? {
+        switch kind {
+        case Kinds.state where payload == .null: .openTabs(nil)
+        case Kinds.state: (try? payload.decode(OpenTabs.self)).map(Self.openTabs)
+        case Kinds.openPlace: (try? payload.decode(OpenPlace.self)).map(Self.openPlace)
+        default: nil
         }
     }
 
@@ -203,6 +291,15 @@ package enum HostEventBody: Hashable, Sendable {
         case Kinds.setupRunning: (try? payload.decode(HostRunningSetup.self)).map(Self.setupRunning)
         case Kinds.setupEnded: .setupEnded
         case Kinds.settingsSave: (try? payload.decode(AgentSettingsSave.self)).map(Self.settingsSave)
+        case Kinds.windowApply: (try? payload.decode(WindowApply.self)).map(Self.windowApply)
+        default: nil
+        }
+    }
+
+    private static func pendingAsk(kind: String, payload: JSONValue) -> Self? {
+        switch kind {
+        case Kinds.appeared: (try? payload.decode(PendingAsk.self)).map(Self.askAppeared)
+        case Kinds.closed: .askClosed(try? payload.decode(PendingAskEnd.self))
         default: nil
         }
     }
@@ -232,6 +329,8 @@ package enum HostEventBody: Hashable, Sendable {
             return (try? payload.decode(DeleteNews.self)).map(Self.delete).flatMap { $0.kind == kind ? $0 : nil }
         case Kinds.trashPurged:
             return (try? payload.decode(TrashPurge.self)).map(Self.trashPurged)
+        case Kinds.trashRestored:
+            return (try? payload.decode(TrashRestored.self)).map(Self.trashRestored)
         default:
             return change(.workspaces, kind: kind, payload: payload)
         }
@@ -248,6 +347,7 @@ package enum HostEventBody: Hashable, Sendable {
     private enum Kinds {
         static let posted = "posted"
         static let dismissed = "dismissed"
+        static let noticeShown = "shown"
         static let synced = "synced"
         static let proposed = "proposed"
         static let taken = "taken"
@@ -258,9 +358,18 @@ package enum HostEventBody: Hashable, Sendable {
         static let setupRunning = "setupRunning"
         static let setupEnded = "setupEnded"
         static let settingsSave = "settingsSave"
+        static let windowApply = "windowApply"
+        static let appeared = "appeared"
+        static let closed = "closed"
+        static let terminalChanged = "changed"
+        static let state = "state"
+        static let openPlace = "place"
+        static let setup = "setup"
+        static let gone = "gone"
         static let deleteRetiring = "workspace.delete.retiring"
         static let deleteEnded = "workspace.delete.ended"
         static let trashPurged = "workspace.trash.purged"
+        static let trashRestored = "workspace.trash.restored"
         static let connectionCall = "connection.call"
         static let connectionSignIn = "connection.signIn"
         static let connectionsChanged = "connection.changed"

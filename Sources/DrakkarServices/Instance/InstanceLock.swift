@@ -47,7 +47,11 @@ package final class InstanceLock: Sendable {
     package static func claim(_ folder: AppSupportFolder) throws(InstanceError) -> Claim {
         let path = folder.file(fileName).path(percentEncoded: false)
         do {
-            try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: folder.url,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
         } catch {
             throw .lockFailed(path: path, reason: ErrorText.of(error))
         }

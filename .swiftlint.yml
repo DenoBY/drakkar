@@ -34,7 +34,7 @@ custom_rules:
     message: "ARCH-11: DrakkarModel imports only FoundationEssentials, Synchronization and libc"
     severity: error
   shared_system:
-    included: "Sources/(DrakkarProtocol|DrakkarLocalFiles|DrakkarHost)/.*\\.swift"
+    included: "Sources/(DrakkarProtocol|DrakkarLocalFiles|DrakkarLink|DrakkarHost)/.*\\.swift"
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|os|Dispatch|Network|FoundationXML|FoundationNetworking|CoreFoundation)\\b"
     message: "ARCH-13/14/19: the modules the Linux host shares have no system framework: FoundationEssentials, Synchronization, libc"
     severity: error
@@ -67,6 +67,17 @@ custom_rules:
     included: "Sources/DrakkarHost/.*\\.swift"
     regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
     message: "ARCH-14: DrakkarHost takes Foundation only in the #else of #if canImport(FoundationEssentials)"
+    severity: error
+  link_foundation:
+    included: "Sources/DrakkarLink/.*\\.swift"
+    regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
+    message: "DrakkarLink takes Foundation only in the #else of #if canImport(FoundationEssentials)"
+    severity: error
+  link_cryptography:
+    included: "Sources/DrakkarLink/.*\\.swift"
+    excluded: "Sources/DrakkarLink/Cryptography/SwiftCryptography\\.swift"
+    regex: "^\\s*import\\s+(Crypto|CryptoKit)\\b"
+    message: "DrakkarLink reaches its primitives through LinkCryptography: only SwiftCryptography imports the library"
     severity: error
   local_files_foundation:
     included: "Sources/DrakkarLocalFiles/.*\\.swift"
@@ -284,7 +295,7 @@ custom_rules:
     message: "PathKey.normalized, local and real read the disk: a view takes the key or the answer from its store in DrakkarState (ARCH-9)"
     severity: error
   test_support_imports:
-    included: "Tests/DrakkarTestSupport/.*\\.swift"
+    included: "Tests/(DrakkarTestSupport|DrakkarRelayStandIns)/.*\\.swift"
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|os|Dispatch|Network|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarRemote|DrakkarMachineLink|DrakkarHost[A-Za-z]+)\\b"
     message: "The tests' shared support builds on Linux with the host's tests: DrakkarModel, DrakkarProtocol, DrakkarHost, Foundation, Synchronization, Testing"
     severity: error
@@ -659,7 +670,7 @@ custom_rules:
       # The sets of the agents' definitions and adapters, and the engine that moves the sessions of one agent.
       - "Sources/DrakkarModel/Agents/AgentDefinition\\.swift"
       - "Sources/DrakkarServices/AgentAdapter\\.swift"
-      - "Sources/DrakkarHost/(Agents/HostAgentAdapter|HostEngine\\+Parts)\\.swift"
+      - "Sources/DrakkarHost/(Agents/HostAgentAdapter|EngineAssembly)\\.swift"
     regex: "\\bdefaultAgent\\b|\\?\\?\\s*(AgentKind)?\\.impliedAgent\\b|:\\s*AgentKind\\s*=\\s*(AgentKind)?\\.impliedAgent\\b"
     excluded_match_kinds: [comment, doccomment, string]
     message: "Take the agent the pane, call, session or automation names, else settings.mainAgent (project.mainAgent, project.agent(of:)); saved data and calls that name none are .impliedAgent, a fallback to it says why in a directive"
@@ -730,20 +741,13 @@ custom_rules:
   engine_whole_reference:
     included: "Sources/DrakkarHost/.*\\.swift"
     excluded:
-      # The engine itself, with its roles and the assembly of its parts.
+      # The engine itself, with its roles.
       - "Sources/DrakkarHost/HostEngine(\\+\\w+)?\\.swift"
       # The one way of the services to the engine, which hands it out only narrowed.
       - "Sources/DrakkarHost/Calls/EngineLink\\.swift"
     regex: "(\\bisolated\\s+|[:<(\\[,&=]\\s*|->\\s*|\\bas[?!]?\\s+)HostEngine\\b(?!\\.)|\\blet\\s+\\w+\\s*=\\s*[\\w.]+\\.narrowed\\s*\\{\\s*\\$0\\s*\\}"
     excluded_match_kinds: [comment, doccomment, string]
     message: "ARCH-22: an area or a service of the engine takes a protocol of what it uses of it (isolated some TurnsEngine, EngineReach<any AgentServiceEngine>), not HostEngine"
-    severity: error
-  # The protocol of one area hands it no other area whole: the engine forwards the calls it needs.
-  engine_neighbour_area:
-    included: "Sources/DrakkarHost/.*\\.swift"
-    regex: "protocol\\s+(?:\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?(?:EngineTools|BacklogTools|AutomationTools|FlowTools|ConnectionTools|AgentLaunches)|(?!Turns)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?EngineTurns|(?!Work)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?EngineWork|(?!Removals)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?EngineRemovals|(?!Creations)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?WorkspaceCreations|(?!SettingsTools)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?SettingsTools|(?!WorkspaceTools)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?WorkspaceTools|(?!Flows)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?EngineFlows|(?!Connections)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?EngineConnections|(?!ToolApplies)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?ToolApplies|(?!Awake)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?AwakeKeeper|(?!Notices)\\w+Engine\\b(?:(?!\\n\\})[\\s\\S])*?(?:[:(,]|->)\\s*(?:any\\s+)?NoticeBook|\\w+Engine\\s*:[^{]*\\b(?!AreaEngine\\b|ToolProjectEngine\\b)\\w+Engine)\\b"
-    excluded_match_kinds: [comment, doccomment, string]
-    message: "ARCH-22: the protocol of an area names the calls it makes to another area, which HostEngine forwards, not that area"
     severity: error
   # A Task whose handle nobody keeps outlives the engine's stop. The line that starts one names its kind after
   # `swiftlint:disable:next unowned_task - `: a hop into the actor, the connection's or the call's own work, a wait's

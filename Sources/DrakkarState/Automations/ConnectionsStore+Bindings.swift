@@ -91,7 +91,11 @@ extension ConnectionsStore {
     /// The name of the project at `path`, as its tab shows it.
     package func projectName(at path: String) -> String {
         let root = URL(filePath: path, directoryHint: .isDirectory)
-        return app?.knownProjectsList.knownProject(at: root)?.name ?? root.lastPathComponent
+        let key = ConnectionReach.key(path)
+        let open = app?.windowsApp.projects.first {
+            ConnectionReach.key(Self.projectPath(of: $0.project.root)) == key
+        }
+        return open?.project.name ?? app?.knownProjectsList.knownProject(at: root)?.name ?? root.lastPathComponent
     }
 
     /// The names of the projects `binding` holds, as the page lists them: in the order of the tabs, a project not open

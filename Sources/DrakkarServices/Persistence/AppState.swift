@@ -384,10 +384,13 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
     package var diffs: [DiffTabLayout]?
     /// Index in `diffs` of the tab the window showed; `nil` when it showed another.
     package var selectedDiff: Int?
+    package var awaitedAgents: [AwaitedAgentRecord]?
+
+    package var bringsBack: Bool { !workspaces.isEmpty || awaitedAgents?.isEmpty == false }
 
     private enum CodingKeys: String, CodingKey {
         case root, workspaces, selectedWorkspace, mode, rightPanels, review, backlogCardWidth, places, shownPlace
-        case diffs, selectedDiff
+        case diffs, selectedDiff, awaitedAgents
     }
 
     package init(
@@ -401,8 +404,10 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         places: [PlaceLayout]? = nil,
         shownPlace: String? = nil,
         diffs: [DiffTabLayout]? = nil,
-        selectedDiff: Int? = nil
+        selectedDiff: Int? = nil,
+        awaitedAgents: [AwaitedAgentRecord]? = nil
     ) {
+        self.awaitedAgents = awaitedAgents
         self.root = root
         self.workspaces = workspaces
         self.selectedWorkspace = selectedWorkspace
@@ -435,6 +440,8 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
             saved,
             selected: try? container.decodeIfPresent(Int.self, forKey: .selectedDiff)
         )
+        awaitedAgents = (try? container.decodeIfPresent([Lossy<AwaitedAgentRecord>].self, forKey: .awaitedAgents))?
+            .compactMap(\.value)
     }
 }
 
@@ -535,9 +542,11 @@ package struct PlaceLayout: Sendable, Hashable, Codable {
     package var diffs: [DiffTabLayout]?
     /// Index in `diffs` of the tab the place showed; `nil` when it showed another.
     package var selectedDiff: Int?
+    package var awaitedAgents: [AwaitedAgentRecord]?
 
     private enum CodingKeys: String, CodingKey {
-        case hostId, root, workspaces, diffs, selectedDiff
+        case hostId = "hostID"
+        case root, workspaces, diffs, selectedDiff, awaitedAgents
     }
 
     package init(
@@ -545,8 +554,10 @@ package struct PlaceLayout: Sendable, Hashable, Codable {
         root: URL,
         workspaces: [WorkspaceLayout],
         diffs: [DiffTabLayout]? = nil,
-        selectedDiff: Int? = nil
+        selectedDiff: Int? = nil,
+        awaitedAgents: [AwaitedAgentRecord]? = nil
     ) {
+        self.awaitedAgents = awaitedAgents
         self.hostId = hostId
         self.root = root
         self.workspaces = workspaces
@@ -564,6 +575,36 @@ package struct PlaceLayout: Sendable, Hashable, Codable {
             saved,
             selected: try? container.decodeIfPresent(Int.self, forKey: .selectedDiff)
         )
+        awaitedAgents = (try? container.decodeIfPresent([Lossy<AwaitedAgentRecord>].self, forKey: .awaitedAgents))?
+            .compactMap(\.value)
+    }
+}
+
+/// The agent of a new workspace that has not started, with the task it starts with: the workspace's setup runs, asks or
+/// failed.
+package struct AwaitedAgentRecord: Sendable, Hashable, Codable {
+    package var workspace: URL
+    package var agent: AgentKind
+    package var model: String?
+    package var prompt: String
+    package var title: String
+    /// The paired device that last set it going, `nil` for the user at this Mac or an agent.
+    package var device: String?
+
+    package init(
+        workspace: URL,
+        agent: AgentKind,
+        model: String?,
+        prompt: String,
+        title: String,
+        device: String? = nil
+    ) {
+        self.workspace = workspace
+        self.agent = agent
+        self.model = model
+        self.prompt = prompt
+        self.title = title
+        self.device = device
     }
 }
 

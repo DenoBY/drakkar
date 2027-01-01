@@ -64,6 +64,7 @@ struct LiveServerMachinesTests {
         )
         let kit = ServerKit(
             build: build,
+            macName: "Mac",
             makeSession: { target, keyFile, prompts throws(SSHTargetError) in
                 let ssh = SSHConnection(
                     target: try SSHTarget(target, keyFile: keyFile),
@@ -101,7 +102,8 @@ struct LiveServerMachinesTests {
             kit: kit,
             notices: nil,
             agentProxy: nil,
-            connectionsSync: nil
+            connectionsSync: nil,
+            serverDevices: nil
         )
         store.keepServers(in: list) { [weak machines] saved, client in
             machines?.link(for: saved, client: client) ?? ServerMachines.noLink(named: saved.name)

@@ -21,6 +21,7 @@ protocol ServerPlacesDelegate: AnyObject {
 @MainActor
 protocol ServerPlacesAgentsDelegate: AnyObject {
     func followServerAgents(of host: HostID, client: HostClient)
+    func followServerStarts(of host: HostID, client: HostClient)
     func placeServerAgents()
     func moveServerPanesToCurrentClients()
 }
@@ -33,6 +34,8 @@ protocol ServerPlacesAgentsDelegate: AnyObject {
 package final class ServerPlaces {
     /// The writes of servers' caches waiting a moment for the Review notes held for them to stop changing.
     private var cacheWrites: [HostID: Task<Void, Never>] = [:]
+    /// The last change of the caches on disk: the next goes after it, so a removed server's stays removed.
+    private var cacheChange: Task<Void, Never>?
     /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
     var serverTabsToRestore: [ServerTabToRestore] = []
     /// True once the servers and what this Mac kept of them are read: the tabs of projects that live only on a server
@@ -62,6 +65,7 @@ package final class ServerPlaces {
     let connections: ConnectionsStore
     let connectionsSync: ConnectionsSyncRunner?
     let agentProxy: AgentProxyStore?
+    let serverDevices: ServerDevicesRunner
     package let sharedFiles: SharedFilesRunner
     /// The open projects and their windows.
     let appWindows: AppWindows
@@ -84,6 +88,7 @@ package final class ServerPlaces {
         connections: ConnectionsStore,
         connectionsSync: ConnectionsSyncRunner?,
         agentProxy: AgentProxyStore?,
+        serverDevices: ServerDevicesRunner,
         sharedFiles: SharedFilesRunner,
         appWindows: AppWindows
     ) {
@@ -100,6 +105,7 @@ package final class ServerPlaces {
         self.connections = connections
         self.connectionsSync = connectionsSync
         self.agentProxy = agentProxy
+        self.serverDevices = serverDevices
         self.sharedFiles = sharedFiles
         self.appWindows = appWindows
         replicas = ReplicaRunner(machines: machines)
@@ -121,7 +127,7 @@ extension ServerPlaces {
             await machines.serversLoaded()
             let servers = machines.servers.compactMap { $0.hostId.map(HostID.init(rawValue:)) }
             for id in servers {
-                guard let kept = await cache?.load(id) else { continue }
+                guard let kept = await cache?.load(id), keepsCache(of: id) else { continue }
                 // Re-check after await: what was kept meanwhile is newer than the file.
                 machines.caches[id] = machines.caches[id].map { kept.overlaid(with: $0) } ?? kept
             }
@@ -149,6 +155,13 @@ extension ServerPlaces {
             if let items = machines.caches[id]?.inbox { cached[id] = items }
         }
         inbox.syncServers(reached: reached, cached: cached)
+    }
+
+    private func syncServerStarts() {
+        for (name, reach) in machines.reached {
+            guard let link = machines.link(of: name) else { continue }
+            agentsDelegate?.followServerStarts(of: reach.hostId, client: link.client)
+        }
     }
 
     /// Follows the automations of each server whose host answers, and shows what was kept of the others'.
@@ -317,7 +330,7 @@ extension ServerPlaces {
     ///   - id: The server.
     ///   - closing: Stores of its places that close, which the open projects may no longer list.
     func keepCache(of id: HostID, closing: [ProjectStore] = []) {
-        guard let cache = services.machineCache else { return }
+        guard services.machineCache != nil, keepsCache(of: id) else { return }
         let listed = placeStores.filter { store in !closing.contains { $0 === store } }
         let stores = (listed + closing).filter { $0.services.server?.id == id }
         let snapshots = stores.compactMap { store in store.services.serverHome.map { store.places.snapshot(home: $0) } }
@@ -326,7 +339,34 @@ extension ServerPlaces {
         var kept = machines.caches[id] ?? MachineCache()
         kept.places = snapshots + others
         machines.caches[id] = kept
-        Task { await cache.save(kept, for: id) }
+        changeCaches { [kept] cache in await cache.save(kept, for: id) }
+    }
+
+    package func unsentNoteCount(onServer name: String) -> Int {
+        guard let id = machines.servers.first(where: { $0.name == name })?.hostId.map(HostID.init(rawValue:)) else {
+            return 0
+        }
+        keepCache(of: id)
+        return machines.caches[id]?.places.reduce(0) { $0 + ($1.heldNotes?.unsentCount ?? 0) } ?? 0
+    }
+
+    private func keepsCache(of id: HostID) -> Bool {
+        id == services.thisMacId || machines.serverName(of: id) != nil
+    }
+
+    private func changeCaches(_ change: @escaping @Sendable (any MachineCacheStoring) async -> Void) {
+        guard let cache = services.machineCache else { return }
+        cacheChange = Task { [previous = cacheChange] in
+            await previous?.value
+            await change(cache)
+        }
+    }
+
+    private func forgetCache(of id: HostID) {
+        guard !keepsCache(of: id) else { return }
+        cacheWrites.removeValue(forKey: id)?.cancel()
+        machines.caches[id] = nil
+        changeCaches { cache in await cache.forget(id) }
     }
 
     /// Keeps the cache of the server `id` a moment from now, once: the notes held for it change as they are typed.
@@ -364,17 +404,14 @@ extension ServerPlaces {
     /// Keeps what the open places of every server answering now list, and the notes held for those that do not,
     /// before the app quits.
     func keepPlaceCaches() async {
-        guard let cache = services.machineCache else { return }
         let pending = Set(cacheWrites.keys)
         for write in cacheWrites.values { write.cancel() }
         cacheWrites.removeAll()
         let kept = placeStores.filter { $0.places.isLive || $0.review?.notebook.heldBase != nil }
         // What waited a moment to be kept, such as how far the notices were read, is kept now too.
         let ids = Set(kept.compactMap { $0.services.server?.id }).union(pending)
-        for id in ids {
-            keepCache(of: id)
-            if let kept = machines.caches[id] { await cache.save(kept, for: id) }
-        }
+        for id in ids { keepCache(of: id) }
+        await cacheChange?.value
     }
 }
 
@@ -388,9 +425,11 @@ extension ServerPlaces: MachineStoreDelegate {
         hostNotices.sync()
         syncInboxMachines()
         syncAutomationMachines()
+        syncServerStarts()
         moveCleanup.reachChanged()
         sharedFiles.reachChanged()
         agentProxy?.reachChanged()
+        serverDevices.reachChanged()
     }
 
     func syncConnectionsChanged(of name: String) {
@@ -404,15 +443,24 @@ extension ServerPlaces: MachineStoreDelegate {
         connections.signIns.serverRenamed(old, to: new)
         moveCleanup.renamed(old, to: new)
         agentProxy?.renamed(old, to: new)
+        serverDevices.renamed(old, to: new)
     }
 
     func serverRemoved(_ server: SavedServer) {
         agentProxy?.removed(server)
         connectionsSync?.removed(server.name)
+        if let host = server.hostId.map(HostID.init(rawValue:)) {
+            serverDevices.left(host)
+            forgetCache(of: host)
+        }
+        // A server that did not answer changed nothing in what answers: what follows it still has to let it go.
+        reachChanged()
     }
 
     func hostReplaced(_ old: HostID) {
         knownProjects.forgetPlaces(on: old)
+        serverDevices.left(old)
+        forgetCache(of: old)
     }
 }
 

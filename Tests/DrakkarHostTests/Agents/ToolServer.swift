@@ -10,8 +10,14 @@ import Testing
 /// Terminals of a server that run each program in a session of their own, kept so a test sees what started.
 final class ServerSessionTerminals: HostTerminals {
     let opened = Mutex<[TerminalOpenParams]>([])
+    let closed = Mutex<[TerminalSessionID]>([])
+    let beforeRefusal = Mutex<(@Sendable () async -> Void)?>(nil)
 
     func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
+        if let wait = beforeRefusal.withLock({ $0 }) {
+            await wait()
+            throw .internal
+        }
         let count = opened.withLock { opened in
             opened.append(params)
             return opened.count
@@ -24,8 +30,15 @@ final class ServerSessionTerminals: HostTerminals {
     }
 
     func resize(_ params: TerminalResizeParams) async throws(HostError) {}
-    func close(_ session: TerminalSessionID) async throws(HostError) {}
-    func list() async -> [TerminalSessionInfo] { [] }
+    func close(_ session: TerminalSessionID) async throws(HostError) { closed.withLock { $0.append(session) } }
+
+    func list() async -> [TerminalSessionInfo] {
+        let gone = closed.withLock { $0 }
+        return opened.withLock { $0.indices }.map { TerminalSessionID(rawValue: "session-\($0 + 1)") }
+            .filter { !gone.contains($0) }
+            .map { TerminalSessionInfo(sessionId: $0, startedAt: Timestamp(rawValue: 0)) }
+    }
+
     func signal(_ params: TerminalSignalParams) async throws(HostError) {}
 
     func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {
@@ -66,6 +79,8 @@ struct ToolServer {
         var automations: AutomationRunnerParts
         /// Reads its projects' workspace settings for its engine's maker in place of the disk, `nil` for the disk.
         var settingsFiles: (any WorkspaceSettingsReading)?
+        var otherAgents: @Sendable (ClaudeSetup) -> [any HostAgentAdapter]
+        var devices: DeviceParts
     }
 
     /// Makes the server.
@@ -82,6 +97,8 @@ struct ToolServer {
     ///   - automations: The machine's automations; none yet by default.
     ///   - settingsFiles: Reads the projects' workspace settings for the engine's maker in place of the disk, such as a
     ///     test's gate over it.
+    ///   - otherAgents: The adapters the machine holds besides Claude Code's, over its setup.
+    ///   - devices: The devices a server trusts; none by default.
     /// - Throws: What making its folders, its repository or its engine's layout threw.
     init(
         setupFile: String? = nil,
@@ -92,14 +109,18 @@ struct ToolServer {
         role: HostEngine.Role = .server,
         book: (any ConnectionsBook & ConnectionsBookEdits)? = nil,
         automations: AutomationRunnerParts = .idle(),
-        settingsFiles: (any WorkspaceSettingsReading)? = nil
+        settingsFiles: (any WorkspaceSettingsReading)? = nil,
+        otherAgents: @escaping @Sendable (ClaudeSetup) -> [any HostAgentAdapter] = { _ in [] },
+        devices: DeviceParts = .none
     ) async throws {
         let machine = Machine(
             role: role,
             connections: connections,
             book: book,
             automations: automations,
-            settingsFiles: settingsFiles
+            settingsFiles: settingsFiles,
+            otherAgents: otherAgents,
+            devices: devices
         )
         self.machine = machine
         root = try LocalDisk().makeFolder(named: "drakkar-create-tool")
@@ -214,7 +235,7 @@ struct ToolServer {
     ) -> HostEngine {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build")
         let storage = dataFolder.map { HostStorage.inFolder($0, log: platform.log) } ?? .inMemory
-        let adapters = HostAgentAdapters([ClaudeHostAdapter(setup: setup)])
+        let adapters = HostAgentAdapters([ClaudeHostAdapter(setup: setup)] + machine.otherAgents(setup))
         let seams = HostEngine.TestSeams(
             settingsFiles: machine.settingsFiles,
             connectionsCopy: machine.role == .server ? machine.book : nil
@@ -240,6 +261,7 @@ struct ToolServer {
                     adapters: adapters,
                     connections: machine.connections ?? ConnectionStore(folder: nil, log: DrakkarLog.silent),
                     automations: machine.automations,
+                    devices: machine.devices,
                     seams: seams
                 )
             case .scheduler:
@@ -274,15 +296,21 @@ struct ToolServer {
     }
 
     /// Tells the engine the Mac's settings, as a client of the Mac does.
-    func tell(canCreate: Bool = true, preferences: ProjectPreferences? = nil, also: [ProjectPreferences] = [])
-        async throws
-    {
+    func tell(
+        canCreate: Bool = true,
+        preferences: ProjectPreferences? = nil,
+        also: [ProjectPreferences] = [],
+        mainAgent: AgentKind? = nil,
+        branch: BranchChoice? = nil
+    ) async throws {
         _ = try await client.call(
             .agentSettings,
             MacAgentSettings(
                 canCreateWorkspaces: canCreate,
                 branchTypes: ["feature", "fix"],
-                projects: [preferences ?? ProjectPreferences(root: repository)] + also
+                projects: [preferences ?? ProjectPreferences(root: repository)] + also,
+                mainAgent: mainAgent,
+                deletedWorkspaceBranch: branch
             )
         )
     }

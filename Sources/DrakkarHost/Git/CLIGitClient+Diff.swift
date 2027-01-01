@@ -108,28 +108,42 @@ extension CLIGitClient {
             let base = try await hasCommits(in: repository) ? "HEAD" : try await emptyTree(in: repository)
             return ["diff"] + format + [base]
         case .sinceMergeBase(let base):
-            return ["diff"] + format + ["--merge-base", base]
+            return ["diff"] + format + ["--merge-base", try Self.notAnOption(base)]
         case .committedSinceMergeBase(let base):
-            return ["diff"] + format + ["--merge-base", base, "HEAD"]
+            return ["diff"] + format + ["--merge-base", try Self.notAnOption(base), "HEAD"]
         case .commit(let commit):
             // `--diff-merges=first-parent` keeps a merge commit as one plain diff.
-            return ["show", "--format=", "--diff-merges=first-parent"] + format + [commit]
+            return ["show", "--format=", "--diff-merges=first-parent"] + format + [try Self.notAnOption(commit)]
         case .commitAgainst(let commit, let parent):
-            return ["diff"] + format + [parent, commit]
+            return ["diff"] + format + [try Self.notAnOption(parent), commit]
         case .staged(let base):
-            return ["diff", "--cached"] + format + [base]
+            return ["diff", "--cached"] + format + [try Self.notAnOption(base)]
         case .unstaged:
             return ["diff"] + format
         }
     }
 
     package func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? {
-        let result = try await git(["merge-base", first, second], in: repository, accepting: [0, 1])
+        let ends = [try Self.notAnOption(first), try Self.notAnOption(second)]
+        let result = try await git(["merge-base"] + ends, in: repository, accepting: [0, 1])
         return result.succeeded ? Self.trimmed(result) : nil
     }
 
     package func commitCount(_ revisions: String, in repository: URL) async throws -> Int {
         // `--` keeps a revision that is also a file name from being read as a path.
-        Int(Self.trimmed(try await git(["rev-list", "--count", revisions, "--"], in: repository))) ?? 0
+        Int(Self.trimmed(try await git(["rev-list", "--count", Self.notAnOption(revisions), "--"], in: repository)))
+            ?? 0
+    }
+
+    /// git lets a ref be named `--output=<file>`, and would empty that file.
+    static func notAnOption(_ revision: String) throws -> String {
+        guard !revision.hasPrefix("-") else {
+            throw GitError.commandFailed(
+                command: "diff",
+                status: -1,
+                message: "A branch whose name starts with - can't be compared with."
+            )
+        }
+        return revision
     }
 }

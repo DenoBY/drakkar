@@ -26,7 +26,7 @@ package struct HostPlaces: Sendable {
     package func list() async throws(HostError) -> [HostPlace] {
         let call = PlaceCall.list
         let opened = try await client.open(RPCMethod<PlaceCall, StreamedAnswer>(call.method, changesState: false), call)
-        return try await StreamedAnswer.readOutcome([HostPlace].self, from: opened.stream)
+        return try await StreamedAnswer.readOutcome([Lossy<HostPlace>].self, from: opened.stream).compactMap(\.value)
     }
 
     /// Takes the repository already at `path` as the place of `project`.

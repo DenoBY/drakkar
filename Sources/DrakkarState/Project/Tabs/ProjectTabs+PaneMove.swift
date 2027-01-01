@@ -99,14 +99,17 @@ extension ProjectTabs {
             return newTab(with: pane, from: source, at: model.tabs.firstIndex { $0.id == anchorID } ?? model.tabs.count)
         case .tab(let targetID), .tabBottom(let targetID):
             guard let target = model.tab(id: targetID) else { return nil }
-            if !source.remove(pane.id) { removeTab(source) }
+            let sourceStays = source.remove(pane.id)
             if case .tab = destination { target.addRight(pane) } else { target.addBelow(pane) }
+            // Last: the host takes a pane that is in no tab meanwhile for closed.
+            if !sourceStays { removeTab(source) }
             return target
         case .pane(let targetID, let edge):
             guard let target = tab(ofPane: targetID) else { return nil }
             // The target pane stays in `source` when it is the same tab, so it never empties then.
-            if !source.remove(pane.id) { removeTab(source) }
+            let sourceStays = source.remove(pane.id)
             target.insert(pane, at: edge, of: targetID)
+            if !sourceStays { removeTab(source) }
             return target
         }
     }

@@ -2,19 +2,27 @@ import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarRemote
 import DrakkarServices
 import DrakkarState
 import Foundation
 
 enum ThisMacEngine {
-    static func launch(
+    static func launch(  // swiftlint:disable:this function_parameter_count - parts made once in launch
         environment: LaunchEnvironment,
         settingsStore: FileSettingsStore,
-        keepAwake: Bool,
+        keepAwake: KeepAwake,
         connections: ConnectionServices,
-        agents: [AgentKind: any AgentParts]
+        agents: [AgentKind: any AgentParts],
+        terminals: any HostTerminals
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let folder = environment.folder
+        let proxy = { @Sendable in
+            await MacAgentProxy.proxy(
+                settings: settingsStore.load(),
+                keychain: environment.proxyKeychain.refusingDialogs()
+            )
+        }
         return make(
             hostId: HostID(rawValue: FileMachineList.thisMacId(in: folder)),
             build: AppBuild.build,
@@ -24,12 +32,7 @@ enum ThisMacEngine {
                 agents.map { kind, parts in
                     parts.hostAdapter(
                         path: { await settingsStore.load().agentPaths[kind] },
-                        proxy: {
-                            await MacAgentProxy.proxy(
-                                settings: settingsStore.load(),
-                                keychain: environment.proxyKeychain.refusingDialogs()
-                            )
-                        }
+                        proxy: proxy
                     )
                 }
             ),
@@ -57,10 +60,21 @@ enum ThisMacEngine {
                 ),
                 flowPlugins: flowPluginSetup(in: folder.url),
                 // The ids of the lines and sets its windows' agents add, as the windows name them.
-                flowFold: FlowSlug.folded
+                flowFold: FlowSlug.folded,
+                devices: DeviceParts(
+                    own: OwnDevices(
+                        keys: MacDeviceKeys(keychain: environment.devicesKeychain),
+                        machine: MacFingerprint.current,
+                        machineName: { MacName.current }
+                    ),
+                    proxy: proxy
+                )
             ),
             // From the start: this Mac's agents keep it awake before the windows send the setting.
-            keepAwake: keepAwake
+            keepAwake: keepAwake,
+            turnTimings: environment.turnTimings,
+            relay: environment.relay,
+            terminals: terminals
         )
     }
 
@@ -76,6 +90,9 @@ enum ThisMacEngine {
     ///   - home: The home folder the agents' rules of where their copies live start from.
     ///   - parts: What this Mac has beyond every host.
     ///   - keepAwake: The user's setting: keep this Mac awake while its agents and automation runs work.
+    ///   - turnTimings: How long the host waits, and how often it checks, for the turns of its agents.
+    ///   - relay: Where its paired devices reach it; `nil` for the real one.
+    ///   - terminals: The terminals of the app's windows.
     /// - Returns: The host, for ``AppStore``, and the receiver of its agents' hooks, for the hook server.
     static func make(
         hostId: HostID = HostID(rawValue: UUID().uuidString),
@@ -85,25 +102,48 @@ enum ThisMacEngine {
         adapters: HostAgentAdapters,
         home: URL,
         parts: MacEngineParts,
-        keepAwake: Bool = false
+        keepAwake: KeepAwake = KeepAwake(enabled: false),
+        turnTimings: AgentTurnTimings = AgentTurnTimings(),
+        relay: (any RelayNetwork)? = nil,
+        terminals: any HostTerminals = DirectTerminals()
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let identity = HostEngine.Identity(hostId: hostId, build: build, version: AppBuild.version)
         let engine = HostEngine.userMac(
             identity: identity,
-            platform: DarwinPlatform(processes: SystemProcessRunner(), trash: trash, lid: MacLidState()),
+            platform: DarwinPlatform(
+                processes: SystemProcessRunner(),
+                trash: trash,
+                lid: MacLidState(),
+                power: MacPowerSource(),
+                networkChanges: networkChanges,
+                relay: relay,
+                terminals: terminals
+            ),
             storage: storage,
             adapters: adapters,
             home: home,
             parts: parts,
-            keepAwake: keepAwake
+            keepAwake: keepAwake,
+            turnTimings: turnTimings
         )
         engine.background.follow { await engine.followLid() }
+        engine.background.follow { await engine.followPower() }
         let host = LocalHost(
             hostId: identity.hostId,
             build: build,
             connect: { await engine.connectInMemory() }
         )
         return (host, EngineHooks(engine: engine))
+    }
+
+    private static let networkChanges: @Sendable () -> AsyncStream<Void> = {
+        let (changes, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let events = MacSystemEvents().events()
+        let following = Task { @concurrent in
+            for await _ in events { continuation.yield() }
+        }
+        continuation.onTermination = { _ in following.cancel() }
+        return changes
     }
 
     /// Where this Mac's agents' flow plugins are built: in the data folder `folder`, the projects' folders named by the

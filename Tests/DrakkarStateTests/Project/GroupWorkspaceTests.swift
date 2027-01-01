@@ -763,6 +763,26 @@ struct GroupWorkspaceTests {
         #expect(try groupModel(in: root).record.groupID == group.id)
     }
 
+    @Test("A project's branch that stays makes the Delete partial: the notice says why and offers Undo")
+    func deleteKeepsAnUnmergedBranch() async throws {
+        let (disk, root) = try await plainRoot()
+        await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        let group = try #require(disk.app.workspaceGroups.all.first)
+        let api = try #require(group.members.first { $0.project.lastPathComponent == "api" })
+        try disk.write("work.txt", "work\n", in: api.worktree)
+        try await disk.commitAll("work", in: api.worktree)
+        for member in root.members { await member.refreshGit() }
+        let review = disk.center.store(for: root)
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: try groupModel(in: root)))
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
+        #expect(!disk.exists(group.folder))
+        guard case .deleted(_, let detail, .partial, _, .some)? = review.notice else {
+            Issue.record("expected a partial Delete notice with Undo, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(detail.contains("is not merged into main, 1 commit is only there."), "\(detail)")
+    }
+
     /// `ivroshe` without git that copies `.idea/` into its workspaces and syncs `notes/`, with a workspace of
     /// `api` and `web`.
     private func rootWithCopies() async throws -> (disk: DiskWorkspaces, root: ProjectStore) {
@@ -853,7 +873,7 @@ struct GroupWorkspaceTests {
         #expect(try String(contentsOf: edited, encoding: .utf8) == "<project edited/>\n")
         #expect(!disk.exists(group.folder.appending(path: "notes")))
         #expect(!disk.exists(group.folder.appending(path: "api")))
-        guard case .deleted(let title, let detail, _, _, _)? = review.notice else {
+        guard case .deleted(let title, let detail, .partial, _, _)? = review.notice else {
             Issue.record("expected a Delete notice, got \(String(describing: review.notice))")
             return
         }

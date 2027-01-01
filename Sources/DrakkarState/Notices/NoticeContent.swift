@@ -169,13 +169,27 @@ package enum NoticeContent: Sendable, Hashable {
     /// servers did while this Mac was away.
     case machine(MachineNotice)
 
-    /// True when leaving without a reaction makes the notice missed: it has an action, or it is an agent's
-    /// state or a terminal's notification.
-    package var awaitsReaction: Bool {
+    package var isRemovalByUser: Bool {
         switch self {
-        case .agent, .agentRequest, .backlog, .flow, .workspace, .terminal, .command, .setupFailed, .flowDeleted,
-            .placeRemoved,
-            .projectRemoved, .purgeLeftover, .tasksDeleted, .burst, .sharedFiles:
+        case .tasksDeleted, .flowDeleted, .placeRemoved, .projectRemoved: true
+        case .project(.removedCopies(_, _, let isPartial, _)): !isPartial
+        case .review(.deleted(_, _, let kind, _, _)): kind == .byUser
+        case .branchesDeleted(let result): !result.deleted.isEmpty && result.failures.isEmpty
+        case .automation(let notice): notice.isRemovalByUser
+        default: false
+        }
+    }
+
+    /// True when leaving without a reaction makes the notice missed.
+    package var awaitsReaction: Bool {
+        !isRemovalByUser && waitsForUser
+    }
+
+    private var waitsForUser: Bool {
+        switch self {
+        case .tasksDeleted, .flowDeleted, .placeRemoved, .projectRemoved: false
+        case .agent, .agentRequest, .backlog, .flow, .workspace, .terminal, .command, .setupFailed, .purgeLeftover,
+            .burst, .sharedFiles:
             true
         // The answer to the user's own click: its Undo is there for a moment, as Copied is.
         case .excludedFolders:
@@ -222,8 +236,7 @@ package enum NoticeContent: Sendable, Hashable {
 
     private static func awaitsReaction(_ notice: ReviewNotice) -> Bool {
         switch notice {
-        case .merged, .keptAgentFiles: true
-        case .deleted(_, _, let teardownFailed, _, let undo): teardownFailed || undo != nil
+        case .merged, .keptAgentFiles, .deleted: true
         case .groupFinished(let report): !report.succeeded || report.undo != nil
         case .pushed, .failure, .done, .rolledBack, .changedOnDisk, .mergeOffline: false
         }
@@ -303,11 +316,10 @@ package enum NoticeContent: Sendable, Hashable {
         }
     }
 
-    /// True for the Undo of a backlog delete, which outlives a look at the tab and its missed mark.
+    /// True for the Undo of an agent's backlog delete, which outlives a look at the tab and its missed mark.
     var isBacklogDeletion: Bool {
         switch self {
         case .backlog(let notice): notice.change == .deleted
-        case .tasksDeleted: true
         case .burst(let burst): burst.members.contains { $0.content.isBacklogDeletion }
         default: false
         }

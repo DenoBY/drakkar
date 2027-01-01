@@ -32,6 +32,7 @@ package struct SystemReport: Encodable, Sendable {
         case noLinger
         /// Claude Code's sandbox cannot start: automations whose agent runs commands do not run.
         case noSandbox
+        case noRootCertificates
     }
 
     /// The memory Claude Code needs.
@@ -84,6 +85,7 @@ package struct SystemReport: Encodable, Sendable {
         if let disk, disk < minimumDiskBytes { problems.append(.notEnoughDisk) }
         if linger == false { problems.append(.noLinger) }
         if !sandbox.isReady { problems.append(.noSandbox) }
+        if RootCertificates.file() == nil { problems.append(.noRootCertificates) }
         return SystemReport(
             os: "linux",
             arch: uname.machine,

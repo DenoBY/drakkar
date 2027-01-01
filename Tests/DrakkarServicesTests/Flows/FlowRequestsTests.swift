@@ -148,6 +148,14 @@ struct FlowRequestsTests {
         #expect(written["version"] == 2 && written["requests"]?.arrayValue?.count == 1)
         #expect(await store.unansweredOldLines(of: Self.flow) == ["tests"])
         #expect(await store.unansweredOldLines(of: "other").isEmpty)
+
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date.distantPast],
+            ofItemAtPath: temp.url.appending(path: "flow-requests.v1.json").path(percentEncoded: false)
+        )
+        let later = self.store(in: temp)
+        #expect(await later.load().requests.count == 1)
+        #expect(await later.unansweredOldLines(of: Self.flow) == ["tests"])
     }
 
     @Test("Allow of a change does not allow a command that waited for another reason")

@@ -38,7 +38,8 @@ enum HarnessMac {
                 automations: automations ?? self.automations(in: folder, connections: own, trash: trash),
                 ask: ask,
                 flowPlugins: ThisMacEngine.flowPluginSetup(in: folder.url),
-                flowFold: FlowSlug.folded
+                flowFold: FlowSlug.folded,
+                devices: DeviceParts(pairs: NoDevicePairs(), proxy: { nil })
             )
         )
     }

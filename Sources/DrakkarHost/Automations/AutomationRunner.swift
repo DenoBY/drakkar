@@ -781,11 +781,13 @@ package actor AutomationRunner {
             case .failure(let reason, _, _): body = reason
             case .report, .digest, .started: break
             }
+            body = PlainMarkdown.text(body)
             await news.post(
                 HostNotice(
                     at: Timestamp(parts.now()),
                     kind: .automation,
                     subject: HostNotice.subject(ofInboxItem: item.id),
+                    folder: item.projectPath,
                     title: item.automationName,
                     body: body,
                     inboxItem: item.id

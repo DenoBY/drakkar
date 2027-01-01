@@ -196,7 +196,9 @@ struct NotificationsBellTests {
         let pinned = try #require(shown.firstIndex { $0.contains("lost touch") })
         let welcome = try #require(shown.firstIndex(of: "Welcome back"))
         let build = try #require(shown.firstIndex(of: "Build finished"))
-        #expect(pinned < welcome)
+        let problems = try #require(shown.firstIndex(of: "NEEDS ACTION"))
+        let history = try #require(shown.firstIndex(of: "NOTIFICATIONS"))
+        #expect(problems < pinned && pinned < history && history < welcome)
         // The welcome came last: it is first, though of no project.
         #expect(welcome < build)
         // No headers over the rows: a row names its project, as the notice did.
@@ -208,6 +210,25 @@ struct NotificationsBellTests {
         #expect(!fixture.center.isHistoryOpen)
         #expect(!bell.isOn)
         #expect(menu.superview == nil)
+    }
+
+    @Test("Once the last problem is solved the history is one group again")
+    func solvedProblemTakesItsGroup() async throws {
+        let fixture = try await BellFixture()
+        defer { fixture.remove() }
+        fixture.postMissed("Build finished")
+        fixture.app.hookListening.isHookServerDown = true
+        await fixture.settle()
+        fixture.titleBar.showNotifications()
+        await fixture.settle()
+        let menu = try fixture.openMenu()
+        #expect(Self.texts(in: menu).contains("NEEDS ACTION"))
+        fixture.app.hookListening.isHookServerDown = false
+        await fixture.settle()
+        let shown = Self.texts(in: menu)
+        #expect(!shown.contains("NEEDS ACTION"))
+        #expect(shown.filter { $0 == "NOTIFICATIONS" }.count == 1)
+        menu.close()
     }
 
     @Test("An empty history says so and what comes into it")

@@ -582,9 +582,19 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         if let endless = setupRunsUntilStopped.withLock({ $0 }) {
             reports.setupStarted?(endless.command)
             let setup = await Self.runUntilStopped(endless.output)
-            return CreatedWorkspace(workspace: workspace(name, in: project), setup: setup)
+            return created(workspace(name, in: project), setup)
         }
-        return CreatedWorkspace(workspace: workspace(name, in: project), setup: createSetup.withLock { $0 })
+        return created(workspace(name, in: project), createSetup.withLock { $0 })
+    }
+
+    private func created(_ workspace: Workspace, _ setup: SetupOutcome?) -> CreatedWorkspace {
+        var created = CreatedWorkspace(workspace: workspace, setup: setup)
+        let isMachineUnreached = if case .couldNotStart = setup { true } else { false }
+        guard !isMachineUnreached else { return created }
+        created.setupRun = setup.map {
+            WorkspaceCommandRun($0, command: "setup", started: Date(), duration: .zero)
+        }
+        return created
     }
 
     /// Who reads the list: the window runs ``beforeList``, this Mac's host does not.
@@ -651,9 +661,12 @@ final class FakeWorktrees: WorktreeManager, Sendable {
             name: name,
             path: project.appending(path: ".worktrees/\(name)", directoryHint: .isDirectory),
             branch: "worktree-\(name)",
-            isMain: false
+            isMain: false,
+            markerID: markerID.withLock { $0 }
         )
     }
+
+    let markerID = Mutex<UUID?>(nil)
 }
 
 /// The inventory of the fake repository: its workspaces, classified like git's list would be, then
@@ -1139,13 +1152,15 @@ final class FakeFiles: FileProbe, Sendable {
     private let known = Mutex<[String: FileKind]>([:])
     /// Runs before each answer, with the path asked about: what changes there changes while the caller waits.
     let beforeAnswer = Mutex<(@Sendable (URL) async -> Void)?>(nil)
+    let unknown = Mutex<Set<String>>([])
 
     func add(_ url: URL, _ kind: FileKind) {
         known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] = kind }
     }
 
-    func kind(of url: URL) async -> FileKind? {
+    func kind(of url: URL) async throws(FileProbeError) -> FileKind? {
         if let hook = beforeAnswer.withLock({ $0 }) { await hook(url) }
+        if unknown.withLock({ $0.contains(PathKey.normalized(url)) }) { throw .unknown }
         return known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] }
     }
 
@@ -1189,6 +1204,7 @@ struct Harness {
     let files = FakeFiles()
     /// This Mac's hold off sleep, which this Mac's host takes while the agents work and the settings let it.
     let sleepHold = FakeSleepHold()
+    let screenHold = FakeSleepHold()
     let sessions = FakeSessions()
     /// The agents' session registry this Mac's host follows.
     let registry = FakeRegistry()
@@ -1237,6 +1253,7 @@ struct Harness {
     ///     the app's does; none by default.
     ///   - hostWatchesFolders: Whether this Mac's host follows folders with FSEvents. Off for a host that watches its
     ///     data folder from the start: the host outlives its test, and each watch holds a folder and its parents open.
+    ///   - power: What powers this Mac; by default it does not tell.
     init(
         repository: FakeRepository = FakeRepository(),
         agent: AgentUnderTest = .claude,
@@ -1268,7 +1285,8 @@ struct Harness {
         ask: AskParts = .unanswered,
         hostAutomations: AutomationRunnerParts = .idle(),
         connectionBook: (any ConnectionsBook & ConnectionsBookEdits)? = nil,
-        hostWatchesFolders: Bool = true
+        hostWatchesFolders: Bool = true,
+        power: (any PowerSource)? = nil
     ) {
         var turns = turns
         let clock = clock
@@ -1297,7 +1315,8 @@ struct Harness {
             automations: hostAutomations,
             ask: ask,
             connectionBook: connectionBook,
-            sleepHold: sleepHold
+            sleepHold: sleepHold,
+            power: power
         )
         thisMac =
             transport.map { wrap in
@@ -1358,7 +1377,9 @@ struct Harness {
         store = AppStore(
             services: services,
             thisMac: thisMac,
+            screenHold: screenHold,
             sinceLastInput: { [userInput] in userInput.sinceLast },
+            nextInput: { [userInput] in await userInput.next.wait() },
             commandShortcut: { _, _ in nil }
         )
         store.playHooks(into: hooks)

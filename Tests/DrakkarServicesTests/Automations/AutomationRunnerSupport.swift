@@ -313,7 +313,7 @@ final class AutomationRunnerFixture: Sendable {
                 ],
                 registry: AgentRegistry([])
             ),
-            keepAwake: settingsValue.withLock { $0.keepAwakeWhileWorking },
+            keepAwake: settingsValue.withLock { $0.keepAwake },
             seams: HostEngine.TestSeams(awakeReleaseDelay: .zero)
         )
         engines.withLock { $0.append(engine) }

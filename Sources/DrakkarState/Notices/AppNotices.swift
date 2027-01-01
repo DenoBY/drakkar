@@ -111,37 +111,48 @@ package final class AppNotices {
     }
 }
 
+extension AppNotices: AgentViewer {
+    var userIsAway: Bool { noticeCenter.userIsAway }
+
+    func isInSight(agent agentID: String) -> Bool {
+        guard let agent = agentRuns.runningAgent(agentID) else { return false }
+        if let place = agent.place { return appWindows.isVisible(place.tab, in: place.project) }
+        if let item = inboxPanes.item(of: agent.pane) { return inboxPanes.isInSight(ofItem: item) }
+        return scratch.tab(of: agent.pane).map(scratch.isVisible) ?? false
+    }
+}
+
 extension AppNotices {
     /// Tells the user that the agent of `pane` needs them, finished or failed, as its host told, unless they look at
-    /// it: in its tab, Scratch or the Inbox, with a key or the mouse used within ``NoticeCenter/userIsAwayAfter``.
+    /// it: in its tab, Scratch or the Inbox, with a key or the mouse used within ``UserPresence/awayAfter``.
     ///
     /// The category's settings say where: the window, a macOS banner while Drakkar is in the background, or
     /// only the history.
     ///
     /// - Returns: The notice; `nil` when none was posted, as the user sees the agent or it is a restored session's
     ///   old news.
-    func notifyAgent(_ kind: AgentStateNotice.Kind, of pane: PaneModel) -> UUID? {
-        guard let agent = agentRuns.runningAgent(pane.agentID) else { return nil }
+    func notifyAgent(_ kind: AgentStateNotice.Kind, of pane: PaneModel, about news: NoticeNews) -> UUID? {
+        guard let agent = agentRuns.runningAgent(pane.agentID), !pane.isQuietAfterRestore,
+            !isInSight(agent: pane.agentID) || userIsAway
+        else { return nil }
+        let told = Told(kind: kind, news: news)
         if let place = agent.place {
-            return notify(kind, project: place.project, tab: place.tab, pane: place.pane)
+            return notify(told, project: place.project, tab: place.tab, pane: place.pane)
         } else if inboxPanes.item(of: pane) != nil {
-            return inboxPanes.notify(kind, pane: pane)
+            return inboxPanes.notify(kind, pane: pane, about: news)
         }
-        return notifyScratch(kind, pane: pane)
+        return notifyScratch(told, pane: pane)
     }
 
-    private func notify(
-        _ kind: AgentStateNotice.Kind,
-        project: ProjectStore,
-        tab: TabModel,
-        pane: PaneModel
-    ) -> UUID? {
-        guard !pane.isQuietAfterRestore, !appWindows.isVisible(tab, in: project) || noticeCenter.userIsAway else {
-            return nil
-        }
+    private struct Told {
+        let kind: AgentStateNotice.Kind
+        let news: NoticeNews
+    }
+
+    private func notify(_ told: Told, project: ProjectStore, tab: TabModel, pane: PaneModel) -> UUID {
         notifiedPanes[tab.id.uuidString] = pane.id
         return post(
-            kind,
+            told,
             of: pane,
             place: project.noticeTitle(of: tab),
             from: project.noticeSource(of: tab, agent: pane.kind),
@@ -149,12 +160,10 @@ extension AppNotices {
         )
     }
 
-    private func notifyScratch(_ kind: AgentStateNotice.Kind, pane: PaneModel) -> UUID? {
-        guard !pane.isQuietAfterRestore, let tab = scratch.tab(of: pane),
-            !scratch.isVisible(tab) || noticeCenter.userIsAway
-        else { return nil }
+    private func notifyScratch(_ told: Told, pane: PaneModel) -> UUID? {
+        guard let tab = scratch.tab(of: pane) else { return nil }
         return post(
-            kind,
+            told,
             of: pane,
             place: scratch.noticeTitle(of: tab),
             from: scratch.noticeSource(of: pane),
@@ -163,12 +172,13 @@ extension AppNotices {
     }
 
     private func post(
-        _ kind: AgentStateNotice.Kind,
+        _ told: Told,
         of pane: PaneModel,
         place: String,
         from source: NoticeSource,
         in window: NoticeWindow?
     ) -> UUID {
+        let kind = told.kind
         let ask = kind == .needsYou ? pane.ask : nil
         let detail =
             switch kind {
@@ -181,7 +191,8 @@ extension AppNotices {
             .agent(AgentStateNotice(kind: kind, agent: pane.kind, place: place, body: body, ask: ask)),
             category: kind.category,
             from: source,
-            in: window
+            in: window,
+            about: told.news
         )
     }
 
@@ -228,16 +239,10 @@ extension AppNotices {
         switch kind {
         case .needsYou: detail ?? AgentAsk.waitingLine
         case .finished: "Finished"
-        case .failed: "Failed" + (detail.flatMap(failureReason).map { " · \($0)" } ?? "")
-        case .limit: "Usage limit" + (detail.map { " · \($0)" } ?? "")
+        case .failed: "Failed" + (detail.flatMap(AgentTurnWords.failureReason).map { " · \($0)" } ?? "")
+        case .limit: AgentTurnWords.usageLimit(detail)
         case .workspacesCreated: detail ?? ""
         }
-    }
-
-    /// The error class of a failed turn in words: `server_error` → `server error`; `nil` for `unknown`.
-    package static func failureReason(_ error: String) -> String? {
-        let words = error.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
-        return words.isEmpty || words == "unknown" ? nil : words
     }
 
     /// Takes back the notification and the notices of a tab the user can no longer go to: it closed, or
@@ -248,8 +253,23 @@ extension AppNotices {
 
     func forgetNotifications(ofTab tab: UUID) {
         noticeCenter.tabSeen(tab)
+        clearBanners(ofTab: tab)
+    }
+
+    private func clearBanners(ofTab tab: UUID) {
         let id = tab.uuidString
         Task { [services] in await services.notifier.clear(tabID: id) }
+    }
+
+    func agentSeenElsewhere(_ agentID: String) {
+        guard let agent = agentRuns.runningAgent(agentID) else { return }
+        if let place = agent.place {
+            place.project.markSeen(place.pane, of: place.tab)
+            if place.project.unseenEvent(of: place.tab) == nil { clearBanners(ofTab: place.tab.id) }
+        } else if let tab = scratch.tab(of: agent.pane) {
+            tab.markSeen()
+            clearBanners(ofTab: tab.id)
+        }
     }
 
     /// Re-reads which notifications are still in Notification Center, once Drakkar is in front.

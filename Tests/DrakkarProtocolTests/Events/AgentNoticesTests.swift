@@ -173,7 +173,7 @@ struct AgentNoticesTests {
         try await client.connect(over: clientEnd)
     }
 
-    @Test("A journal that lost the subscriber's place gives the last of each agent")
+    @Test("A journal that lost the subscriber's place gives the last of each agent this build knows")
     func snapshotAfterAGap() async throws {
         let host = TestHost(journalCapacity: 2)
         let records = [
@@ -185,7 +185,8 @@ struct AgentNoticesTests {
                 at: Date(timeIntervalSince1970: 1_800_000_000)
             )
         ]
-        await host.setSnapshotPayload(try JSONValue(encoding: records))
+        let known = try #require(try JSONValue(encoding: records).arrayValue)
+        await host.setSnapshotPayload(.array(known + [["planet": "Mars"]]))
         for number in 1...4 { try await host.publish(.agents, payload: try prompt(number)) }
         let client = try await connected(to: host)
         var deliveries = client.agentNotices(of: host.hostId).makeAsyncIterator()
@@ -215,6 +216,38 @@ struct AgentNoticesTests {
         let read = try JSONValue.object(older).decode(AgentRecord.self)
         #expect(read.hold == nil)
         #expect(read.status == .done)
+    }
+
+    @Test func recordOfAHostThatDoesNotTellTheAgentsKindStillReads() throws {
+        let record = AgentRecord(
+            agentID: "pane-1",
+            agent: .codex,
+            sessionID: session,
+            status: .working,
+            usage: nil,
+            at: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        let json = try JSONValue(encoding: record)
+        #expect(try json.decode(AgentRecord.self) == record)
+        var older = try #require(json.objectValue)
+        #expect(older.removeValue(forKey: "agent") == "codex")
+        #expect(try JSONValue.object(older).decode(AgentRecord.self).agent == nil)
+    }
+
+    @Test func recordOfAHostThatTellsNoBackgroundWorkStillReads() throws {
+        var record = AgentRecord(
+            agentID: "pane-1",
+            sessionID: session,
+            status: .working,
+            usage: nil,
+            at: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+        record.background = StandingBackground(agents: ["a1"], tasks: ["b1": RunningTask(kind: .shell)])
+        let json = try JSONValue(encoding: record)
+        #expect(try json.decode(AgentRecord.self) == record)
+        var older = try #require(json.objectValue)
+        #expect(older.removeValue(forKey: "background") != nil)
+        #expect(try JSONValue.object(older).decode(AgentRecord.self).background == nil)
     }
 
     @Test("A follower that fell behind a small backlog goes on where it stopped and loses no notice")

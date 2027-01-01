@@ -189,12 +189,7 @@ public_key=$(/usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" "$PLIST")
 minimum_system=$(/usr/libexec/PlistBuddy -c "Print :LSMinimumSystemVersion" "$PLIST")
 
 # The .dmg holds the app and a link to Applications to drag it onto; Sparkle takes the app out of it.
-STAGE=$(mktemp -d "${TMPDIR:-/tmp}/drakkar-dmg.XXXXXX")
-trap 'rm -rf "$STAGE"' EXIT
-ditto "$APP" "$STAGE/$(basename "$APP")"
-ln -s /Applications "$STAGE/Applications"
-rm -f "$DMG"
-hdiutil create -quiet -volname "Drakkar $VERSION" -srcfolder "$STAGE" -fs APFS -format UDZO "$DMG"
+Scripts/package_dmg.sh "$APP" "$DMG"
 codesign --sign "$IDENTITY" --timestamp "$DMG"
 codesign --verify --strict "$DMG"
 
@@ -204,7 +199,8 @@ if [ -n "$NO_NOTARIZE" ]; then
     echo "--no-notarize: $DMG is not notarized, never a release." >&2
 else
     # The outcome is read from the result, not the exit code: a rejected upload is a finished submission too.
-    RESULT=$STAGE/notary.plist
+    RESULT=$(mktemp "${TMPDIR:-/tmp}/drakkar-notary.XXXXXX")
+    trap 'rm -f "$RESULT"' EXIT
     xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait --output-format plist >"$RESULT" || true
     status=$(/usr/libexec/PlistBuddy -c "Print :status" "$RESULT" 2>/dev/null || true)
     if [ "$status" != Accepted ]; then

@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// What a terminal surface runs and where.
@@ -71,10 +72,14 @@ package enum TerminalEvent: Sendable, Equatable {
     case focusChanged(Bool)
     /// The terminal has a new number of columns or rows: the view was resized or the font changed.
     case gridSizeChanged(TerminalGridSize)
+    /// The user typed or pasted text into the program, or Drakkar put some at its prompt without Return.
+    case textEntered
+    /// The user pressed a key programs take for an answer; a digit, which is text too, comes only as this.
+    case answerKeyPressed(TerminalKey)
 }
 
 /// The size of a terminal in character cells.
-package struct TerminalGridSize: Sendable, Hashable {
+package nonisolated struct TerminalGridSize: Sendable, Hashable {
     package var columns: Int
     package var rows: Int
 

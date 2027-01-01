@@ -15,7 +15,7 @@ package final class ReviewStore {
     /// Lines of context around changes, as `git diff` gives by default.
     static let contextLines = 3
     /// Untracked files larger than this are listed without their lines.
-    nonisolated static let largestUntrackedFile = 2_000_000
+    nonisolated static let largestUntrackedFile = NewFileDiff.largestFile
 
     /// The changes the panel shows: of its target, or of the commit open in it; `nil` before the panel first shows.
     package private(set) var changes: ReviewChanges?
@@ -61,8 +61,7 @@ package final class ReviewStore {
     @ObservationIgnored private weak var followed: WorkspaceModel?
 
     static let log = DrakkarLog(.git)
-    /// The remote whose default branch and branch copies are the found bases.
-    static let remote = "origin"
+    static let remote = ReviewBaseLookup.remote
 
     init(project: any ReviewProject, center: ReviewCenter) {
         self.project = project
@@ -210,6 +209,11 @@ package final class ReviewStore {
         let saved =
             changes == nil ? project.windowMode.reviewPosition.flatMap { project.workspace(at: $0.target) } : nil
         pick(saved ?? copy)
+    }
+
+    func returnToShownCopy() {
+        guard let project, project.windowMode.isChangesPanelShown, target !== project.shownCopy else { return }
+        pick(project.shownCopy)
     }
 
     /// Shows `changes` in the panel and reads them again.
@@ -385,13 +389,8 @@ package final class ReviewStore {
         workspace.branch ?? key(workspace)
     }
 
-    /// Decodes a new file for its diff, or says why it has no lines: larger than Review reads (it may
-    /// have grown since it was measured), a NUL byte, or not UTF-8.
     nonisolated static func text(of data: Data) throws(UnreadableText) -> String {
-        if data.count > largestUntrackedFile { throw .tooLarge(bytes: data.count) }
-        if data.contains(0) { throw .binary }
-        guard let text = String(data: data, encoding: .utf8) else { throw .notUTF8 }
-        return text
+        try NewFileDiff.text(of: data)
     }
 
     // MARK: - Files

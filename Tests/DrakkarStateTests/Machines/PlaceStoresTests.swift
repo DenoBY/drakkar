@@ -63,10 +63,19 @@ struct PlaceStoresTests {
         init(
             workspaces: [String],
             root: URL = URL(filePath: "/home/dev/projects/sundial/", directoryHint: .isDirectory),
-            ask: AskParts = .unanswered
+            ask: AskParts = .unanswered,
+            hooks: EngineHookRelay? = nil,
+            turns: AgentTurnTimings = AgentTurnTimings(),
+            connections: ConnectionStore? = nil
         ) {
             self.root = root
-            host = LocalHost.inProcess(terminals: terminals, ask: ask)
+            host = LocalHost.inProcess(
+                hooks: hooks,
+                terminals: terminals,
+                turnTimings: turns,
+                ask: ask,
+                connections: connections
+            )
             git = FakeGit(root: root, repository: FakeRepository(branch: "main", workspaces: workspaces))
             worktrees = FakeWorktrees(git: git)
             files.add(root, .folder)
@@ -253,7 +262,10 @@ struct PlaceStoresTests {
         // The place stays, as it last read it, and this Mac keeps that.
         #expect(project.places.stores.first === place)
         #expect(place.workspaces.map(\.folderName) == ["ring-buffer", "api-auth"])
-        #expect(await eventually { await server.cache.saved[result.hostId] != nil })
+        // A write from before the place was listed may come first.
+        #expect(
+            await eventually { await server.cache.saved[result.hostId]?.places.first?.workspaces.count == 2 }
+        )
         let kept = try #require(await server.cache.saved[result.hostId])
         #expect(kept.places.map(\.root) == [server.root.path(percentEncoded: false)])
         #expect(kept.places.first?.workspaces.map(\.folderName) == ["ring-buffer", "api-auth"])
@@ -603,9 +615,17 @@ struct PlaceStoresTests {
             place.tabState.addTab(in: place.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
         )
         #expect(await eventually { shell.serverSession != nil })
-        let saved = try #require(project.layout().places?.first)
+        var saved = try #require(project.layout().places?.first)
+        let late = server.root.appending(path: ".worktrees/late", directoryHint: .isDirectory)
+        let folders = [late, place.workspaces[0].path]
+        saved.awaitedAgents = folders.map {
+            AwaitedAgentRecord(workspace: $0, agent: .claude, model: nil, prompt: "Fix it", title: "fix")
+        }
         harness.store.machines.noteUnreached(server.name)
-        #expect(await eventually { await server.cache.saved[result.hostId] != nil })
+        // A write from before the place was listed may come first.
+        #expect(
+            await eventually { await server.cache.saved[result.hostId]?.places.first?.workspaces.count == 1 }
+        )
         let kept = try #require(await server.cache.saved[result.hostId])
 
         // The next launch: the server does not answer, its place lists from the cache with its saved tab, not started.
@@ -621,15 +641,26 @@ struct PlaceStoresTests {
         #expect(reopened.strip.tabs.map(\.tab).count == 1)
         #expect(waiting.launch.waiting != nil)
         #expect(waiting.command == nil)
+        await cached.creations.holdingRestored?.value
+        #expect(cached.setups.status(at: folders[1]) == nil)
         // Quit now: the tab is saved as it was.
         #expect(reopened.layout().places?.first?.workspaces == saved.workspaces)
+        #expect(reopened.layout().places?.first?.awaitedAgents == saved.awaitedAgents)
         let opened = server.terminals.opened.withLock { $0.count }
 
         // It answers: the pane starts in a session there.
+        server.git.repository.withLock { $0.workspaces.append("late") }
         server.answers(relaunch, result)
         #expect(await eventually { waiting.command != nil })
         #expect(waiting.launch.waiting == nil)
-        #expect(server.terminals.opened.withLock { $0.count } == opened + 1)
+        #expect(await eventually { folders.allSatisfy { cached.setups.status(at: $0) != nil } })
+        #expect(cached.creations.agentTasks.count == folders.count)
+        let (savedShell, shellInPlaceOfTheHeldAgent) = (1, 1)
+        #expect(
+            await eventually {
+                server.terminals.opened.withLock { $0.count } == opened + savedShell + shellInPlaceOfTheHeldAgent
+            }
+        )
         await server.client.disconnect()
     }
 }
@@ -661,7 +692,12 @@ final class SessionTerminals: HostTerminals, Sendable {
     func resize(_ params: TerminalResizeParams) async throws(HostError) {}
 
     func close(_ session: TerminalSessionID) async throws(HostError) {
-        closed.withLock { $0.append(session) }
+        let wasOpen = closed.withLock { closed in
+            guard !closed.contains(session) else { return false }
+            closed.append(session)
+            return true
+        }
+        guard wasOpen else { throw .notFound }
     }
 
     func list() async -> [TerminalSessionInfo] {
@@ -721,6 +757,10 @@ actor MemoryCache: MachineCacheStoring {
 
     func save(_ cache: MachineCache, for host: HostID) {
         saved[host] = cache
+    }
+
+    func forget(_ host: HostID) {
+        saved[host] = nil
     }
 }
 

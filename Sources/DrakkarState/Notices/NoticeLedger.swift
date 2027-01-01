@@ -11,11 +11,12 @@ struct NoticeLedger: Sendable, Hashable {
         var posted: [HostNotice] = []
         /// The notices known before that stand no more.
         var dismissed: [HostNotice] = []
+        var seen: [SeenNotice] = []
         /// True when the listing told every notice standing, from no place or a place the journal no longer tells
         /// about: what is new is not known to be new since this Mac last looked.
         var complete = false
 
-        var isEmpty: Bool { posted.isEmpty && dismissed.isEmpty }
+        var isEmpty: Bool { posted.isEmpty && dismissed.isEmpty && seen.isEmpty }
     }
 
     /// The notices standing as last listed, oldest first.
@@ -50,6 +51,7 @@ struct NoticeLedger: Sendable, Hashable {
             notices = listing.notices
             return change
         }
+        change.seen = listing.seen
         let gone = Set(listing.dismissed)
         change.dismissed = notices.filter { gone.contains($0.id) }
         notices.removeAll { gone.contains($0.id) }
@@ -58,60 +60,5 @@ struct NoticeLedger: Sendable, Hashable {
         notices += change.posted
         notices.sort { $0.seq < $1.seq }
         return change
-    }
-}
-
-/// Lists of several machines brought into one: each machine's in its own order, the machines' by time.
-///
-/// A machine's clock may be off this Mac's: what it stamps is read with the offset its handshake measured, when that
-/// is more than ``tolerance``; closer clocks are taken as one, the gap being the network's.
-enum MachineMerge {
-    /// How far apart two clocks may be and count as one.
-    static let tolerance: TimeInterval = 2
-
-    /// One machine's list.
-    struct Source<Item> {
-        /// The machine, which orders items of the same moment.
-        var machine: String
-        /// How far the machine's clock is ahead of this Mac's: its time minus this Mac's at its handshake.
-        var offset: TimeInterval
-        /// Its items in its own order: newest first.
-        var items: [Item]
-
-        init(machine: String, offset: TimeInterval = 0, items: [Item]) {
-            self.machine = machine
-            self.offset = offset
-            self.items = items
-        }
-    }
-
-    /// The items of `sources` newest first: each machine's in its own order, the machines' by the time each item has
-    /// on this Mac's clock.
-    ///
-    /// - Parameters:
-    ///   - sources: Each machine's items, newest first.
-    ///   - time: When an item happened, by its machine's clock.
-    /// - Returns: Every item, newest first.
-    static func newestFirst<Item>(_ sources: [Source<Item>], time: (Item) -> Date) -> [Item] {
-        var heads = sources.map { _ in 0 }
-        var merged: [Item] = []
-        merged.reserveCapacity(sources.reduce(0) { $0 + $1.items.count })
-        while true {
-            var best: (source: Int, time: Date)?
-            for (index, source) in sources.enumerated() where heads[index] < source.items.count {
-                let offset = abs(source.offset) > tolerance ? source.offset : 0
-                let at = time(source.items[heads[index]]).addingTimeInterval(-offset)
-                guard let current = best else {
-                    best = (index, at)
-                    continue
-                }
-                if at > current.time || (at == current.time && source.machine < sources[current.source].machine) {
-                    best = (index, at)
-                }
-            }
-            guard let best else { return merged }
-            merged.append(sources[best.source].items[heads[best.source]])
-            heads[best.source] += 1
-        }
     }
 }

@@ -265,7 +265,7 @@ struct AutomationToolBrokerTests {
             center.history + center.stack(in: .settings)
             + setup.fixture.app.appWindows.windows.flatMap { center.stack(in: .project($0.id)) }
         let told = notices.contains { notice in
-            if case .automation(.connectionDeleted("UNUSED", _)) = notice.content { true } else { false }
+            notice.content == .automation(.connectionDeleted(name: "UNUSED", stopped: [], byAgent: false))
         }
         #expect(told)
         try await store.undoDelete("UNUSED")

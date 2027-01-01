@@ -25,12 +25,20 @@ package enum AgentNotice: Codable, Hashable, Sendable {
     case caution(agentID: String, AgentCaution?)
     /// The lines of its flow the agent in the pane `agentID` didn't take as it started; empty when it took them all.
     case flowRefusals(agentID: String, [FlowRefusal])
+    /// What the session of the agent in the pane `agentID` is called, as the host read or renamed it.
+    case titled(agentID: String, session: String, SessionTitle)
+    /// The host follows the agent of the pane `agentID` no more: the pane closed, or its agent ended. The same pane may
+    /// start one again.
+    case gone(agentID: String)
 }
 
 /// The last a host knows of one agent: the `agents` topic's snapshot is a list of them.
 package struct AgentRecord: Codable, Hashable, Sendable {
     /// The agent's pane, `nil` for an agent outside one.
     package var agentID: String?
+    package var agent: AgentKind?
+    /// The Inbox item whose session goes on in its pane (``AgentPlacement``).
+    package var inboxItem: UUID?
     /// Its session.
     package var sessionID: String
     /// The status of its turn as the host follows it (``AgentTurn/status``, not as it shows) for an agent in a pane,
@@ -45,23 +53,37 @@ package struct AgentRecord: Codable, Hashable, Sendable {
     package var at: Date
     /// The workspace of its pane as the pane was placed (``AgentPlacement``), `nil` for one placed in none.
     package var workspace: AgentWorkspace?
+    package var terminal: TerminalSessionID?
+    /// When the status it shows last changed; `nil` for an agent the host follows no turn of.
+    package var statusSince: Date?
+    package var isStarting: Bool?
+    package var startQuestion: String?
+    package var title: String?
+    package var lastLine: String?
+    package var background: StandingBackground?
 
     package init(
         agentID: String?,
+        agent: AgentKind? = nil,
+        inboxItem: UUID? = nil,
         sessionID: String,
         status: AgentStatus?,
         hold: AgentHold? = nil,
         usage: AgentUsage?,
         at: Date,
-        workspace: AgentWorkspace? = nil
+        workspace: AgentWorkspace? = nil,
+        terminal: TerminalSessionID? = nil
     ) {
         self.agentID = agentID
+        self.agent = agent
+        self.inboxItem = inboxItem
         self.sessionID = sessionID
         self.status = status
         self.hold = hold
         self.usage = usage
         self.at = at
         self.workspace = workspace
+        self.terminal = terminal
     }
 
     /// The key of the agent's events.
@@ -142,7 +164,7 @@ extension HostClient {
         case .snapshot(_, let snapshots):
             guard let payload = snapshots.first(where: { $0.topic == .agents })?.payload else { return nil }
             do {
-                return .snapshot(try payload.decode([AgentRecord].self))
+                return .snapshot(try payload.decode([Lossy<AgentRecord>].self).compactMap(\.value))
             } catch {
                 return .trouble("The agents' snapshot does not read", error: LoggedError(error))
             }

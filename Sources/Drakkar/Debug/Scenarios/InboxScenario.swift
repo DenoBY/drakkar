@@ -32,6 +32,8 @@ enum InboxScenario {
             "Sources/DrakkarState/Automations/InboxApp.swift",
             "Sources/DrakkarState/Automations/InboxProject.swift",
             "Sources/DrakkarState/Automations/InboxStore.swift",
+            "Sources/DrakkarState/Automations/InboxGroups.swift",
+            "Sources/DrakkarUI/Components/ListHeading.swift",
             "Sources/DrakkarState/Automations/InboxStore+Plan.swift",
             "Sources/DrakkarState/Automations/InboxStore+TakenPoints.swift",
             "Sources/DrakkarState/Automations/InboxStore+Tasks.swift",
@@ -39,6 +41,8 @@ enum InboxScenario {
             "Sources/DrakkarState/Automations/InboxStore+Selection.swift",
             "Sources/DrakkarState/Automations/AutomationServices.swift",
             "Sources/Drakkar/Debug/Scenarios/InboxScenario+Agents.swift",
+            "Sources/Drakkar/Debug/Scenarios/InboxScenario+IdleSession.swift",
+            "Sources/DrakkarHost/Agents/EngineIdleEnds.swift",
             "Sources/DrakkarState/Automations/AutomationNotice.swift",
             "Sources/DrakkarUI/Sidebar/ModeRail.swift",
             "Sources/DrakkarUI/Window/ProjectView.swift",
@@ -49,7 +53,9 @@ enum InboxScenario {
             "Sources/Drakkar/Debug/InboxSample.swift"
         ),
         summary:
-            "⌘8 and the rail's icon open the Inbox over the mode and return to it; a row's right click lights the row "
+            "⌘8 and the rail's icon open the Inbox over the mode and return to it; the list has the question under "
+            + "NEEDS AN ANSWER, then the days, ↓ goes over a heading, a filter drops the groups it empties, an "
+            + "answered question goes to its day and Archive has no headings; a row's right click lights the row "
             + "and offers Continue in terminal, Archive and Delete, whose Undo brings the item and its file back; a "
             + "task or a problem goes to the backlog and to an agent; an answer resumes the stand-in claude and says "
             + "Sent to the agent; Allow in Tools leads to Tools; a failure reads as its explanation, Show output "
@@ -59,6 +65,8 @@ enum InboxScenario {
             + "the agent while it works, else back to the card, and ⌘W closes no tab under the Inbox; ⌘-click and "
             + "⇧-click select several, the right side says what they are, their menu, Archive "
             + "and ⌘⌫ act on all of them with one notice and one Undo, ⌘A selects every row and ↓ leaves one; "
+            + "a session with nothing to do ends by itself unless it is in front of the user or holds text not sent, and "
+            + "Continue in terminal goes on with it; "
             + "Archive asks about a busy agent and ends an idle one quietly; a banner's click with no project window "
             + "opens the last project and the Inbox; a report of problems shows cards whose Details opens in place and "
             + "whose Start agent puts a workspace on them, while a report with a plain plan stays as it was; deleting "
@@ -88,6 +96,7 @@ enum InboxScenario {
         try await oldPlanStays(run)
         try await agentStates(run)
         try await terminal(run)
+        try await idleSessionEnds(run)
         try await archiveSession(run)
         try await sessionEnds(run)
         let queued = try await limitedTask(run)
@@ -126,7 +135,7 @@ enum InboxScenario {
 
     private static func openAndClose(_ run: InboxRun) async throws {
         let (s, window, project) = (run.s, run.window, run.project)
-        try await s.step("The results came: the newest is selected and counts as read") {
+        try await s.step("The results came: the question, over the days, is selected and counts as read") {
         } expect: {
             try s.check(run.inbox.visibleItems.count == 6, "6 items listed", got: "\(run.inbox.visibleItems.count)")
             try ScenarioCheckFailure.requireEqual(
@@ -134,6 +143,15 @@ enum InboxScenario {
                 InboxSample.Title.question,
                 "the selection"
             )
+            try run.requireGroups(
+                question: InboxSample.Title.question,
+                [
+                    InboxSample.Title.report, InboxSample.Title.noProject, "Run failed", InboxSample.Title.digest,
+                    InboxSample.Title.repositories,
+                ]
+            )
+            let older = run.texts(of: try run.row(InboxSample.Title.noProject))
+            try s.check(older.contains { $0.count == 5 && $0.contains(":") }, "the clock alone", got: "\(older)")
             let report = try run.row(InboxSample.Title.report)
             try s.check(!run.isLit(report), "a row not chosen unlit", got: "lit")
             // The head over the list stands on the tab strip's line, as the bars of the modes.
@@ -231,7 +249,7 @@ enum InboxScenario {
             let shown = shownTerminals(in: window)
             try s.check(shown == 0, "no terminal shown under the Inbox", got: "\(shown)")
         }
-        try await s.step("Press ↓: the next row") {
+        try await s.step("Press ↓: from the question over the heading to the first row of the days") {
             s.user.pressInFocus(String(UnicodeScalar(NSDownArrowFunctionKey) ?? " "), [], in: window)
         } expect: {
             try ScenarioCheckFailure.requireEqual(
@@ -304,7 +322,10 @@ enum InboxScenario {
             try ScenarioCheckFailure.requireEqual(run.inbox.filter, .noProject, "the filter")
             try s.check(run.inbox.visibleItems.count == 3, "3 items listed", got: "\(run.inbox.visibleItems.count)")
             _ = try s.ui.label("3 of 6", in: window)
-            _ = try run.row(InboxSample.Title.noProject)
+            try run.requireGroups(
+                question: InboxSample.Title.question,
+                [InboxSample.Title.noProject, InboxSample.Title.digest]
+            )
         }
         await s.shot("inbox-filter", of: window)
         try await s.step("Click Archive: nothing without a project there, the chip stays") {
@@ -323,6 +344,7 @@ enum InboxScenario {
                 InboxSample.Title.archived,
                 "the selection"
             )
+            try ScenarioCheckFailure.requireEqual(try run.listed(), [InboxSample.Title.archived], "the flat list")
             _ = try run.iconButton("Restore to Inbox")
             try s.check(
                 (try? run.iconButton("Archive")) == nil && (try? run.iconButton("Continue in terminal")) == nil,
@@ -583,6 +605,8 @@ enum InboxScenario {
             try s.check((try? run.pressable("admin-panel")) == nil, "the other choice gone", got: "still there")
             let word = (try run.row(InboxSample.Title.question).accessibilityValue() as? String) ?? ""
             try s.check(word.hasPrefix("answered · "), "the row answered", got: word)
+            let listed = try run.listed()
+            try s.check(!listed.contains("NEEDS AN ANSWER"), "the question under its day", got: "\(listed)")
         }
         await s.shot("inbox-answered", of: window)
     }
@@ -1194,14 +1218,17 @@ enum InboxScenario {
         }
     }
 
-    /// Clicks the tab of a project in the title bar, the highest label of that name in the window.
+    private static func projectTab(_ name: String, _ run: InboxRun) throws -> NSTextField {
+        let (s, window) = (run.s, run.window)
+        let titleBar = try s.found(s.ui.views(in: window).first { $0 is TitleBarView }, "the title bar")
+        return try s.ui.label(name, in: window, inside: titleBar)
+    }
+
     private static func clickProjectTab(_ name: String, _ run: InboxRun) throws {
         let (s, window) = (run.s, run.window)
-        let middles = s.ui.labels(name, in: window).map { label in
-            label.convert(NSPoint(x: label.bounds.midX, y: label.bounds.midY), to: nil)
-        }
-        let tab = try s.found(middles.max { $0.y < $1.y }, "the tab of \(name)")
-        try s.user.clickTracked(at: tab, in: window)
+        let tab = try projectTab(name, run)
+        let middle = tab.convert(NSPoint(x: tab.bounds.midX, y: tab.bounds.midY), to: nil)
+        try s.user.clickTracked(at: middle, in: window)
     }
 
     /// A click on another project's tab leaves the Inbox and its terminal where they are.
@@ -1212,6 +1239,10 @@ enum InboxScenario {
             let opened = await s.app.store.open(repo, in: s.app.store.appWindows.window(of: run.project), focus: false)
             return try s.found(opened, "the project ledger")
         }
+        try await s.step("ledger's tab comes beside billing's") {
+        } expect: {
+            _ = try projectTab("ledger", run)
+        }
         try await s.step("Click the tab of ledger: the Inbox stays, with the terminal") {
             try clickProjectTab("ledger", run)
         } expect: {
@@ -1221,6 +1252,7 @@ enum InboxScenario {
             try s.check(!run.project.viewState.isInboxOpen, "billing behind it", got: "open")
             try s.check(run.panes.showsTerminal(ofItem: item.id), "the terminal on show", got: "the card")
             try s.requireTyping(into: try run.session(of: item), in: window)
+            _ = try projectTab("billing", run)
         }
         await s.shot("inbox-over-another-project", of: window)
         try await s.step("Click the tab of billing: the same Inbox") {
@@ -1770,17 +1802,43 @@ struct InboxRun {
         return found
     }
 
+    private func listViews() throws(ScenarioCheckFailure) -> [NSView] {
+        let list = s.ui.views(in: window).first { String(describing: type(of: $0)) == "InboxRowsView" }
+        return try s.found(list, "the list", got: s.ui.summary(of: window)).subviews
+            .filter { view in
+                !view.isHidden && !view.bounds.isEmpty
+                    && (view is ListHeadingView || view.accessibilityRole() == .button)
+            }
+            .sorted { $0.frame.minY < $1.frame.minY }
+    }
+
+    func listed() throws(ScenarioCheckFailure) -> [String] {
+        try listViews().map { $0.accessibilityLabel() ?? "" }
+    }
+
+    func requireGroups(question: String, _ titles: [String]) throws(ScenarioCheckFailure) {
+        var expected = ["NEEDS AN ANSWER", question]
+        var last = ""
+        for title in titles {
+            let item = try s.found(inbox.items.first { $0.title == title }, "the item “\(title)”")
+            let day = SessionDates.heading(of: item.createdAt, now: Date(), calendar: .current)
+            if day != last { expected.append(day) }
+            last = day
+            expected.append(title)
+        }
+        try ScenarioCheckFailure.requireEqual(try listed(), expected, "the list")
+    }
+
     /// The row titled `title`, of the automation named `automation` when rows share a title, as failed runs do.
     func row(_ title: String, of automation: String? = nil) throws(ScenarioCheckFailure) -> NSView {
-        guard let automation else { return try pressable(title) }
-        let found = s.ui.views(in: window).first {
-            $0.isAccessibilityElement() && $0.accessibilityRole() == .button && $0.accessibilityLabel() == title
-                && ($0.accessibilityValue() as? String)?.contains(" · \(automation) · ") == true
-                && UIProbe.isOnScreen($0)
+        let found = try listViews().first { view in
+            guard !(view is ListHeadingView), view.accessibilityLabel() == title else { return false }
+            guard let automation else { return true }
+            return (view.accessibilityValue() as? String)?.contains(" · \(automation) · ") == true
         }
         guard let found else {
             throw ScenarioCheckFailure(
-                expected: "the row “\(title)” of \(automation)",
+                expected: "the row “\(title)”" + (automation.map { " of \($0)" } ?? ""),
                 actual: s.ui.summary(of: window)
             )
         }

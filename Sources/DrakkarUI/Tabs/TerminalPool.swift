@@ -21,7 +21,11 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
     private var pendingInput: [UUID: (text: String, submit: Bool)] = [:]
     package private(set) lazy var foregrounds = PaneForegrounds(local: self)
     private lazy var serverPastes = ServerPastes(store: store, files: link.files)
+    private let covered: CoveredTerminals
     private var pruning: ObservationLoop?
+    private var covering: ObservationLoop?
+    private var starting: ObservationLoop?
+    private static let gridUnseen = TerminalGridSize(columns: 80, rows: 24)
     private static let log = DrakkarLog(.terminal)
     /// The shell reports its folder (OSC 7) just before it draws the prompt; its line editor takes
     /// the keyboard a moment later, and text that comes sooner is echoed once more above the prompt.
@@ -32,6 +36,7 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
     private struct Entry {
         let generation: Int
         let view: TerminalView
+        let isOnServer: Bool
     }
 
     /// Creates the pool; it releases terminals as panes disappear from `store`, and reads the files of this Mac that
@@ -40,7 +45,10 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
         self.app = app
         self.store = store
         link = TerminalLink(files: files)
+        covered = CoveredTerminals(covers: store.terminalCovers)
         pruning = ObservationLoop { [weak self] in self?.prune() }
+        covering = ObservationLoop { [weak self] in self?.cover() }
+        starting = ObservationLoop { [weak self] in self?.startUnseen() }
     }
 
     /// The terminal of `pane`, created for its current process; `nil` until there is something to run.
@@ -96,7 +104,8 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
                 self.serverPastes.paste(transfer, into: view, of: pane)
             }
         }
-        terminals[pane.id] = Entry(generation: pane.generation, view: view)
+        terminals[pane.id] = Entry(generation: pane.generation, view: view, isOnServer: pane.serverSession != nil)
+        covered.adopt(view, of: pane.id)
         return view
     }
 
@@ -153,7 +162,33 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
             entry.view.removeFromSuperview()
             terminals[id] = nil
             pendingInput[id] = nil
+            covered.forget(id)
         }
+    }
+
+    /// Scratch and the Inbox have a view only for what they show: an agent begun behind it would wait for the user.
+    private func startUnseen() {
+        for pane in store.scratchTerminal.panes where pane.launch.startsUnseen && pane.exit == nil {
+            scratchTerminal(for: pane)?.start(grid: Self.gridUnseen)
+        }
+        for pane in store.inboxTerminals.allPanes where pane.launch.startsUnseen && pane.exit == nil {
+            inboxTerminal(for: pane)?.start(grid: Self.gridUnseen)
+        }
+    }
+
+    private func cover() {
+        let covers = covered.shown
+        for (id, entry) in terminals { covered.show(covers, on: entry.view, of: id, isOnServer: entry.isOnServer) }
+    }
+
+    func cover(of pane: PaneModel) -> TerminalCover? { covered.cover(of: pane.id) }
+
+    func takeBack(_ pane: PaneModel) {
+        if let view = existingTerminal(for: pane.id) { covered.takeBack(view, of: pane.id) }
+    }
+
+    package func holdGrid(_ grid: TerminalGridSize?, ofPane id: UUID) {
+        covered.hold(grid, of: id, in: existingTerminal(for: id))
     }
 
     private func handle(_ event: TerminalEvent, pane: PaneModel, project: ProjectStore) {
@@ -215,7 +250,9 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
         case .titleChanged(let title):
             pane.terminalTitle = title
         case .gridSizeChanged(let size):
-            pane.terminalGrid = TerminalGrid(columns: size.columns, rows: size.rows)
+            if !covered.isHeld(pane.id) {
+                pane.terminalGrid = TerminalGrid(columns: size.columns, rows: size.rows)
+            }
         case .openURL(let link):
             let url =
                 pane.serverSession == nil
@@ -228,6 +265,10 @@ package final class TerminalPool: PaneTerminals, LocalForegrounds {
             }
         case .bell:
             store.terminalNotices.terminalRang(in: pane)
+        case .textEntered:
+            store.agentTyping.textEntered(in: pane)
+        case .answerKeyPressed(let key):
+            store.agentTyping.pressed(key, in: pane)
         default:
             // Payloads such as paths are user data; only the kind is public.
             let kind = String(describing: event).prefix { $0 != "(" }

@@ -52,9 +52,12 @@ extension EngineRemovals {
     /// dialog would ask about keeps the workspace, and the caller's own goes once its turn is over.
     ///
     /// - Returns: What the removals did, that it waits for the caller's turn, or why the workspace stays.
-    func groupDelete(_ params: GroupDeleteParams, origin: String, on engine: isolated some RemovalsEngine) async
-        -> GroupDeleteDone
-    {
+    func groupDelete(
+        _ params: GroupDeleteParams,
+        origin: String,
+        isAgreedOnDevice: Bool = false,
+        on engine: isolated some RemovalsEngine
+    ) async -> GroupDeleteDone {
         let request = params.request
         let kept = { (reason: String) in GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
         guard let delete = await groupDelete(of: request, on: engine) else { return kept(Self.groupGone(request)) }
@@ -91,6 +94,7 @@ extension EngineRemovals {
             params: params,
             origin: origin,
             byAgent: params.confirmed == nil,
+            isAgreedOnDevice: isAgreedOnDevice,
             on: engine
         )
     }
@@ -156,6 +160,7 @@ extension EngineRemovals {
         params: GroupDeleteParams?,
         origin: String?,
         byAgent: Bool,
+        isAgreedOnDevice: Bool = false,
         mergedInto: MergeTarget? = nil,
         on engine: isolated some RemovalsEngine
     ) async -> GroupDeleteDone {
@@ -192,7 +197,8 @@ extension EngineRemovals {
                 batch: batch,
                 delete: params?.id,
                 group: group.id,
-                mergedInto: mergedInto
+                mergedInto: mergedInto,
+                isAgreedOnDevice: isAgreedOnDevice ? true : nil
             )
             // A merged child with no client to ask goes only while what the engine places there is idle agents.
             if mergedInto != nil, await engine.subscribers(of: .workspaces).isEmpty,
@@ -206,8 +212,14 @@ extension EngineRemovals {
             // Re-check after await: an agent may have started there, or a dialog opened about it, while the clients
             // answered; the dialog of the user's own Delete closed as it started.
             if let busy = await working() { return busy }
-            let open = await engine.isolated { $0.removals.dialog(at: folder, besides: byAgent ? nil : origin) }
-            return open.map { DeleteRefusal(.openDialog($0), of: request.told.name) }
+            return await engine.isolated {
+                await $0.removals.lastHold(
+                    of: (request.told.name, folder),
+                    besides: byAgent ? nil : origin,
+                    stoppingWorkIn: isAgreedOnDevice ? folders + [delete.folder] : [],
+                    on: $0
+                )
+            }
         }
         let ran = await runRemovals(
             delete,

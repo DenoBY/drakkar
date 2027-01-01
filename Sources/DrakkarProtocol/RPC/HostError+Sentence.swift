@@ -42,7 +42,35 @@ extension HostError: UserFacingError {
         case .keyWithPassphrase: "The server's ~/.ssh/id_ed25519 needs a passphrase: Drakkar leaves it to you."
         case .invalidIdentity: "The name and the email must not be empty."
         case .tooLarge: "It is too large to send between the machines."
-        default: "The server refused: \(reason.rawValue)."
+        case .askNotReadWhole: "Open the whole request before you allow it."
+        case .answerNotTaken: "The agent doesn't take this answer."
+        default: deviceSentence(of: reason) ?? "The server refused: \(reason.rawValue)."
+        }
+    }
+
+    private static func deviceSentence(of reason: RefusalReason) -> String? {
+        switch reason {
+        case .devicesFileUnreadable: "Drakkar can't read its list of devices."
+        case .devicesNotSaved: "Drakkar could not save its list of devices."
+        case .deviceKeysRefused: "Keychain did not give the keys for devices."
+        case .deviceKeysLost: "The keys of the paired devices are gone. Remove the devices and pair them again."
+        case .relayNotReached: "Drakkar can't reach its relay. Check the network and try again."
+        case .drakkarTooOld: "Update Drakkar to keep your devices connected."
+        case .requestIsOver: "This code is over. Show a new one."
+        case .devicesNotTaken: "The server did not take the list of devices."
+        case .noDevicesFolder: "The server has no folder for the list of devices."
+        default: deviceLimitSentence(of: reason)
+        }
+    }
+
+    private static func deviceLimitSentence(of reason: RefusalReason) -> String? {
+        switch reason {
+        case .tooMuchAtOnce: "Too many requests at once. Try again in a moment."
+        case .noRoom: "There is no room for more files. Try again in a few days."
+        case .notSentNow: "The agent can't take it now. It reads it once it finishes."
+        case .uploadStalled: "The connection stalled. Try again."
+        case .tooManyDevices: "This Mac has \(DeviceLimits.devices) devices already. Remove one to pair another."
+        default: nil
         }
     }
 }

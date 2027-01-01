@@ -4,34 +4,48 @@
     import Foundation
 #endif
 
+package struct CodexTurn: Sendable, Hashable {
+    package let id: String
+    /// Another server than the tab's own tells the turn that runs there as interrupted, without an end.
+    package let mayStillRun: Bool
+    private let work: [TranscriptItem]
+    private let interruption: [TranscriptItem]
+    private let end: [TranscriptItem]
+
+    package init(_ turn: JSONValue) {
+        let (status, hasEnded) = (turn["status"]?.stringValue, turn["completedAt"]?.doubleValue != nil)
+        id = turn["id"]?.stringValue ?? ""
+        mayStillRun = status == "inProgress" || status == "interrupted" && !hasEnded
+        work = (turn["items"]?.arrayValue ?? []).flatMap(CodexTranscript.items)
+        interruption = status == "interrupted" ? [.interruption] : []
+        end = CodexTranscript.failure(of: turn) + CodexTranscript.duration(of: turn)
+    }
+
+    package func items(isLast: Bool) -> [TranscriptItem] {
+        work + (isLast && mayStillRun ? [] : interruption) + end
+    }
+}
+
 package enum CodexTranscript {
     package static func items(ofTurns turns: [JSONValue]) -> [TranscriptItem] {
-        var items: [TranscriptItem] = []
-        for (index, turn) in turns.enumerated() {
-            for item in turn["items"]?.arrayValue ?? [] { items += Self.items(of: item) }
-            items += end(of: turn, isLast: index == turns.count - 1)
-            if let milliseconds = turn["durationMs"]?.doubleValue {
-                items.append(.turnEnd(took: .milliseconds(milliseconds)))
-            }
-        }
-        return items
+        items(ofEach: turns.map(CodexTurn.init)).flatMap(\.self)
     }
 
-    private static func end(of turn: JSONValue, isLast: Bool) -> [TranscriptItem] {
-        switch turn["status"]?.stringValue {
-        case "failed":
-            let reason = turn["error"]?["message"]?.stringValue ?? "The turn failed"
-            return [.notice(text: TranscriptText.sanitize(reason), isError: true)]
-        case "interrupted":
-            // Another server than the tab's own tells the turn that runs there as interrupted, without an end.
-            let mayStillRun = isLast && turn["completedAt"]?.doubleValue == nil
-            return mayStillRun ? [] : [.interruption]
-        default:
-            return []
-        }
+    package static func items(ofEach turns: [CodexTurn]) -> [[TranscriptItem]] {
+        turns.enumerated().map { $1.items(isLast: $0 == turns.count - 1) }
     }
 
-    private static func items(of item: JSONValue) -> [TranscriptItem] {
+    fileprivate static func failure(of turn: JSONValue) -> [TranscriptItem] {
+        guard turn["status"]?.stringValue == "failed" else { return [] }
+        let reason = turn["error"]?["message"]?.stringValue ?? "The turn failed"
+        return [.notice(text: TranscriptText.sanitize(reason), isError: true)]
+    }
+
+    fileprivate static func duration(of turn: JSONValue) -> [TranscriptItem] {
+        turn["durationMs"]?.doubleValue.map { [.turnEnd(took: .milliseconds($0))] } ?? []
+    }
+
+    fileprivate static func items(of item: JSONValue) -> [TranscriptItem] {
         guard let type = item["type"]?.stringValue, let id = item["id"]?.stringValue else { return [] }
         return said(item, ofType: type, id: id) ?? work(item, ofType: type, id: id)
     }
@@ -85,8 +99,9 @@ package enum CodexTranscript {
             switch part["type"]?.stringValue {
             case "text":
                 let text = part["text"]?.stringValue ?? ""
-                typed.append(questionReply(text) ?? text)
-            case "image", "localImage": attached.append(.attachment(label: "[Image]"))
+                typed.append(CodexQuestionReply(text)?.words ?? text)
+            case "image", "localImage":
+                attached.append(.attachment(label: "[Image]", path: part["path"]?.stringValue))
             case "audio", "localAudio": attached.append(.attachment(label: "[Audio]"))
             case "skill", "mention": attached.append(.attachment(label: part["name"]?.stringValue ?? ""))
             default: break
@@ -96,18 +111,6 @@ package enum CodexTranscript {
         guard !text.isEmpty || !attached.isEmpty else { return [] }
         let date = item["startedAtMs"]?.doubleValue.map { Date(timeIntervalSince1970: $0 / 1000) }
         return [.prompt(text: text, date: date)] + attached
-    }
-
-    /// The answers the user picked for questions asked past a turn, which Codex records as a message in its own
-    /// markup; `nil` for any other text.
-    private static func questionReply(_ text: String) -> String? {
-        guard let body = TranscriptText.element("send_user_message_question_reply", in: text),
-            let replies = try? JSONDecoder().decode([JSONValue].self, from: Data(body.utf8)), !replies.isEmpty
-        else { return nil }
-        return replies.map { reply in
-            "\(reply["question"]?.stringValue ?? "") → \(reply["answer"]?.stringValue ?? "")"
-        }
-        .joined(separator: "\n")
     }
 
     private static func answer(_ value: JSONValue?) -> [TranscriptItem] {
@@ -151,7 +154,7 @@ package enum CodexTranscript {
             let diff = change["diff"]?.stringValue ?? ""
             let id = index == 0 ? id : "\(id)-\(index)"
             let kind = change["kind"]?["type"]?.stringValue
-            let title = kind == "add" ? "Write" : kind == "delete" ? "Delete" : "Update"
+            let title = CodexTools.editTitle(ofChange: kind)
             let patch = kind == "add" ? EditPatch(created: diff) : EditPatch(unified: diff)
             guard state == .succeeded, kind != "delete", !patch.hunks.isEmpty else {
                 return .toolCall(

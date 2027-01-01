@@ -8,6 +8,7 @@ package struct MacEngineParts: Sendable {
     package var ask: AskParts
     package var flowPlugins: FlowPluginSetup
     package var flowFold: @Sendable (String) -> String
+    package var devices: DeviceParts
 
     package init(
         languageServers: LanguageServerSetup,
@@ -15,7 +16,8 @@ package struct MacEngineParts: Sendable {
         automations: AutomationRunnerParts,
         ask: AskParts,
         flowPlugins: FlowPluginSetup,
-        flowFold: @escaping @Sendable (String) -> String
+        flowFold: @escaping @Sendable (String) -> String,
+        devices: DeviceParts
     ) {
         self.languageServers = languageServers
         self.connections = connections
@@ -23,6 +25,7 @@ package struct MacEngineParts: Sendable {
         self.ask = ask
         self.flowPlugins = flowPlugins
         self.flowFold = flowFold
+        self.devices = devices
     }
 }
 
@@ -34,6 +37,7 @@ package struct ServerEngineParts: Sendable {
     package var ask: AskParts
     package var daemon: any HostDaemonControl
     package var flowPlugins: ServerFolderPart<FlowPluginSetup>
+    package var devices: ServerFolderPart<DeviceParts>
     package var configuration: FrameConnection.Configuration
     package var retireWait: Duration
 
@@ -45,6 +49,7 @@ package struct ServerEngineParts: Sendable {
         ask: AskParts,
         daemon: any HostDaemonControl,
         flowPlugins: ServerFolderPart<FlowPluginSetup>,
+        devices: ServerFolderPart<DeviceParts>,
         configuration: FrameConnection.Configuration,
         retireWait: Duration
     ) {
@@ -55,6 +60,7 @@ package struct ServerEngineParts: Sendable {
         self.ask = ask
         self.daemon = daemon
         self.flowPlugins = flowPlugins
+        self.devices = devices
         self.configuration = configuration
         self.retireWait = retireWait
     }

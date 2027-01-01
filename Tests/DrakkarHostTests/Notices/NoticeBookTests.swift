@@ -59,12 +59,32 @@ struct NoticeBookTests {
         let book = NoticeBook(folder: nil, log: DrakkarLog.silent)
         _ = book.post(notice(.done, "agent:a"))
         let id = book.page(after: nil).notices[0].id
-        #expect(book.dismiss([id]) == .dismissed(ids: [id], seq: 2))
-        #expect(book.dismiss([id]) == nil)
+        #expect(book.dismissByClient([id]) == .dismissed(ids: [id], seq: 2))
+        #expect(book.dismissByClient([id]) == nil)
         #expect(book.dismiss(subject: "agent:a") == nil)
         let journal = book.page(after: nil).position.journal
         #expect(book.page(after: NoticePosition(journal: journal, seq: 1)).dismissed == [id])
         #expect(book.page(after: nil).notices.isEmpty)
+    }
+
+    @Test("A page tells whose news the user saw on a client, not what the host itself took back")
+    func seen() throws {
+        let book = NoticeBook(folder: nil, log: DrakkarLog.silent)
+        let notices = ["a", "b"].map { agent in
+            var notice = notice(.done, "agent:\(agent)")
+            notice.agentID = agent
+            return notice
+        }
+        for notice in notices { _ = book.post(notice) }
+        let before = book.page(after: nil).position
+        _ = book.dismissByClient([notices[0].id])
+        _ = book.dismiss(subject: "agent:b")
+        let page = book.page(after: before)
+        #expect(page.dismissed == notices.map(\.id))
+        #expect(page.seen == [SeenNotice(id: notices[0].id, agentID: "a")])
+        let older = #"{"id":"\#(UUID())","seq":4}"#
+        let read = try JSONDecoder().decode(NoticeJournalFile.Dismissal.self, from: Data(older.utf8))
+        #expect(read.seenAgent == nil)
     }
 
     @Test("The journal outlives the host: its places go on from where they were")
@@ -144,7 +164,7 @@ struct NoticeBookTests {
         #expect(book.page(after: nil).notices.count == NoticeBook.pageLimit)
         #expect(book.page(after: nil).summary.events == NoticeBook.standingLimit)
         for notice in all {
-            _ = book.dismiss([notice.id])
+            _ = book.dismissByClient([notice.id])
         }
         for index in 0..<NoticeBook.dismissalLimit {
             _ = book.post(notice(.done, "more:\(index)"))
@@ -173,14 +193,15 @@ struct TurnNoticesTests {
         return AgentNotices.told(from: before, to: &after, marks: &marks)
     }
 
-    @Test("A question, a turn done, failed or at its own limit each tell; work again takes the notice back")
+    @Test("A question, a turn done, failed or at its own limit each tell; work again, or a denial, takes it back")
     func kinds() {
         #expect(told(.working, .done) == .notice(.done))
         #expect(told(.working, .needsYou) == .notice(.needsYou))
         #expect(told(.working, .error) == .notice(.failed))
         #expect(told(.working, .limit(resetsAt: nil), reachedLimit: true) == .notice(.limit))
-        #expect(told(.done, .working) == .backAtWork)
-        #expect(told(.needsYou, .waiting(agents: 1)) == .backAtWork)
+        #expect(told(.done, .working) == .noticeOver)
+        #expect(told(.needsYou, .waiting(agents: 1)) == .noticeOver)
+        #expect(told(.needsYou, .idle) == .noticeOver)
     }
 
     @Test("A status told once is not told again; a done with no turn before it, or a limit not its own, tells none")
@@ -228,6 +249,10 @@ struct TurnNoticesTests {
         let long = notice(.turnEnded(lastMessage: String(repeating: "word ", count: 2000), work: nil), .done)?.body
         #expect(long?.count == HostNotice.bodyLimit)
         #expect(long?.hasSuffix("…") == true)
+        let address = "https://claude.ai/artifact/" + String(repeating: "u", count: 2000)
+        #expect(notice(.turnEnded(lastMessage: "**See** [it](\(address)) now", work: nil), .done)?.body == "See it now")
+        let wordless = notice(.turnEnded(lastMessage: "---", work: nil), .done)
+        #expect(wordless != nil && wordless?.body == nil)
         let ask = AgentAsk.Draft(verb: .run, subject: .command("make"))
         #expect(notice(.needsUser(activity: "Bash", ask: ask), .needsYou)?.ask == ask)
         #expect(notice(.needsUser(activity: "Bash", ask: ask), .needsYou)?.subject == "agent:p")

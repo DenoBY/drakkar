@@ -389,6 +389,28 @@ struct ConnectionsStoreTests {
         store.stop()
     }
 
+    @Test("An agent's delete of the connection it added is told as the agent's, the user's as their own")
+    func deleteNamesItsAuthor() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let store = fixture.connections
+        try await agentCalls(AutomationMCPTools.connectionSave, ["name": "NEW", "kind": "secret"], of: fixture)
+        #expect(await eventually { store.entry(named: "NEW") != nil })
+        try await agentCalls(AutomationMCPTools.connectionDelete, ["name": "NEW"], of: fixture)
+        #expect(await eventually { deletions(fixture) == ["NEW"] })
+        try await store.save(Self.tracker, replacing: nil)
+        try await store.delete("tracker")
+        let authors = deletionNotices(fixture).map { notice in
+            if case .automation(.connectionDeleted(let name, _, let byAgent)) = notice.content {
+                "\(name) \(byAgent) \(notice.content.awaitsReaction)"
+            } else {
+                ""
+            }
+        }
+        #expect(Set(authors) == ["NEW true true", "tracker false false"])
+        store.stop()
+    }
+
     @Test("The user's own delete is told once, not again as the engine tells it")
     func ownDeleteToldOnce() async throws {
         let fixture = try AutomationsFixture()
@@ -410,13 +432,17 @@ struct ConnectionsStoreTests {
 
     /// The connections whose delete a notice told, wherever it went.
     private func deletions(_ fixture: AutomationsFixture) -> [String] {
+        deletionNotices(fixture).compactMap { notice in
+            if case .automation(.connectionDeleted(let name, _, _)) = notice.content { name } else { nil }
+        }
+    }
+
+    private func deletionNotices(_ fixture: AutomationsFixture) -> [Notice] {
         let center = fixture.app.noticeCenter
         let all =
             center.history + center.stack(in: .settings)
             + fixture.app.appWindows.windows.flatMap { center.stack(in: .project($0.id)) }
-        return all.compactMap { notice in
-            if case .automation(.connectionDeleted(let name, _)) = notice.content { name } else { nil }
-        }
+        return all.filter { if case .automation(.connectionDeleted) = $0.content { true } else { false } }
     }
 
     /// Another client of this Mac's host, as an agent's MCP server or a second window is.

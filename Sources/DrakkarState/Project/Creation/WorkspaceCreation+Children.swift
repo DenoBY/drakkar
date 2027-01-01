@@ -29,6 +29,8 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
     package var backlogTask: Int?
     /// The agent the child starts: its creator's.
     package var agent: AgentKind
+    package var model: String?
+    package var device: String?
 
     package init(
         task: String,
@@ -37,7 +39,9 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         base: ChildWorkspaceBase = .parent,
         projects: [ChildWorkspaceProject] = [],
         backlogTask: Int? = nil,
-        agent: AgentKind
+        agent: AgentKind,
+        model: String? = nil,
+        device: String? = nil
     ) {
         self.task = task
         self.name = name
@@ -46,6 +50,8 @@ package struct ChildWorkspaceRequest: Sendable, Hashable {
         self.projects = projects
         self.backlogTask = backlogTask
         self.agent = agent
+        self.model = model
+        self.device = device
     }
 }
 
@@ -111,6 +117,7 @@ package struct AddedChild {
     package let path: URL
     /// True when its setup will wait for "Run this setup?".
     package let waitsForApproval: Bool
+    var groupID: UUID?
 }
 
 /// An ``AddedChild`` with the project that makes it.
@@ -124,6 +131,7 @@ package struct AddedChildWorkspace {
     package var branch: String { child.branch }
     package var path: URL { child.path }
     package var waitsForApproval: Bool { child.waitsForApproval }
+    var groupID: UUID? { child.groupID }
 }
 
 /// Hears how each request of
@@ -146,8 +154,12 @@ package struct ChildCreationObserver: Sendable {
 
 /// The first prompt a new workspace's agent gets, and the title of its tab.
 struct AgentTask {
+    var agent: AgentKind
     var prompt: String
+    var model: String?
     var title: String
+    /// The paired device that last set it going: once that is removed, the agent waits for the user.
+    var device: String?
     /// The workspace made for the task: a later one at the same path must not start with it.
     let workspace: WorkspaceModel
 
@@ -236,13 +248,15 @@ extension WorkspaceCreation {
                 branchName: ChildWorkspaceNaming.name(request.name, task: request.task),
                 base: base,
                 agent: request.agent,
+                model: request.model,
                 task: request.task,
                 parent: parent.isMain ? nil : parent.path,
                 parentBranch: parentBranch,
                 createdBy: .agent,
                 requester: requester,
                 startsWithTask: true,
-                backlogTask: request.backlogTask
+                backlogTask: request.backlogTask,
+                device: request.device
             )
         )
     }

@@ -71,6 +71,25 @@ package actor FileMachineList: MachineListStore {
         return list.client
     }
 
+    /// The servers whose files outlived them in `folder`; none while the list leaves a doubt who is in it.
+    ///
+    /// Call it before ``thisMacId(in:)``, which begins a missing list anew: an empty one would name every server.
+    package static func removedHosts(in folder: AppSupportFolder) -> [HostID] {
+        guard case .content(let found, _) = stored(folder.file("machines.json")).readLeavingOlder(),
+            found.unreadServers.isEmpty,
+            let names = try? FileManager.default.contentsOfDirectory(atPath: PathKey.plain(folder.url)),
+            !names.contains(where: isSetAside)
+        else { return [] }
+        let hosts = found.list.servers.compactMap(\.hostId)
+        guard hosts.count == found.list.servers.count else { return [] }
+        let listed = Set(hosts + [found.list.client])
+        return FileMachineCache.hosts(in: folder).filter { !listed.contains($0.rawValue) }
+    }
+
+    private static func isSetAside(_ name: String) -> Bool {
+        name.hasPrefix("machines.") && (name.contains(".broken") || name.contains(".old"))
+    }
+
     /// What `url` holds.
     private enum Read {
         /// The list, and the servers of the file that do not read.
@@ -159,7 +178,7 @@ package actor FileMachineList: MachineListStore {
 
     /// The file: `{"version": 3, …}`, indented, keys sorted, ISO 8601 dates.
     static func stored(_ url: URL) -> VersionedFile<Stored> {
-        VersionedFile(url: url, versions: Versions.self, coding: VersionedFileCoding.readable.dates(.iso8601))
+        VersionedFile(url: url, versions: Versions.self)
     }
 
     /// 2 keeps each server's consent to sync connections as the user gave it; 3 keeps what it has of each of its agents

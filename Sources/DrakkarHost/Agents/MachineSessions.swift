@@ -20,6 +20,10 @@ struct MachineSessions: SessionStore {
         agents.first { $0.kind == agent }?.sessions.store
     }
 
+    func transcript(of session: AgentSession) async -> URL? {
+        await agents.first { $0.kind == session.agent }?.sessions.transcript(session.id)
+    }
+
     /// The folders to open as projects that the agents worked in, newest first.
     @concurrent
     func projects(worktreesRoot: URL?) async -> [AgentProject] {
@@ -59,6 +63,11 @@ struct MachineSessions: SessionStore {
 
     func followTranscript(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         store(of: agent)?.followTranscript(at: file, of: agent)
+            ?? AsyncThrowingStream { $0.finish(throwing: Self.noStore(of: agent, for: file)) }
+    }
+
+    func followFromEnd(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<TranscriptReading, any Error> {
+        store(of: agent)?.followFromEnd(at: file, of: agent)
             ?? AsyncThrowingStream { $0.finish(throwing: Self.noStore(of: agent, for: file)) }
     }
 

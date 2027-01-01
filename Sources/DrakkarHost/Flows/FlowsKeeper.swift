@@ -94,6 +94,8 @@ struct FlowsKeeper {
     struct CopyFile: StateFileContent {
         var copy: FlowsCopy
 
+        static let coding = VersionedFileCoding.readable.dates(.secondsSince2001)
+
         /// Version 1 held lines of the format before flows were folders of files: the Mac sends its flows as it connects,
         /// so it is not taken over.
         enum Versions: Int, DataFileVersions {
@@ -147,6 +149,8 @@ struct FlowsKeeper {
 
     struct SettingsFile: StateFileContent {
         var settings: MacAgentSettings
+
+        static let coding = VersionedFileCoding.readable.dates(.secondsSince2001)
 
         enum Versions: Int, DataFileVersions {
             case v1 = 1

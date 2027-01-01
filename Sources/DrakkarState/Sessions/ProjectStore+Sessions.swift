@@ -11,6 +11,11 @@ package enum SessionReopen: Sendable, Hashable {
     case fork
 }
 
+struct SessionOpening {
+    var inFront = true
+    var model: String?
+}
+
 extension ProjectStore {
     /// The folders whose sessions the Sessions mode lists: the project root, every workspace, and
     /// copies removed from the folders that hold them.
@@ -22,14 +27,12 @@ extension ProjectStore {
     /// `links` folder, the in-repository workspaces folder, and the folders where the agents make their
     /// own copies in the main checkout, which belong to the project.
     var copyFolders: [URL] {
-        var folders = workspacesFolders
-        if let root = watch.worktreeLayout?.root {
-            folders.insert(root.appending(path: "links", directoryHint: .isDirectory), at: 1)
-        }
-        folders += services.agents.copyFolders.map {
-            project.root.appending(path: $0, directoryHint: .isDirectory)
-        }
-        return folders
+        SessionScope.copyFolders(
+            of: project.root,
+            layout: watch.worktreeLayout,
+            workspaces: workspacesFolders,
+            agents: services.agents
+        )
     }
 
     /// The folders that hold the project's workspaces: its folder under the workspace root, and the in-repository
@@ -39,8 +42,7 @@ extension ProjectStore {
             watch.worktreeLayout?.inRepositoryFolder
             ?? app?.settings.inRepositoryWorktreesFolder ?? Settings.inRepositoryDefaultWorktreesFolder
         let inRepository = project.root.appending(path: folder, directoryHint: .isDirectory)
-        guard let layout = watch.worktreeLayout, layout.root != nil else { return [inRepository] }
-        return [layout.workspacesFolder(project: project.root), inRepository]
+        return watch.worktreeLayout?.workspacesFolders(ofProject: project.root) ?? [inRepository]
     }
 
     /// Where a session ran, from its working directory.
@@ -66,7 +68,7 @@ extension ProjectStore {
     package func liveness(of sessionID: String, live: [AgentPresence]) -> SessionLiveness {
         for tab in tabs {
             for pane in tab.orderedPanes where pane.kind.isAgent && pane.sessionID == sessionID {
-                guard pane.exit == nil, pane.command != nil || pane.isStarting else { continue }
+                guard pane.hasProgram else { continue }
                 return .inTab(tabID: tab.id, paneID: pane.id, status: pane.displayStatus)
             }
         }
@@ -91,59 +93,127 @@ extension ProjectStore {
     ///
     /// A session of a workspace with a tab open joins the one shown last as a split; any other gets a tab of its own.
     package func reopen(_ session: SessionSummary, as reopen: SessionReopen) async {
+        await self.reopen(session, as: reopen, SessionOpening())
+    }
+
+    @discardableResult
+    func reopen(
+        _ session: SessionSummary,
+        as reopen: SessionReopen,
+        _ opening: SessionOpening
+    ) async -> PaneModel? {
         let start: AgentStart =
             switch reopen {
             case .continuing: .resume(sessionID: session.id)
             case .fork: .fork(sessionID: session.id)
             }
+        guard start.namesOnlyUUIDs else {
+            notice = .failure(title: "Session not opened", detail: InboxResumeRefusal.unusableID.sentence)
+            return nil
+        }
         // The agent finds a session by the folder it was started in, so the pane starts there;
         // the copy's own folder only when that one is gone, or its machine cannot tell.
         let isThere = await services.files.isFolder(session.cwd) == true
         // Re-check after await: the project may have closed; what follows is read as it is now.
-        guard !isClosed else { return }
+        guard !isClosed else { return nil }
+        if !opening.inFront, let pane = goOnInOpenTab(with: session, model: opening.model) { return pane }
         func folder(or fallback: URL) -> URL {
             isThere ? session.cwd : fallback
         }
         switch place(of: session) {
         case .workspace(_, let path):
-            guard let workspace = workspace(at: path) else { return }
-            openSession(start, of: session.agent, in: workspace, directory: folder(or: workspace.path))
+            guard let workspace = workspace(at: path) else { return nil }
+            return openSession(
+                start,
+                of: session.agent,
+                in: workspace,
+                directory: folder(or: workspace.path),
+                opening
+            )
         case .main, .elsewhere:
-            openAgentTab(session.agent, in: main.path, directory: folder(or: main.path), start: start)
+            return openAgentTab(
+                session.agent,
+                in: main.path,
+                directory: folder(or: main.path),
+                start: start,
+                opening
+            )
         case .removedWorkspace:
             // Its folder is gone: the main checkout takes the conversation on, the agent resumes it from there.
-            guard reopen == .continuing else { return }
-            openAgentTab(session.agent, in: main.path, directory: main.path, start: start)
+            guard reopen == .continuing else { return nil }
+            return openAgentTab(
+                session.agent,
+                in: main.path,
+                directory: main.path,
+                start: start,
+                opening
+            )
         }
+    }
+
+    private func goOnInOpenTab(with session: SessionSummary, model name: String?) -> PaneModel? {
+        guard let pane = model.openPane(in: AgentSession(agent: session.agent, id: session.id))?.pane else {
+            return nil
+        }
+        if !pane.isUp {
+            pane.launch.unlaunched = nil
+            pane.launch.model = name
+            panePrograms.launch(pane, start: .resume(sessionID: session.id))
+        }
+        return pane
     }
 
     /// Starts a session of `agent` in `directory` of `copy`: a split of the workspace's tab shown last, else a tab
     /// of its own.
     func openSession(_ start: AgentStart, of agent: AgentKind, in copy: WorkspaceModel, directory: URL) {
-        guard !copy.isMain else {
-            openAgentTab(agent, in: copy.path, directory: directory, start: start)
-            return
-        }
-        if let tab = tabState.tab(for: copy) {
+        openSession(start, of: agent, in: copy, directory: directory, SessionOpening())
+    }
+
+    @discardableResult
+    private func openSession(
+        _ start: AgentStart,
+        of agent: AgentKind,
+        in copy: WorkspaceModel,
+        directory: URL,
+        _ opening: SessionOpening
+    ) -> PaneModel {
+        // A split of a tab the user may be looking at would change it under them.
+        if !copy.isMain, opening.inFront, let tab = tabState.tab(for: copy) {
             let pane = PaneModel(kind: agent, directory: directory)
             tab.add(pane, beside: tab.focusedPane?.id, axis: .sideBySide)
             panePrograms.launch(pane, start: start)
             tabState.activate(tab)
-        } else {
+            return pane
+        }
+        if !copy.isMain {
             copy.lastRan = agent
             copy.markStopped(nil)
-            openAgentTab(agent, in: copy.path, directory: directory, start: start)
         }
+        return openAgentTab(
+            agent,
+            in: copy.path,
+            directory: directory,
+            start: start,
+            opening
+        )
     }
 
     /// A new tab of the copy at `copy` with one pane of `agent` started in `directory`.
-    private func openAgentTab(_ agent: AgentKind, in copy: URL, directory: URL, start: AgentStart) {
+    private func openAgentTab(
+        _ agent: AgentKind,
+        in copy: URL,
+        directory: URL,
+        start: AgentStart,
+        _ opening: SessionOpening
+    ) -> PaneModel {
         let tab = TabModel(workspacePath: copy)
         let pane = PaneModel(kind: agent, directory: directory)
+        pane.launch.model = opening.model
         tab.add(pane, beside: nil, axis: .sideBySide)
         tabs.append(tab)
         panePrograms.launch(pane, start: start)
-        tabState.activate(tab)
+        if opening.inFront { tabState.activate(tab) }
+        return pane
     }
 }
 

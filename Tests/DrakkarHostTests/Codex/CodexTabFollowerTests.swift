@@ -162,6 +162,22 @@ struct CodexTabFollowerTests {
         #expect(tab.notify("thread/status/changed", Self.active(CodexHookSamples.subagent)).isEmpty)
     }
 
+    @Test("A subagent whose question was denied ended, which no hook tells; one that never asked is left to its hooks")
+    func deniedSubagent() throws {
+        var tab = Tab(showing: Self.session)
+        try tab.hook(CodexHookSamples.subagentStart)
+        let idle = Self.status(CodexHookSamples.subagent, #"{"type":"idle"}"#)
+        #expect(tab.notify("thread/status/changed", idle).isEmpty)
+        for goesOn in [true, false] {
+            _ = tab.notify("thread/status/changed", Self.waiting(CodexHookSamples.subagent))
+            if goesOn { _ = tab.notify("thread/status/changed", Self.active(CodexHookSamples.subagent)) }
+            let ended = tab.notify("thread/status/changed", idle).events
+            #expect(ended.map(\.kind) == [.subagentEnded(work: nil, maybeInCopy: false)])
+            #expect(ended.first?.subagentID == CodexHookSamples.subagent)
+            #expect(tab.notify("thread/status/changed", idle).isEmpty)
+        }
+    }
+
     @Test("A failed turn tells the error the hook of the model's request gave, and a used up limit as a limit")
     func failures() throws {
         var tab = Tab(showing: Self.session)

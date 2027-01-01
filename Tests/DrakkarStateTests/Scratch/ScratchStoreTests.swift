@@ -131,11 +131,11 @@ struct ScratchStoreTests {
     func firstOpen() async throws {
         let fixture = try await fixture()
         #expect(fixture.scratch.activeTab?.pane == nil)
-        #expect(await fixture.harness.files.kind(of: Self.defaultFolder) == nil)
+        #expect(try await fixture.harness.files.kind(of: Self.defaultFolder) == nil)
 
         let pane = try await fixture.openWindow()
 
-        #expect(await fixture.harness.files.kind(of: Self.defaultFolder) == .folder)
+        #expect(try await fixture.harness.files.kind(of: Self.defaultFolder) == .folder)
         #expect(pane.directory == Self.defaultFolder)
         let command = try #require(pane.command?.command)
         #expect(command.contains("--permission-mode default"))
@@ -463,6 +463,20 @@ struct ScratchStoreTests {
         #expect(await fixture.scratch.history().map(\.id) == ["s3", "s2", "s1"])
     }
 
+    @Test("What the history last listed is known at once, without the sessions a tab has open since")
+    func knownHistory() async throws {
+        let saved = state(on: "s1", sessions: [record("s1"), record("s2"), record("s3")])
+        let fixture = try await fixture(saved: saved)
+        fixture.harness.sessions.summaries.withLock {
+            $0 = [summary("s2", title: "Older", updated: 20), summary("s3", title: "Newer", updated: 30)]
+        }
+        let listed = await fixture.scratch.history()
+        #expect(fixture.scratch.knownHistory == listed && listed.map(\.id) == ["s3", "s2"])
+        fixture.harness.sessions.summaries.withLock { $0 = [] }
+        fixture.scratch.open(session: "s3")
+        #expect(fixture.scratch.knownHistory?.map(\.title) == ["Older"])
+    }
+
     @Test("A new session is New session in its tab, and in no history, until the agent writes a transcript")
     func historyOfNewSession() async throws {
         let fixture = try await fixture()
@@ -728,7 +742,7 @@ struct ScratchStoreTests {
                 fixture.scratch.activeTab?.screen == .didNotStart(.folderNotFound(folder, home: .homeDirectory))
             }
         )
-        #expect(await fixture.harness.files.kind(of: folder) == nil)
+        #expect(try await fixture.harness.files.kind(of: folder) == nil)
     }
 
     @Test("Without the settings of a clean start the agent does not start, and a project's agent does")

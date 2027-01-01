@@ -152,10 +152,17 @@ extension AgentRuns {
         switch notice {
         case .event(let event): handle(event)
         case .usage(let agentID, let agent, let usage): noteUsage(usage, by: agent, ofAgent: agentID)
+        case .turn(let agentID, .exited, nil) where runningAgent(agentID)?.pane.command != nil:
+            // The pane sees its terminal end itself, and knows the code.
+            break
         case .turn(let agentID, let fact, let origin) where origin != own: take(fact, ofAgent: agentID)
         case .turn: break
         case .caution(let agentID, let caution): runningAgent(agentID)?.pane.launch.caution = caution
         case .flowRefusals(let agentID, let refusals): noteFlowRefusals(refusals, ofAgent: agentID)
+        case .titled(let agentID, let session, let title):
+            guard let pane = runningAgent(agentID)?.pane, pane.sessionID == session else { return }
+            pane.names.take(title)
+        case .gone: break
         }
     }
 
@@ -237,6 +244,11 @@ extension AgentRuns {
         // for, must not cover "exited".
         if pane.exit == nil, pane.admit(event) {
             let reset = limitReset(of: event.agent, in: pane, at: event.receivedAt ?? now())
+            if event.isUserPrompt, pane.startsWithPrompt, let place = agent.place,
+                place.project.workspace(of: place.tab).record.createdBy == .agent
+            {
+                pane.changeTurn { $0.isLaunchedByAgent = true }
+            }
             pane.apply(event, limitResetsAt: reset, home: home(of: agent))
         }
         if event.subagentID == nil { followTurn(event, of: pane) }
@@ -299,12 +311,9 @@ extension AgentRuns {
     /// Keeps what the reports of the workspaces the agent in `pane` created know of its turn, after its own
     /// `event`.
     private func followTurn(_ event: AgentEvent, of pane: PaneModel) {
-        if event.endsSession || event.isUserPrompt {
-            pane.answersUserWhileHeld = event.isUserPrompt && pane.holdingWorkspaces > 0
-        }
-        if event.isPrompt {
-            if !event.isUserPrompt, pane.turn.hold.wakesWithReports { pane.wokenByReports = true }
-            if event.isUserPrompt { pane.wokenByReports = false }
+        if event.isUserPrompt {
+            pane.textSent()
+            tellText(of: pane)
         }
         // As this Mac's host's turn of the agent does, which ends its wait for reports at a prompt.
         pane.changeTurn { $0.followHold(event, now: Date()) }
@@ -314,61 +323,59 @@ extension AgentRuns {
     /// pane's; the agent's host tells what needs a notice (``HostNoticeRelay``).
     func statusChanged(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
         inbox.noteAgentStatusChanged()
-        reportStatus(of: pane, from: before) {
-            noteUnseen(of: pane, in: tab, of: project, from: before)
+        reportStatus(of: pane, from: before) { news in
+            noteUnseen(of: pane, in: tab, of: project, from: before, news: news)
         }
     }
 
     /// Rings the dots of `tab` when its agent finished, needs the user or failed while the user did not
     /// see the tab: the condition of the agent notices (``AppWindows/isVisible(_:in:)``).
     ///
-    /// The ring goes again once that agent works again: what it did before is old news then. A needs you goes as soon
+    /// The answer to the user's prompt rings though the agent still waits for its background work (``UserAnswer``).
+    /// The ring goes again once that agent works again: what it did before is old news then, but not an answer to the
+    /// user while only work they did not start goes on (``AgentTurn/answerMayBeUnseen``). A needs you goes as soon
     /// as the agent no longer needs the user, the user's answer or not. A finish counts after work, as its notice does;
     /// what a restored session reports before its first work, and what a host told before the window followed it, is
     /// old news.
-    func noteUnseen(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, from before: AgentStatus) {
+    func noteUnseen(
+        of pane: PaneModel,
+        in tab: TabModel,
+        of project: ProjectStore,
+        from before: AgentStatus,
+        news: AgentTurnNews = AgentTurnNews()
+    ) {
         guard !takesEarlierNotice else { return }
         let after = pane.displayStatus
-        if UnseenEvents.isWork(after) {
+        if let unseen = project.unseenEvent(of: tab),
+            UnseenEvents.isOver(unseen, at: after, answerMayBeUnseen: pane.turn.answerMayBeUnseen)
+        {
             project.forgetUnseen(of: tab, from: pane)
-            return
         }
-        if after != .needsYou { project.forgetUnseen(of: tab, from: pane, only: .needsYou) }
-        guard UnseenEvents.event(for: after, from: before) != nil, !pane.isQuietAfterRestore,
+        guard let event = UnseenEvents.event(for: after, from: before, news: news), !pane.isQuietAfterRestore,
             appWindows.isVisible(tab, in: project) == false
         else { return }
-        project.noteUnseen(after, of: tab, from: pane)
+        project.noteUnseen(event, of: tab, from: pane)
     }
 
     func scratchStatusChanged(of pane: PaneModel, from before: AgentStatus) {
-        reportStatus(of: pane, from: before) {
-            if !takesEarlierNotice { scratch.tab(of: pane)?.noteUnseen(from: before) }
+        reportStatus(of: pane, from: before) { news in
+            if !takesEarlierNotice { scratch.tab(of: pane)?.noteUnseen(from: before, news: news) }
         }
     }
 
-    private func reportStatus(of pane: PaneModel, from before: AgentStatus, noteUnseen: () -> Void) {
+    private func reportStatus(of pane: PaneModel, from before: AgentStatus, noteUnseen: (AgentTurnNews) -> Void) {
         defer { hostNotices.paneChanged(pane) }
         let after = pane.displayStatus
-        // Only the agent's own limit is news: a limit its workspaces brought it was told by each of them.
-        let reachedLimit = pane.reachedLimit
-        pane.reachedLimit = false
-        // The answer to the user's prompt while the workspaces the agent created hold it is an event of its own.
-        var answeredWhileHeld = false
-        let own = pane.ownDisplayStatus
-        let turnEnded = own == .done || own == .error || own.isLimit
-        if pane.answersUserWhileHeld, turnEnded {
-            pane.answersUserWhileHeld = false
-            answeredWhileHeld = after.isBusy || (after.isLimit && !reachedLimit)
-        }
-        if pane.wokenByReports, turnEnded { pane.wokenByReports = false }
-        guard before != after || answeredWhileHeld else { return }
-        noteUnseen()
-        scheduleSave()
+        let news = pane.changeTurn { $0.takeNews() }
+        let isNews = before != after || news.answersUser
+        let mayEndStandingAnswer = after == .working
+        if isNews || mayEndStandingAnswer { noteUnseen(news) }
+        if isNews { scheduleSave() }
     }
 
     /// Follows the status of the agent of an Inbox session; the row and the rail read its state themselves.
     func inboxSessionStatusChanged(of pane: PaneModel, from before: AgentStatus) {
-        reportStatus(of: pane, from: before) {}
+        reportStatus(of: pane, from: before) { _ in }
     }
 
     /// Tells this Mac's host of the panes it does not know where yet, and of the panes that closed.
@@ -379,7 +386,7 @@ extension AgentRuns {
                 return tab.orderedPanes.map { AgentPlacement(agentID: $0.agentID, workspace: workspace) }
             }
         }
-        let outside = panesOutsideTabs.map { AgentPlacement(agentID: $0.agentID, workspace: nil) }
+        let outside = panesOutsideTabs.map(agentPlacement(of:))
         agentPlacements.update(inProjects + outside)
         serverAgents.placeServerAgents()
     }
@@ -409,7 +416,8 @@ extension AgentRuns {
     func agentPlacement(of pane: PaneModel) -> AgentPlacement {
         AgentPlacement(
             agentID: pane.agentID,
-            workspace: delegate?.owner(of: pane).map { project, tab in project.agentWorkspace(of: tab) }
+            workspace: delegate?.owner(of: pane).map { project, tab in project.agentWorkspace(of: tab) },
+            inboxItem: inboxPanes.item(of: pane)
         )
     }
 }
@@ -432,13 +440,10 @@ extension PaneModel {
             // `/clear` and `/resume` go on in another conversation; a compaction or a fork in the same one.
             let otherConversation = [.startup, .clear, .resume].contains(reason)
             if otherConversation, sessionBefore != nil, sessionID != sessionBefore { names.forget() }
-        case .promptSubmitted(by: .user, _, let line):
-            hasTranscript = true
-            if names.firstPrompt == nil { names.firstPrompt = line }
         case .promptSubmitted: hasTranscript = true
         default: break
         }
-        if let title = event.sessionTitle, !title.isEmpty { names.title = title }
+        names.take(event)
     }
 }
 
@@ -456,7 +461,9 @@ extension AgentNotice {
         switch self {
         case .event(let event): event.paneID
         case .usage(let agentID, _, _): agentID
-        case .turn(let agentID, _, _), .caution(let agentID, _), .flowRefusals(let agentID, _): agentID
+        case .turn(let agentID, _, _), .caution(let agentID, _), .flowRefusals(let agentID, _),
+            .titled(let agentID, _, _), .gone(let agentID):
+            agentID
         }
     }
 }

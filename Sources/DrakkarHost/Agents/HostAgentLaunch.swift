@@ -1,3 +1,4 @@
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 
@@ -28,6 +29,7 @@ package struct AgentLaunchFiles: Sendable, Hashable {
 struct AgentTerminal {
     var terminal: TerminalOpenParams
     var liveSourceAddress: String?
+    var endsWhenIdle = false
 }
 
 /// Writes a server's agent files for its hook port, `env` in their settings over the project's and the user's: the
@@ -51,6 +53,7 @@ enum HostAgentLaunch {
         /// True when the session to resume lies in the folder named after the workspace's id, where a move put it.
         var sessionByWorkspaceID: Bool
         var automationSession: AutomationSessionLaunch?
+        var firstFiles: FirstFiles?
     }
 
     /// The terminal that runs the agent of `params`.
@@ -85,10 +88,12 @@ enum HostAgentLaunch {
         let request = AgentCommandRequest(
             session: params.session,
             addedFolders: added,
+            filesReadWithoutAsking: params.session.prompt.flatMap { parts.firstFiles?.named(in: $0) } ?? [],
             profile: profile,
             folder: cwd,
             flowFolders: parts.flowFolders,
             asksTrust: params.asksTrust ?? false,
+            model: params.model,
             files: parts.files.files,
             movedWorkspace: parts.sessionByWorkspaceID
                 ? params.placement.workspace?.id.flatMap(UUID.init(uuidString:)) : nil,
@@ -112,6 +117,10 @@ enum HostAgentLaunch {
             size: params.size,
             placement: params.placement
         )
-        return AgentTerminal(terminal: terminal, liveSourceAddress: command.liveSourceAddress)
+        return AgentTerminal(
+            terminal: terminal,
+            liveSourceAddress: command.liveSourceAddress,
+            endsWhenIdle: profile.endsWhenIdle
+        )
     }
 }

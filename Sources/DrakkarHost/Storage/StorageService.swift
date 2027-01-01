@@ -177,17 +177,25 @@ struct PreferencesService: CallService {
         case .load:
             return .streamed(await store.load())
         case .change(let change):
+            let names = await store.entry(for: change.root).workspaceNames
             do {
                 try await store.apply(change)
             } catch {
                 throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a setting of another shape")
             }
             call.changed(.preferences, key: change.root.path(percentEncoded: false), naming: true)
+            await tellRenames(from: names, in: change.root, call: call)
             await changed()
             return .value(Empty())
         case .position, .changes, .apply:
             return try await synced(request, call: call)
         }
+    }
+
+    /// A device hears nothing of the preferences, but lists the workspaces by their names.
+    private func tellRenames(from names: [String: String], in root: URL, call: HostCall) async {
+        guard await store.entry(for: root).workspaceNames != names else { return }
+        call.changed(.workspaces, key: root.path(percentEncoded: false), naming: true)
     }
 
     /// Answers a call of a sync of the shared settings' replica; refuses one its file does not keep: the next run
@@ -201,10 +209,12 @@ struct PreferencesService: CallService {
             guard let changes = await store.changes(of: root, since: since) else { throw HostError.internal }
             return .streamed(changes)
         case .apply(let root, let changes):
+            let names = await store.entry(for: root).workspaceNames
             guard let applied = await store.applyReplica(changes, of: root) else { throw HostError.internal }
             // Another machine's change: every client reads it, the one that brought it too.
             if applied.changed {
                 call.changed(.preferences, key: root.path(percentEncoded: false))
+                await tellRenames(from: names, in: root, call: call)
                 await changed()
             }
             return .streamed(applied.position)

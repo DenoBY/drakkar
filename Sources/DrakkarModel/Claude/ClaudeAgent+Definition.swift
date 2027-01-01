@@ -27,6 +27,7 @@ extension ClaudeAgent {
     package var tellsCost: Bool { true }
     package var tellsContext: Bool { true }
     package var takesTypedText: Bool { true }
+    package var sendsQueueOnceInterrupted: Bool { true }
     package var minimumVersion: AgentVersion? { nil }
     package var updateCommand: String { "claude update" }
     package var abilities: Set<AgentAbility> { Set(AgentAbility.allCases) }

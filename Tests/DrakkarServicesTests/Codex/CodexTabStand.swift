@@ -1,3 +1,4 @@
+import Darwin
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
@@ -12,6 +13,7 @@ final class CodexTabStand: Sendable {
     let folder: TempFolder
     let hooks = Collected<String>()
     let prompts = Collected<PromptAuthor>()
+    let hookEvents = Collected<AgentEvent>()
     private let server: LocalHookServer
     private let launcher: any AgentLauncher
     private let host: CodexHostAdapter
@@ -33,11 +35,12 @@ final class CodexTabStand: Sendable {
             program: { nil }
         )
         let reader = Mutex(host.newHookReader())
-        let receiver = RecordingHookReceiver { [hooks, prompts] body, agentID in
+        let receiver = RecordingHookReceiver { [hooks, prompts, hookEvents] body, agentID in
             guard let hook = try? CodexHookReader.parse(hook: [UInt8](body), agentID: agentID) else { return nil }
             hooks.add(body.lossyUTF8)
             let event = reader.withLock { $0.event(from: hook, at: Date()) }
             if case .promptSubmitted(let author, _, _) = event?.kind { prompts.add(author) }
+            if let event { hookEvents.add(event) }
             return (event, hook.reply)
         }
         if let reason {
@@ -55,8 +58,14 @@ final class CodexTabStand: Sendable {
         launcher = CodexLauncher(endpoint: endpoint, files: files, question: { _, _, _, _ in nil })
     }
 
+    var asks: (any PendingAskSource)? { host.pendingAskSource() }
+
     func courier(to session: String, isFromUser: Bool = false) -> AgentCourier? {
         host.courier(to: AgentRecipient(seat: AgentSeat(pane: pane, session: session), isFromUser: isFromUser))
+    }
+
+    func queueSender(of session: String) -> AgentQueueSender? {
+        host.queueSender(for: AgentSeat(pane: pane, session: session))
     }
 
     /// The folder a flow of `lines` is built into; its path has a space, as the data folder's does.
@@ -76,22 +85,50 @@ final class CodexTabStand: Sendable {
         return built
     }
 
+    private static let fake = URL(filePath: #filePath).deletingLastPathComponent()
+        .appending(path: "../../../Scripts/fake-codex.sh").standardizedFileURL
+
+    func fakeWithShortServerSlowToDieOfSIGTERM() throws -> URL {
+        let program = folder.url.appending(path: "slow-codex.sh")
+        let script = """
+            #!/bin/sh
+            fake=\(ShellQuote.word(Self.fake.path(percentEncoded: false)))
+            case " $* " in
+              *" --listen "* | *" --remote "*) exec "$fake" "$@" ;;
+              *" app-server "*) ;;
+              *) exec "$fake" "$@" ;;
+            esac
+            trap 'sleep 0.3; kill "$answering" 2>/dev/null; trap - TERM; kill -TERM $$' TERM
+            "$fake" "$@" <&0 &
+            answering=$!
+            while :; do sleep 0.05; done
+
+            """
+        try Data(script.utf8).write(to: program)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program.path)
+        return program
+    }
+
     func start(
         _ start: AgentStart = .new(),
         flows: [URL] = [],
         in directory: URL? = nil,
         asksTrust: Bool = false,
+        profile: AgentLaunchProfile = .regular,
         environment: [String: String] = [:],
         inTerminal: Bool = false,
         program: URL? = nil
     ) async throws -> CodexTabRun {
-        let fake = URL(filePath: #filePath).deletingLastPathComponent()
-            .appending(path: "../../../Scripts/fake-codex.sh").standardizedFileURL
         var launch = try await launcher.launch(
             start,
-            program: program ?? fake,
+            program: program ?? Self.fake,
             agentID: pane,
-            in: AgentLaunchPlace(directory: directory ?? folder.url, flowFolders: flows, asksTrust: asksTrust)
+            in: AgentLaunchPlace(
+                directory: directory ?? folder.url,
+                flowFolders: flows,
+                profile: profile,
+                asksTrust: asksTrust
+            )
         )
         launch.environment.merge(environment) { _, given in given }
         if inTerminal {
@@ -179,6 +216,10 @@ final class CodexTabRun: Sendable {
         }
     }
 
+    func replacesWindow(_ last: Int32) async -> Bool {
+        await eventually { await self.windowProcess.map { $0 != last && kill($0, 0) == 0 } ?? false }
+    }
+
     func type(_ line: String) { press(line + "\n") }
 
     func press(_ keys: String) { input.fileHandleForWriting.write(Data(keys.utf8)) }
@@ -187,6 +228,18 @@ final class CodexTabRun: Sendable {
         if await eventually({ self.output.contains(text) }) { return true }
         Issue.record("The tab printed: \(output)")
         return false
+    }
+
+    /// Whether the tab opened its window so many times; one opened again tells the same conversation.
+    func opens(_ times: Int) async -> Bool {
+        let isOpened = await eventually { self.openings == times }
+        if !isOpened { Issue.record("Opened \(openings) times, printed: \(output)") }
+        return isOpened
+    }
+
+    var openings: Int {
+        // The end of a line depends on who set the terminal last.
+        String(output.unicodeScalars.filter { $0 != "\r" }).components(separatedBy: "Fake codex\n").count - 1
     }
 
     func ends() async -> Int32? {

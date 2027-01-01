@@ -15,10 +15,18 @@ private struct GroupChildPlan: Sendable {
     var task: String
     var backlogTask: Int?
     var agent: AgentKind?
+    var model: String?
     /// The projects it takes, `nil` with ``refusal``.
     var options: GroupWorkspaceOptions?
     /// Why it gets no workspace, `nil` when it goes on.
     var refusal: String?
+
+    mutating func rename(_ name: String, type: Substring) {
+        self.name = name
+        branch = type + name
+        options?.name = name
+        options?.branch = branch
+    }
 }
 
 /// A project added to a workspace of several repositories.
@@ -42,9 +50,10 @@ extension WorkspaceCreations {
         _ tasks: [WorkspaceTaskArguments],
         from caller: ToolWorkspace,
         in project: ToolProject,
-        at place: AgentWorkspace,
+        at place: AgentWorkspace?,
         layout: WorktreeLayout,
-        agentID: String,
+        askedBy agentID: String?,
+        begunBy device: HostEngine.DeviceID?,
         on engine: isolated some CreationsEngine
     ) async -> CreationMade {
         let refuse = { (text: String) in CreationMade(answer: AgentToolAnswer(text: text, isError: true)) }
@@ -59,7 +68,7 @@ extension WorkspaceCreations {
             parent = await engine.groups.load().first { $0.id == group.id }
             guard parent != nil else { return refuse("\(caller.name) went away meanwhile; nothing was created.") }
         }
-        guard engine.toolPlace(of: agentID) == place else { return refuse(DrakkarMCPTools.noPane(agentID)) }
+        if let agentID, engine.toolPlace(of: agentID) != place { return refuse(DrakkarMCPTools.noPane(agentID)) }
         var taken: [String: Set<String>] = [:]
         for root in rootProjects {
             let refs = (try? await engine.deleter.git.refs(in: root.path)) ?? []
@@ -79,8 +88,8 @@ extension WorkspaceCreations {
             )
         }
         // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
-        guard engine.toolPlace(of: agentID) == place else { return refuse(DrakkarMCPTools.noPane(agentID)) }
-        name(&plans, in: project, taken: taken, trashed: trashed)
+        if let agentID, engine.toolPlace(of: agentID) != place { return refuse(DrakkarMCPTools.noPane(agentID)) }
+        name(&plans, in: project, taken: taken, trashed: trashed, numbersTakenNames: agentID == nil)
         let rootKey = PathKey.normalized(project.root)
         for plan in plans where plan.refusal == nil {
             starts.reserved.insert(rootKey + "\n" + plan.name.lowercased())
@@ -90,7 +99,8 @@ extension WorkspaceCreations {
             project: project,
             layout: layout,
             requester: agentID,
-            session: engine.sessionID(ofPane: agentID),
+            session: agentID.flatMap { engine.sessionID(ofPane: $0) },
+            device: device,
             parent: caller.isMain ? nil : caller.path
         )
         var entries: [JSONValue] = []
@@ -164,7 +174,8 @@ extension WorkspaceCreations {
             branch: branch,
             task: task.task,
             backlogTask: task.backlogTask,
-            agent: task.agent
+            agent: task.agent,
+            model: task.model
         )
         let rootProjects = project.rootProjects ?? []
         let named = Dictionary(task.projects.map { ($0.name, $0.base) }) { first, _ in first }
@@ -230,7 +241,8 @@ extension WorkspaceCreations {
         _ plans: inout [GroupChildPlan],
         in project: ToolProject,
         taken: [String: Set<String>],
-        trashed: [String: TrashedBranchHolder]
+        trashed: [String: TrashedBranchHolder],
+        numbersTakenNames: Bool
     ) {
         let rootKey = project.key
         let names = Set(([project.main] + project.workspaces).map { $0.name.lowercased() })
@@ -249,15 +261,18 @@ extension WorkspaceCreations {
                     branches: taken[key] ?? []
                 ) { trashed[key + "\n" + $0] }
             }
-            if let conflict = ChildWorkspaceNaming.conflict(
-                plan.name,
-                branch: plan.branch,
-                chosen: chosen,
-                in: holders + [folder]
-            ) {
-                plans[index].refusal = conflict.message(for: plan.name)
+            let type = plan.branch.dropLast(plan.name.count)
+            let conflictOf = { (name: String) in
+                ChildWorkspaceNaming.conflict(name, branch: type + name, chosen: chosen, in: holders + [folder])
+            }
+            if numbersTakenNames {
+                plans[index].rename(ChildWorkspaceNaming.numbered(plan.name) { conflictOf($0) == nil }, type: type)
+            }
+            let name = plans[index].name
+            if let conflict = conflictOf(name) {
+                plans[index].refusal = conflict.message(for: name)
             } else {
-                chosen.insert(plan.name.lowercased())
+                chosen.insert(name.lowercased())
             }
         }
     }
@@ -279,8 +294,9 @@ extension WorkspaceCreations {
     private struct GroupChildCreation: Sendable {
         let project: ToolProject
         let layout: WorktreeLayout
-        let requester: String
+        let requester: String?
         let session: String?
+        let device: HostEngine.DeviceID?
         /// The caller's workspace, `nil` for the main checkout.
         let parent: URL?
     }
@@ -334,6 +350,25 @@ extension WorkspaceCreations {
         let groupRecord: @Sendable (URL) -> WorkspaceGroup = { [options] folder in
             Self.groupRecord(of: plan, options, folder: folder, creation)
         }
+        let rootProjects = project.rootProjects?.map(\.path) ?? []
+        let agent = agent(of: plan.agent, askedBy: creation.requester, on: engine)
+        let startOf: @Sendable (WorkspaceGroup, String, PortBlock?, UUID?) -> ChildStart = { group, name, ports, id in
+            ChildStart(
+                project: project.root,
+                projectName: project.name,
+                layout: creation.layout,
+                workspace: Workspace(name: name, path: group.folder, branch: group.branch, isMain: false),
+                name: plan.name,
+                ports: ports,
+                markerID: id,
+                task: plan.task,
+                agent: agent,
+                requester: creation.requester,
+                model: plan.model,
+                group: Self.childGroup(of: group, rootKey: rootKey, rootProjects: rootProjects),
+                device: creation.device
+            )
+        }
         let tell: @Sendable (GroupCreationEvent) -> Void = { [weak engine] event in
             guard case .added(let folder) = event else { return }
             // Known as a child of the agent that asked before the answer reaches it, and so before its end of turn.
@@ -353,6 +388,15 @@ extension WorkspaceCreations {
             // The record is the workspace in the engine's list: kept before the answer, while its copies go on.
             let group = groupRecord(WorktreePaths.canonical(folder))
             let engine = engine
+            engine?.background.run { [weak engine] in
+                await engine?.isolated {
+                    $0.creations.noteAdded(
+                        startOf(group, folder.lastPathComponent, nil, nil),
+                        reserved: rootKey + "\n" + plan.branch,
+                        on: $0
+                    )
+                }
+            }
             listed.tell(after: { await engine?.keepGroup(group) }, then: { added(entry) })
         }
         let prepared: PreparedGroup
@@ -361,6 +405,9 @@ extension WorkspaceCreations {
         } catch {
             made.end()
             await listed.wait()
+            for (key, child) in starts.setups where child.start.workspaceID == options.id {
+                forgetSetup(at: key, on: engine)
+            }
             let words = CreationFailureWords(error, root: project.root, message: ErrorText.of(error.error))
             added(ChildEntry.failed(words.sentence))
             return
@@ -381,31 +428,24 @@ extension WorkspaceCreations {
             let listed = Set(project.workspaces.map(\.key)).union([key])
             await engine.record(.taken(task: number, link: link), inBacklogOf: rootKey) { listed.contains($0) }
         }
-        let rootProjects = project.rootProjects?.map(\.path) ?? []
-        let start = ChildStart(
-            project: project.root,
-            projectName: project.name,
-            layout: creation.layout,
-            workspace: Workspace(name: prepared.name, path: folder, branch: prepared.branch, isMain: false),
-            name: plan.name,
-            ports: prepared.ports,
-            markerID: await engine.maker.markerID(of: folder),
-            task: plan.task,
-            agent: plan.agent ?? engine.followedAgent(of: creation.requester),
-            requester: creation.requester,
-            group: ChildGroup(
-                id: group.id,
-                members: group.members.filter { PathKey.normalized($0.project) != rootKey }.map { member in
-                    ChildGroup.Member(
-                        name: member.project.standardizedFileURL.lastPathComponent,
-                        project: member.project,
-                        worktree: member.worktree
-                    )
-                },
-                projects: group.projectNames(in: rootProjects)
-            )
-        )
+        let start = startOf(group, prepared.name, prepared.ports, await engine.maker.markerID(of: folder))
+        note(WorkspaceSetup(.preparing, agent: .comes), of: start, on: engine)
         await setUp(start, on: engine)
+    }
+
+    private static func childGroup(of group: WorkspaceGroup, rootKey: String, rootProjects: [URL]) -> ChildGroup {
+        ChildGroup(
+            id: group.id,
+            members: group.members.filter { PathKey.normalized($0.project) != rootKey }.map { member in
+                ChildGroup.Member(
+                    name: member.project.standardizedFileURL.lastPathComponent,
+                    project: member.project,
+                    worktree: member.worktree
+                )
+            },
+            projects: group.projectNames(in: rootProjects),
+            leftOut: group.leftOut(of: rootProjects.filter { PathKey.normalized($0) != rootKey })
+        )
     }
 
     /// The record of the workspace `plan` makes with `options` at `folder`, spelled as git prints worktrees.
@@ -465,8 +505,13 @@ extension WorkspaceCreations {
             guard engine.macSettings == told else { return await setUpGroup(start, on: engine) }
             return waitGroup(start, for: planned.waits, on: engine)
         }
-        guard let ran = await runGroupSetups(planned.runs, of: start, on: engine) else { return }
+        note(planned.setup, of: start, on: engine)
+        guard let ran = await runGroupSetups(planned.runs, of: start, on: engine) else {
+            return forgetSetup(at: PathKey.normalized(folder), on: engine)
+        }
         guard ran.failures.isEmpty else {
+            let failures = ran.failures.map { ($0.name, $0.run.result) }
+            note(WorkspaceSetup(failures: failures, holdsAgent: true), of: start, on: engine)
             // Its agent does not start: the failed setups are the child's report to its creator.
             let output = WorkspaceToolFacts.setupFailures(ran.failures.map { ($0.name, $0.run) })
             engine.queueWork(
@@ -478,6 +523,7 @@ extension WorkspaceCreations {
             guard engine.macSettings == told else { return await setUpGroup(start, on: engine) }
             return waitGroup(start, for: ran.waits, on: engine)
         }
+        if !planned.runs.isEmpty { note(WorkspaceSetup(.succeeded, agent: .comes), of: start, on: engine) }
         await startAgent(start, on: engine)
     }
 
@@ -492,6 +538,12 @@ extension WorkspaceCreations {
     private struct GroupSetupPlan {
         var runs: [MemberSetup] = []
         var waits: [HostSetupWait] = []
+        var hasSkipped = false
+
+        var setup: WorkspaceSetup {
+            guard runs.isEmpty else { return WorkspaceSetup(.running, agent: .comes, actions: [.stop]) }
+            return WorkspaceSetup(hasSkipped ? .skipped : .preparing, agent: .comes)
+        }
     }
 
     /// How the setups of a workspace of several repositories went.
@@ -532,6 +584,7 @@ extension WorkspaceCreations {
                 duration: .zero
             )
             await engine.runLog.change(.record(skipped, as: .setup, workspace: key))
+            plan.hasSkipped = true
         }
         return plan
     }
@@ -607,6 +660,7 @@ extension WorkspaceCreations {
     /// Keeps the workspace waiting for "Run this setup?" of each of `waits`, by the project's worktree, and tells the
     /// clients.
     private func waitGroup(_ start: ChildStart, for waits: [HostSetupWait], on engine: isolated some CreationsEngine) {
+        note(WorkspaceSetup(.waitsForApproval, agent: .comes), of: start, on: engine)
         for wait in waits {
             starts.waiting[PathKey.normalized(wait.workspace)] = WaitingChild(
                 wait: wait,

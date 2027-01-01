@@ -29,14 +29,15 @@ struct SessionSupervisorTests {
             files = try temp.folder("f").path
         }
 
-        func supervisor(keepsFiles: Bool = true) -> SessionSupervisor {
-            SessionSupervisor(folder: sessions, files: keepsFiles ? files : nil, log: SessionSupervisorTests.quiet)
+        func supervisor() -> SessionSupervisor {
+            SessionSupervisor(folder: sessions, oldFiles: files, log: SessionSupervisorTests.quiet)
         }
 
-        func terminals(_ supervisor: SessionSupervisor) -> SessionTerminals {
+        func terminals(_ supervisor: SessionSupervisor, keepsFiles: Bool = true) -> SessionTerminals {
             SessionTerminals(
                 folder: HostFolder(home: temp.url.path),
                 sessions: supervisor,
+                pastes: keepsFiles ? PastedFiles(folder: temp.url.appending(path: "files")) : nil,
                 log: SessionSupervisorTests.quiet
             )
         }
@@ -69,6 +70,40 @@ struct SessionSupervisorTests {
         #expect(!folders.exists(folders.files + "/s1"))
         await earlier.end()
         #expect(await eventually { await supervisor.isEmpty })
+    }
+
+    @Test func aSessionTellsWhoseItIsAndOneOfAnOlderBuildServesNoCopies() async throws {
+        let folders = try Folders()
+        let agent = TerminalAgent(agentID: "pane-1", kind: .claude, sessionID: "a", workspace: nil)
+        let ours = try await FakeSession.start(
+            "s1",
+            in: folders.sessions,
+            agent: try JSONValue(encoding: agent),
+            servesCopies: true
+        )
+        let foreign = try await FakeSession.start(
+            "s2",
+            in: folders.sessions,
+            agent: .object(["agentID": .number(7)]),
+            servesCopies: true
+        )
+        let older = try await FakeSession.start("s3", in: folders.sessions)
+        let supervisor = folders.supervisor()
+        let news = Mutex<[TerminalSessionNews]>([])
+        await supervisor.onNews { told in news.withLock { $0.append(told) } }
+
+        await supervisor.refresh()
+        let (first, last) = (TerminalSessionID(rawValue: "s1"), TerminalSessionID(rawValue: "s3"))
+        #expect(news.withLock { $0 } == [.leftByLastRun(first, agent)])
+        #expect(await supervisor.running.count == 3)
+        #expect(folders.terminals(supervisor).source(of: first) != nil)
+        #expect(folders.terminals(supervisor).source(of: last) == nil)
+
+        await ours.end()
+        #expect(await eventually { news.withLock { $0.last } == .ended(first) })
+        #expect(folders.terminals(supervisor).source(of: first) == nil)
+        await foreign.end()
+        await older.end()
     }
 
     @Test func socketsNobodyListensOnGoWithTheFilesOfSessionsThatEndedWhileNoDaemonRan() async throws {
@@ -153,7 +188,7 @@ struct SessionSupervisorTests {
         #expect(POSIX.names(in: folders.sessions).isEmpty)
     }
 
-    @Test func eachPasteKeepsAFolderOfItsOwnThatGoesWithTheSession() async throws {
+    @Test func aPasteOutlivesItsSession() async throws {
         let folders = try Folders()
         let session = try await FakeSession.start("s1", in: folders.sessions)
         let supervisor = folders.supervisor()
@@ -164,7 +199,7 @@ struct SessionSupervisorTests {
         let second = try await terminals.paste([4], named: "../image.png", into: id)
         #expect(first != second)
         for path in [first, second] {
-            #expect(path.hasPrefix(folders.files + "/s1/"))
+            #expect(path.contains("/files/chat_files/"))
             #expect(path.hasSuffix("/image.png"))
         }
         #expect(try POSIX.readAll(first) == [1, 2, 3])
@@ -174,13 +209,14 @@ struct SessionSupervisorTests {
         }
 
         await session.end()
-        #expect(await eventually { !folders.exists(folders.files + "/s1") })
+        #expect(await eventually { await supervisor.isEmpty })
+        #expect(folders.exists(first) && folders.exists(second))
     }
 
     @Test func aDaemonWithoutAFolderForPastesRefusesThem() async throws {
         let folders = try Folders()
         let session = try await FakeSession.start("s1", in: folders.sessions)
-        let terminals = folders.terminals(folders.supervisor(keepsFiles: false))
+        let terminals = folders.terminals(folders.supervisor(), keepsFiles: false)
 
         await #expect(throws: HostError.refused(.notOnThisMachine)) {
             try await terminals.paste([1], named: "image.png", into: TerminalSessionID(rawValue: "s1"))
@@ -262,7 +298,9 @@ private final class FakeSession: Sendable {
         startedAt: Timestamp = Timestamp(rawValue: 0),
         endsOn: Set<TerminalSignal> = [],
         refusing: [String: HostError] = [:],
-        holding: Set<String> = []
+        holding: Set<String> = [],
+        agent: JSONValue? = nil,
+        servesCopies: Bool? = nil
     ) async throws -> FakeSession {
         let path = folder + "/" + id + ".sock"
         let hello = SessionHello(
@@ -272,7 +310,9 @@ private final class FakeSession: Sendable {
             // No such process: the daemon waits for the end of the session's process before it tells of the end.
             pid: Int32.max,
             programPid: Int32.max,
-            startedAt: startedAt
+            startedAt: startedAt,
+            servesCopies: servesCopies,
+            agent: agent
         )
         let session = FakeSession(
             path: path,

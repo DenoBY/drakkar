@@ -22,26 +22,38 @@ package struct AwakeNow: Hashable, Sendable {
     package var agents: Int
     /// This Mac's automation runs under way.
     package var runs: Int
+    package var waiting: Int
     /// The servers' working agents, by machine: they never need this Mac awake.
     package var serverAgents: [(machine: String, agents: Int)]
     package var lid: Lid
+    package var hasBattery: Bool
+    /// The Mac runs from its battery, on which the setting lets it sleep.
+    package var sleepsOnBattery: Bool
 
     package init(
         holding: Bool,
         agents: Int,
         runs: Int = 0,
+        waiting: Int = 0,
         serverAgents: [(machine: String, agents: Int)] = [],
-        lid: Lid = .unknown
+        lid: Lid = .unknown,
+        hasBattery: Bool = false,
+        sleepsOnBattery: Bool = false
     ) {
         self.holding = holding
         self.agents = agents
         self.runs = runs
+        self.waiting = waiting
         self.serverAgents = serverAgents
         self.lid = lid
+        self.hasBattery = hasBattery
+        self.sleepsOnBattery = sleepsOnBattery
     }
 
     package static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.holding == rhs.holding && lhs.agents == rhs.agents && lhs.runs == rhs.runs && lhs.lid == rhs.lid
+        lhs.holding == rhs.holding && lhs.agents == rhs.agents && lhs.runs == rhs.runs
+            && lhs.waiting == rhs.waiting && lhs.lid == rhs.lid
+            && lhs.hasBattery == rhs.hasBattery && lhs.sleepsOnBattery == rhs.sleepsOnBattery
             && lhs.serverAgents.map(\.machine) == rhs.serverAgents.map(\.machine)
             && lhs.serverAgents.map(\.agents) == rhs.serverAgents.map(\.agents)
     }
@@ -50,6 +62,7 @@ package struct AwakeNow: Hashable, Sendable {
         hasher.combine(holding)
         hasher.combine(agents)
         hasher.combine(runs)
+        hasher.combine(waiting)
     }
 
     /// The switch's hint: what counts, and what the lid does on this Mac.
@@ -66,15 +79,23 @@ package struct AwakeNow: Hashable, Sendable {
     }
 
     /// True while something keeps the Mac awake: the line's dot is green, else grey.
-    package var isKeeping: Bool { holding && agents + runs > 0 }
+    package var isKeeping: Bool { holding && !needs.isEmpty }
 
-    /// The line under the switch: why the Mac is kept awake now, or that nothing here needs it.
+    private var needs: [String] {
+        var needs: [String] = []
+        if agents > 0 { needs.append(plural(agents, "agent") + " working") }
+        if waiting > 0 { needs.append(plural(waiting, "agent") + " waiting for you") }
+        if runs > 0 { needs.append(plural(runs, "automation run") + " going") }
+        return needs
+    }
+
     package var line: String {
-        if isKeeping {
-            var parts: [String] = []
-            if agents > 0 { parts.append(plural(agents, "agent") + " working") }
-            if runs > 0 { parts.append(plural(runs, "automation run") + " going") }
-            return "Now: keeping this Mac awake — \(parts.joined(separator: " and ")) here."
+        let needs = needs
+        if holding, !needs.isEmpty {
+            return "Now: keeping this Mac awake — \(SharedFilesRunner.sentence(needs)) here."
+        }
+        if sleepsOnBattery, !needs.isEmpty {
+            return "Now: on battery, this Mac may sleep — \(SharedFilesRunner.sentence(needs)) here."
         }
         let elsewhere = serverAgents.filter { $0.agents > 0 }
         guard !elsewhere.isEmpty else { return "Now: nothing works on this Mac." }

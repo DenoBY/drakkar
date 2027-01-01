@@ -20,6 +20,7 @@ protocol HostNoticeRelayApp: NoticePostingApp, MachineCachesApp {
     var agentsOfNotices: any HostNoticeAgents { get }
     var agentNotices: any HostNoticeAgentNotices { get }
     var projectsOfNotices: any HostNoticeProjects { get }
+    var devices: DevicesStore { get }
     func noticeWindow(for project: ProjectStore) -> NoticeWindow?
     func open(_ folder: URL, in window: WindowModel?, focus: Bool) async -> ProjectStore?
     func showTab(id: String)
@@ -40,7 +41,8 @@ extension AgentRuns: HostNoticeAgents {}
 
 @MainActor
 protocol HostNoticeAgentNotices: AnyObject {
-    func notifyAgent(_ kind: AgentStateNotice.Kind, of pane: PaneModel) -> UUID?
+    func notifyAgent(_ kind: AgentStateNotice.Kind, of pane: PaneModel, about news: NoticeNews) -> UUID?
+    func agentSeenElsewhere(_ agentID: String)
 }
 
 extension AppNotices: HostNoticeAgentNotices {}
@@ -75,6 +77,12 @@ package final class HostNoticeRelay {
     }
 
     weak var app: (any HostNoticeRelayApp)?
+    let asks: PendingAsksStore
+    let terminalCovers = TerminalCovers()
+    private(set) lazy var presence = UserPresenceTelling { [weak self] in
+        self?.app?.noticeCenter.sinceLastInput() ?? UserPresence.awayAfter
+    }
+    private var presenceFollowing: ObservationLoop?
     /// Gets what the servers posted: their notices as they come and go, and what they posted while this Mac was away.
     package weak var delegate: (any HostNoticeRelayDelegate)?
     /// How long an agent's notice waits for its pane to show the status it tells: past it, it shows anyway.
@@ -98,6 +106,10 @@ package final class HostNoticeRelay {
 
     /// The most host notices whose window notice is remembered: the history keeps fewer.
     static let shownLimit = 512
+
+    init(asks: PendingAsksStore) {
+        self.asks = asks
+    }
 
     /// Follows the notices of this Mac and of each server whose host is known, from where the last run read up to.
     func start() {
@@ -125,6 +137,10 @@ package final class HostNoticeRelay {
         held = [:]
         questionsInSight.values.forEach { $0.cancel() }
         questionsInSight = [:]
+        asks.stop()
+        terminalCovers.stop()
+        presenceFollowing = nil
+        presence.stop()
     }
 
     /// The servers' caches were read: their feeds may start.
@@ -147,6 +163,13 @@ package final class HostNoticeRelay {
             else { continue }
             wanted[id] = link.client
         }
+        asks.follow(wanted)
+        terminalCovers.follow(wanted)
+        let thisMac = app.services.thisMacId
+        presenceFollowing = ObservationLoop { [weak self, weak app, wanted] in
+            guard let self, let app else { return }
+            presence.follow(wanted.filter { $0.key != thisMac || !app.devices.isKnownToHaveNone })
+        }
         for (id, feed) in feeds where wanted[id] !== feed.client {
             feed.stop()
             feeds[id] = nil
@@ -157,6 +180,7 @@ package final class HostNoticeRelay {
                 client: client,
                 position: position(of: id),
                 onDelivery: { [weak self] delivery in self?.take(delivery, of: id) },
+                onShown: { [weak self] shown in self?.take(shown) },
                 onPosition: { [weak self] position in self?.keep(position, of: id) }
             )
             feeds[id] = feed
@@ -185,6 +209,7 @@ package final class HostNoticeRelay {
     func take(_ delivery: NoticeFeed.Delivery, of host: HostID) {
         guard let app else { return }
         for notice in delivery.dismissed { withdraw(Key(host: host, id: notice.id)) }
+        delivery.seenElsewhere.forEach(app.agentNotices.agentSeenElsewhere)
         for notice in delivery.live { present(notice, of: host) }
         if host != app.services.thisMacId {
             delegate?.noticesChanged(of: host, posted: delivery.live + delivery.missed, dismissed: delivery.dismissed)
@@ -192,6 +217,10 @@ package final class HostNoticeRelay {
         // What this Mac's own host kept from before the app started is old news: its agents ended with it.
         guard host != app.services.thisMacId, !delivery.complete, !delivery.missed.isEmpty else { return }
         delegate?.cameBack(host: host, NoticeSummary(of: delivery.missed))
+    }
+
+    private func take(_ shown: NoticeShown) {
+        app?.noticeCenter.shownOnDevice(shown.inboxItem.map(NoticeNews.inboxItem) ?? .host(shown.id))
     }
 
     /// Shows an agent's notice as the window shows its own, once the pane shows the status it tells; a server's agent
@@ -232,7 +261,7 @@ package final class HostNoticeRelay {
 
     private func show(_ kind: AgentStateNotice.Kind, of pane: PaneModel, key: Key) {
         guard let app else { return }
-        guard let local = app.agentNotices.notifyAgent(kind, of: pane) else {
+        guard let local = app.agentNotices.notifyAgent(kind, of: pane, about: .host(key.id)) else {
             if kind == .needsYou, !pane.isQuietAfterRestore { return askAgainOnceAway(pane, key: key) }
             // Not shown: the user looks at the agent, or it is a restored session's old news. Over on every client.
             feeds[key.host]?.dismiss([key.id])
@@ -260,7 +289,9 @@ package final class HostNoticeRelay {
         let left = app.noticeCenter.timeUntilUserIsAway
         guard left == .zero else { return left }
         questionsInSight[key] = nil
-        if let local = app.agentNotices.notifyAgent(.needsYou, of: pane) { remember(local, for: key) }
+        if let local = app.agentNotices.notifyAgent(.needsYou, of: pane, about: .host(key.id)) {
+            remember(local, for: key)
+        }
         return nil
     }
 
@@ -306,7 +337,8 @@ package final class HostNoticeRelay {
                 tabTitle: notice.title ?? folder,
                 agent: notice.agent
             ),
-            in: project.flatMap(app.windowsApp.project(at:)).flatMap(app.noticeWindow(for:)) ?? app.appNoticeWindow
+            in: project.flatMap(app.windowsApp.project(at:)).flatMap(app.noticeWindow(for:)) ?? app.appNoticeWindow,
+            about: .host(key.id)
         )
         remember(local, for: key)
     }
@@ -384,7 +416,7 @@ package final class HostNoticeRelay {
     static func shows(_ kind: AgentStateNotice.Kind, _ pane: PaneModel) -> Bool {
         switch kind {
         case .needsYou: pane.displayStatus == .needsYou
-        case .finished: pane.ownDisplayStatus == .done
+        case .finished: pane.ownDisplayStatus == .done || pane.ownDisplayStatus.isWaiting
         case .failed: pane.displayStatus == .error
         case .limit: pane.displayStatus.isLimit
         case .workspacesCreated: true

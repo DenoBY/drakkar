@@ -31,6 +31,13 @@ protocol ServerAgentRunsDelegate: AnyObject {
 
 extension AgentRuns: ServerAgentRunsDelegate {}
 
+struct AgentOnServer {
+    let session: TerminalSessionID
+    let client: HostClient
+    let terminals: any ServerTerminals
+    let start: AgentStart
+}
+
 /// The agents of servers' places, those of Scratch's tabs and the Inbox's sessions on servers.
 ///
 /// The server's host launches each with its own Claude Code and files (`agent.run`) in a session there, the pane's
@@ -51,6 +58,7 @@ package final class ServerAgents {
     /// The setups each server's host runs itself, by host and the normalized path of their workspace: their rows read
     /// as setting up, with Stop setup.
     package internal(set) var serverRunningSetups: [HostID: [String: HostRunningSetup]] = [:]
+    var setupsServersTell: [HostID: [UUID: WorkspaceSetup]] = [:]
     let services: StoreServices
     let machines: MachineStore
     let appSettings: AppSettings
@@ -198,6 +206,14 @@ extension ServerAgents {
             store.panePrograms.launch(pane, start: start)
             return
         }
+        let agent = AgentOnServer(session: session, client: client, terminals: terminals, start: start)
+        attach(pane, to: agent) { [weak store] in
+            store?.panePrograms.launch(pane, start: start)
+        }
+    }
+
+    func attach(_ pane: PaneModel, to agent: AgentOnServer, gone: @escaping () -> Void) {
+        let (session, client, terminals, start) = (agent.session, agent.client, agent.terminals, agent.start)
         // Its session and its status are what the server's agents tell of it: no start of its own.
         pane.sessionID = start.runningSession
         pane.launch.awaitSession(of: start)
@@ -206,25 +222,24 @@ extension ServerAgents {
         let attempt = UUID()
         pane.launch.attempt = attempt
         let size = TerminalSize(grid: pane.terminalGrid)
-        Task { [weak self, weak store] in
-            let listed: [TerminalSessionID]?
-            do {
-                listed = try await client.call(.terminalList, Empty()).map(\.sessionId)
+        Task { [weak self] in
+            let listed: Result<[TerminalSessionID], HostError>
+            do throws(HostError) {
+                listed = .success(try await client.call(.terminalList, Empty()).map(\.sessionId))
             } catch {
                 serverAgentLog.error("The server did not list its sessions", error: error)
-                listed = nil
+                listed = .failure(error)
             }
             // Re-check after await: the pane may have closed, or started its agent again, meanwhile.
-            guard let self, let store, self.runs?.runningAgent(pane.agentID) != nil,
-                pane.launch.attempt == attempt
-            else { return }
-            guard let listed else {
-                self.runs?.cannotLaunchAgent(in: pane, start: start)
+            guard let self, self.runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt else { return }
+            switch listed {
+            case .failure(let error):
+                cannotShow(pane, start: start, error)
                 return
-            }
-            guard listed.contains(session) else {
-                store.panePrograms.launch(pane, start: start)
+            case .success(let sessions) where !sessions.contains(session):
+                gone()
                 return
+            case .success: break
             }
             guard let command = await terminals.attach(pane: pane.id, to: session, on: client, size: size) else {
                 guard self.runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt else {
@@ -232,7 +247,7 @@ extension ServerAgents {
                 }
                 // Its agent stops with it: Restart resumes the session alone.
                 PanePrograms.close(session, on: client)
-                self.runs?.cannotLaunchAgent(in: pane, start: start)
+                cannotShow(pane, start: start, .offline)
                 return
             }
             guard self.runs?.runningAgent(pane.agentID) != nil, pane.launch.attempt == attempt else {
@@ -244,6 +259,11 @@ extension ServerAgents {
             pane.generation += 1
             self.delegate?.scheduleSave()
         }
+    }
+
+    private func cannotShow(_ pane: PaneModel, start: AgentStart, _ error: HostError) {
+        runs?.cannotLaunchAgent(in: pane, start: start)
+        scratch.tab(of: pane)?.serverRefused(pane, ErrorText.of(error))
     }
 
     /// Ends the sessions on servers `panes` showed: they closed or run another process.
@@ -309,7 +329,28 @@ extension ServerAgents {
     }
 
     func server(of pane: PaneModel) -> (id: HostID, client: HostClient)? {
-        scratch.tab(of: pane)?.server ?? delegate?.owner(of: pane)?.0.services.server.map { ($0.id, $0.client) }
+        if let server = inboxPanes.server(of: pane) { return (server.host, server.client) }
+        return scratch.tab(of: pane)?.server
+            ?? delegate?.owner(of: pane)?.0.services.server.map { ($0.id, $0.client) }
+    }
+
+    func tellView(_ view: AgentViewParams, of pane: PaneModel, again: Bool) {
+        placements(of: pane).tell(view, again: again)
+    }
+
+    func wasIdleEnd(of pane: PaneModel) async -> Bool {
+        guard let client = server(of: pane)?.client else { return false }
+        for await _ in await client.connections() {
+            do throws(HostError) {
+                return try await client.call(.agentIdleEnd, AgentIdleEndParams(agentID: pane.agentID)).isIdleEnd
+            } catch .offline {
+                continue
+            } catch {
+                serverAgentLog.error("The server did not tell how an agent ended", error: error)
+                return false
+            }
+        }
+        return false
     }
 
     /// Moves the panes of Scratch's tabs and the Inbox's on servers onto the client the link of their server keeps now.
@@ -356,7 +397,7 @@ extension ServerAgents {
         }
         // The Inbox's sessions on servers belong to no project, and neither do the tabs of Scratch.
         for server in inboxPanes.serverPanes {
-            let placement = AgentPlacement(agentID: server.pane.agentID, workspace: nil)
+            let placement = AgentPlacement(agentID: server.pane.agentID, workspace: nil, inboxItem: server.item)
             byHost[server.host, default: (server.client, [])].placements.append(placement)
         }
         for tab in scratch.tabs {

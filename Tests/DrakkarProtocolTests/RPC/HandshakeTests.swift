@@ -60,4 +60,11 @@ struct HandshakeTests {
         #expect(stamp.rawValue == 1235)
         #expect((String(bytes: try RPCCoding.encode(stamp), encoding: .utf8) ?? "") == "1235")
     }
+
+    @Test("The time of a date past every Timestamp is the last or first of them")
+    func farDates() {
+        #expect(Timestamp(Date(timeIntervalSince1970: 1e300)).rawValue == .max)
+        #expect(Timestamp(Date(timeIntervalSince1970: -1e300)).rawValue == .min)
+        #expect(Timestamp(Timestamp(rawValue: .max).date).rawValue == .max)
+    }
 }

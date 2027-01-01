@@ -24,7 +24,7 @@ extension QueuedHookReceiver {
         switch request.route {
         case .hook: order.enqueue { await self.receiveHook(request) }
         case .statusLine: order.enqueue { await self.receiveStatusLine(request) }
-        case .mcp, .flow, .copy, .reports, .env: .now { await self.answer(request) }
+        case .mcp, .flow, .copy, .reports, .ask, .env: .now { await self.answer(request) }
         }
     }
 

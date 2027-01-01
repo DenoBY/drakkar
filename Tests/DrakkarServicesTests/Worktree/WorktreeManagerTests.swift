@@ -220,10 +220,12 @@ struct WorktreeManagerTests {
             path: "ws-1",
             directoryHint: .isDirectory
         )
-        #expect(created.workspace == Workspace(name: "ws-1", path: path, branch: "ws-1", isMain: false))
+        let id = try #require(created.workspace.markerID)
+        #expect(created.workspace == Workspace(name: "ws-1", path: path, branch: "ws-1", isMain: false, markerID: id))
         #expect(try await project.repo.git("rev-parse", "--abbrev-ref", "HEAD", in: path) == "ws-1")
 
         let marker = try #require(try await TestMarkers(git: TempRepository.client).read(in: path))
+        #expect(marker.id == id)
         #expect(marker.name == "ws-1")
         #expect(marker.branch == "ws-1")
         #expect(marker.base == "main")

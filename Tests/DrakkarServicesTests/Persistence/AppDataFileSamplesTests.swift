@@ -20,23 +20,23 @@ struct AppDataFileSamplesTests {
         .of("connections.json") { folder in
             let config = ConnectionsConfig(folder: AppSupportFolder(url: folder), keychain: FakeKeychain())
             return await config.storedFile(folder.appending(path: "connections.json"))
-        },
+        }.excusing(.snakeOrIdKeys),
         .of("connections-allowed.json") { folder in
             let config = ConnectionsConfig(folder: AppSupportFolder(url: folder), keychain: FakeKeychain())
             return await config.storedFile(folder.appending(path: "connections-allowed.json"))
-        },
+        }.excusing(.snakeOrIdKeys),
         .of("connections-moving.json") { ConnectionsConfig.renamesFile($0.appending(path: "connections-moving.json")) },
         .of("connection-requests.json") { folder in
             await ConnectionsConfig(folder: AppSupportFolder(url: folder), keychain: FakeKeychain()).requestsFile.file
-        },
+        }.excusing(.snakeOrIdKeys, .secondsSince2001),
         .of("connections-sign-in-renames.json") { SignInRenameQueue(folder: AppSupportFolder(url: $0)).stored },
     ]
 
     private static let machineSamples: [DataFileSamples] = [
-        .of("machines.json") { FileMachineList.stored($0.appending(path: "machines.json")) },
+        .of("machines.json") { FileMachineList.stored($0.appending(path: "machines.json")) }.excusing(.snakeOrIdKeys),
         .of("machines--cache.json") { folder in
             await FileMachineCache(folder: AppSupportFolder(url: folder)).cacheFile(in: folder)
-        },
+        }.excusing(.snakeOrIdKeys),
         .of("machines--held-notes.json") { folder in
             await FileMachineCache(folder: AppSupportFolder(url: folder)).heldNotesFile(in: folder)
         },
@@ -49,7 +49,7 @@ struct AppDataFileSamplesTests {
         .of("machines--cache.json", as: "machines--seen.json from cache.json") { folder in
             await FileMachineCache(folder: AppSupportFolder(url: folder)).seenFile(in: folder)
         },
-        .of("state.json", bytes: .keysAdded) { FileAppStateStore.file(at: $0.appending(path: "state.json")) },
+        .of("state.json") { FileAppStateStore.file(at: $0.appending(path: "state.json")) },
         .of("settings.json") { FileSettingsStore(file: $0.appending(path: FileSettingsStore.fileName)).file },
         .of("last-drakkar.json") { LastDrakkar(folder: AppSupportFolder(url: $0)).file },
     ]
@@ -60,7 +60,7 @@ struct AppDataFileSamplesTests {
         .of("flow-requests.json") { folder in
             await FileFlowStore(folder: AppSupportFolder(url: folder), watcher: FakeFileWatcher(), oldFlows: nil)
                 .requestsFile.file
-        },
+        }.excusing(.snakeOrIdKeys, .secondsSince2001),
         .of("flow-activity.json") { FlowActivity.file(in: AppSupportFolder(url: $0)) },
     ]
 

@@ -192,7 +192,7 @@ package struct ServerRequirements: Sendable {
     /// The lines: what the server has first, then what it lacks.
     package var lines: [ServerRequirement] {
         var lines = [system, disk, memory, tools]
-        lines += [home, hostFolder, installTools, ssh, git, linger, sandbox].compactMap(\.self)
+        lines += [home, hostFolder, installTools, ssh, git, certificates, linger, sandbox].compactMap(\.self)
         return lines
     }
 
@@ -205,6 +205,7 @@ package struct ServerRequirements: Sendable {
             return FixCommand.install(["gzip", "coreutils"], on: library)
         case .ssh: return FixCommand.install(["openssh-client"], on: library)
         case .git: return FixCommand.install(["git"], on: library)
+        case .certificates: return FixCommand.install(["ca-certificates"], on: library)
         case .sandbox: return FixCommand.sandbox(check.sandbox, on: library)
         case .linger: return FixCommand.linger(shownAs: check.user.isEmpty ? "$USER" : check.user)
         case .system, .disk, .memory, .home, .hostFolder: return nil
@@ -359,6 +360,23 @@ package struct ServerRequirements: Sendable {
             why: ("git.", "Projects go onto the server as clones, and agents commit and push with it."),
             command: fix(.git)?.shown,
             fixedTitle: "git is there"
+        )
+    }
+
+    private var certificates: ServerRequirement? {
+        guard check.problems.contains(.noRootCertificates) else { return nil }
+        return ServerRequirement(
+            .certificates,
+            .warning,
+            title: "Root certificates are missing",
+            detail: "https doesn't work",
+            why: (
+                "Root certificates.",
+                "The server checks with them who it talks to; without them git over https, downloads and Drakkar's own "
+                    + "connections fail."
+            ),
+            command: fix(.certificates)?.shown,
+            fixedTitle: "Root certificates are there"
         )
     }
 

@@ -71,9 +71,15 @@ extension ProjectStore: ReviewStoreProject {
     var windowMode: any ReviewWindowMode { viewState }
     var defaultBases: any ReviewDefaultBases { worktrees }
     var placeLink: any ReviewPlaceLink { places }
-    var shownCopy: WorkspaceModel { tabState.shownCopy }
+    package var shownCopy: WorkspaceModel { tabState.shownCopy }
     var diffsInTabs: [ReviewDiffTab] { tabs.compactMap(\.reviewDiff) }
     var diffInFront: ReviewDiffTab? { activeTab?.reviewDiff }
+
+    package func returnReviewToShownCopy() { review?.returnToShownCopy() }
+
+    package func returnReviewToChatInFront() {
+        if diffInFront == nil { returnReviewToShownCopy() }
+    }
 
     func nestedWorktrees(in copy: URL) -> [String] { watch.nested(in: copy) }
 

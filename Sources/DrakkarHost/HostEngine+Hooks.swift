@@ -31,6 +31,13 @@ extension HostEngine {
             } givenTooLate: {
                 $0.settle?(false)
             }
+        case .ask:
+            let receivedAt = hooks.now()
+            return .now {
+                await EnginePendingAsks.hookAnswer(to: request, receivedAt: receivedAt, from: self)
+            } givenTooLate: {
+                $0.settle?(false)
+            }
         case .flow:
             return .now { self.hooks.retiredFlowCheckAnswer(to: request) }
         case .mcp:
@@ -81,7 +88,13 @@ extension HostEngine {
     /// Queues a fact a client told about a pane's turn after every hook queued before it
     /// (``EngineTurns/takeTold(_:on:)``), and lets the client's call answer.
     nonisolated func queueTold(_ told: ToldTurnFact) {
-        _ = hooks.order.enqueue { await self.isolated { $0.turns.takeTold(told, on: $0) } }
+        _ = hooks.order.enqueue {
+            await self.isolated {
+                $0.turns.takeTold(told, on: $0)
+                $0.idleEnds.take(told, on: $0)
+                $0.agentTerminals.take(told.told.fact, of: told.told.agentID, on: $0)
+            }
+        }
         told.queued()
     }
 
@@ -95,6 +108,19 @@ extension HostEngine {
     nonisolated func queueWork(_ told: ToldWork) {
         _ = hooks.order.enqueue { await self.isolated { $0.work.takeWork(told.change, on: $0) } }
         told.queued()
+    }
+
+    func agentsSnapshot(of topic: EventTopic) -> JSONValue {
+        switch topic {
+        case .agents: turns.snapshot(terminals: agentTerminals.sessionsByAgent)
+        case .agentStarts: creations.agentStartsSnapshot(on: self)
+        case .pendingAsks: pendingAsks.snapshot
+        case .terminals: agentTerminals.snapshot
+        case .limits: (try? JSONValue(encoding: turns.accountLimits)) ?? .null
+        case .openTabs: openTabs.snapshot
+        case .setups: setups.snapshot
+        default: .null
+        }
     }
 
     nonisolated func queueLive(_ notice: AgentNotice) {
@@ -123,13 +149,8 @@ extension HostEngine {
         await hooks.order.enqueue {}.value(or: ())
     }
 
-    /// Queues the end of the start of an agent whose prompt did not come, after every hook queued before it.
-    ///
-    /// - Parameters:
-    ///   - agentID: The agent's pane.
-    ///   - launch: Which start of its program waited for the prompt.
-    nonisolated func queuePromptLapse(of agentID: String, launch: Int) {
-        _ = hooks.order.enqueue { await self.isolated { $0.turns.lapsePrompt(of: agentID, launch: launch, on: $0) } }
+    nonisolated func queueLapse(_ wait: EngineTurns.StartWait, of agentID: String, launch: Int) {
+        _ = hooks.order.enqueue { await self.isolated { $0.turns.lapse(wait, of: agentID, launch: launch, on: $0) } }
     }
 
     /// The workspace the client placed the agent pane `agentID` in, `nil` for a pane placed in none or not placed.

@@ -1,4 +1,5 @@
 import Darwin
+import DrakkarLocalFiles
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarTestSupport
@@ -68,6 +69,26 @@ struct CodexTabTests {
         #expect(await run.leavesNothing())
     }
 
+    @Test("A tab asked for a new window keeps its server and its end", arguments: ["exit", "crash", "kill"])
+    func reopened(end: String) async throws {
+        let tab = try await CodexTabStand()
+        let run = try await tab.start(inTerminal: true)
+        let session = try #require(await run.session)
+        run.press("Hello\r")
+        #expect(await run.prints("Fake codex: Hello"))
+        let request = URL(filePath: tab.sockets.path(of: .reopen, ofPane: tab.pane))
+        try AtomicFile.write(Data(session.utf8), to: request)
+        #expect(await run.opens(2))
+        #expect(await eventually { !FileManager.default.fileExists(atPath: request.path) })
+        switch end {
+        case "kill": kill(try #require(await run.windowProcess), SIGKILL)
+        default: run.press((end == "exit" ? "/exit" : end) + "\n")
+        }
+        let status = await run.ends()
+        #expect(status == (end == "exit" ? 0 : end == "crash" ? 1 : 137), "\(run.output)")
+        #expect(await run.leavesNothing())
+    }
+
     @Test("A server that died ends the tab with its reason, and a new start resumes the session")
     func crashed() async throws {
         let tab = try await CodexTabStand()
@@ -85,6 +106,16 @@ struct CodexTabTests {
         #expect(await again.prints("Fake codex: hello"))
         again.type("/exit")
         _ = await again.ends()
+    }
+
+    @Test("A server asked about the hooks that is slow to stop leaves no word of bash in the tab")
+    func slowToStop() async throws {
+        let tab = try await CodexTabStand()
+        let run = try await tab.start(program: try tab.fakeWithShortServerSlowToDieOfSIGTERM())
+        _ = try #require(await run.session)
+        run.type("/exit")
+        #expect(await run.ends() == 0)
+        #expect(!run.output.contains("Terminated"), "\(run.output)")
     }
 
     @Test("A text of Drakkar starts a turn of the session, and is not taken once the tab is gone")

@@ -22,7 +22,7 @@ package struct ServerKit {
     /// This build: the one the servers' hosts run.
     package var build: String
     /// The name of this Mac on the servers' hosts.
-    package var macName = "This Mac"
+    package var macName: String
     /// Makes the ssh of a server, its questions going to the handler.
     package var makeSession: ServerSessionMaker
     /// Makes the first look at a server and the install of this build's host, over its ssh.
@@ -68,6 +68,7 @@ package struct ServerKit {
 
     package init(
         build: String,
+        macName: String,
         makeSession: @escaping ServerSessionMaker,
         makeInstaller: @escaping (any RemoteShell) -> any HostInstalling & ServerChecking,
         systemEvents: any SystemEventSource,
@@ -87,6 +88,7 @@ package struct ServerKit {
         timeZone: @escaping () -> TimeZone = { .autoupdatingCurrent }
     ) {
         self.build = build
+        self.macName = macName
         self.makeSession = makeSession
         self.makeInstaller = makeInstaller
         self.systemEvents = systemEvents
@@ -180,6 +182,7 @@ package final class ServerMachines {
     }
     /// Syncs the connections to the servers: Settings › Machines counts what each holds, Retry runs it again.
     let connectionsSync: ConnectionsSyncRunner?
+    let serverDevices: ServerDevicesRunner?
 
     /// Connect a server's card: its model and the connector hold each other weakly, this holds both.
     struct ConnectCard {
@@ -249,18 +252,21 @@ package final class ServerMachines {
     ///   - notices: The servers' notices, which tell their troubles and what they did while this Mac was away.
     ///   - agentProxy: The agents' proxy, which a setup offers to choose for the server.
     ///   - connectionsSync: Syncs the connections to the servers.
+    ///   - serverDevices: Gives the servers this Mac's paired devices.
     package init(
         store: MachineStore,
         thisMac: MachineSummary,
         kit: ServerKit,
         notices: HostNoticeRelay?,
         agentProxy: AgentProxyStore?,
-        connectionsSync: ConnectionsSyncRunner?
+        connectionsSync: ConnectionsSyncRunner?,
+        serverDevices: ServerDevicesRunner?
     ) {
         self.store = store
         self.kit = kit
         self.agentProxy = agentProxy
         self.connectionsSync = connectionsSync
+        self.serverDevices = serverDevices
         model = MachinesModel(thisMac: thisMac)
         marks = MachineMarks(machines: model)
         bell = MachineBell(machines: model, onRowBegan: kit.tellBellRow, onRowGone: kit.withdrawBellRow)
@@ -272,6 +278,7 @@ package final class ServerMachines {
         notices?.delegate = self
         agentProxy?.serverDelegate = self
         connectionsSync?.outcomeDelegate = self
+        serverDevices?.owners = self
         model.delegate = self
         zoneChanges = NotificationCenter.default.addObserver(
             forName: .NSSystemTimeZoneDidChange,
@@ -1088,6 +1095,10 @@ struct UnattendedLink: RemoteLink {
 
     func isHealthy() async -> Bool {
         await session.isHealthy()
+    }
+
+    func giveUpSilentControl(unless answers: @Sendable () async -> Bool) async -> Bool {
+        await session.giveUpSilentControl(unless: answers)
     }
 
     func close() async {

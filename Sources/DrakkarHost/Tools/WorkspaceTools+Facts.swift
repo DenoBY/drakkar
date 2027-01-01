@@ -300,7 +300,11 @@ extension WorkspaceTools {
             layout: layout,
             workspace: workspace.path,
             caller: "",
-            told: Self.told(name: workspace.name, preferences: ProjectPreferences(root: project.root))
+            told: Self.told(
+                name: workspace.name,
+                preferences: ProjectPreferences(root: project.root),
+                by: engine.macSettings
+            )
         )
         return try? await engine.deleter.destination(of: request).target.branch
     }
@@ -395,14 +399,14 @@ extension WorkspaceTools {
 
     /// What a Delete or a check of a workspace is told when no client tells it: its name, the project's preferences
     /// and the branch as Settings say by default.
-    static func told(name: String, preferences: ProjectPreferences) -> DeleteTold {
+    static func told(name: String, preferences: ProjectPreferences, by mac: MacAgentSettings?) -> DeleteTold {
         DeleteTold(
             name: name,
             toolName: name,
             mergedTip: nil,
             agentFilesBaseName: nil,
             preferences: preferences,
-            branchChoice: .ifMerged
+            branchChoice: mac?.deletedWorkspaceBranch ?? .ifMerged
         )
     }
 }

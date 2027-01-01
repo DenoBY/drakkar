@@ -175,7 +175,7 @@ package enum ClaudeHeadlessCommand {
     ///
     /// - Throws: ``AgentHeadlessRefusal`` with `.unusableValue`.
     package static func checkedModel(_ model: String) throws(AgentHeadlessRefusal) -> String {
-        guard !model.hasPrefix("-"), !model.isEmpty else {
+        guard AgentModelName.isUsable(model) else {
             throw AgentHeadlessRefusal(cause: .unusableValue, description: "This model's name can't be used: \(model)")
         }
         return model

@@ -9,10 +9,28 @@ import DrakkarModel
 /// Claude Code's hooks as a host reads them, with the reading of `DrakkarModel/Claude/Hooks`.
 struct ClaudeHookReader: AgentHookReader {
     private var translator = ClaudeHookTranslator()
+    private let asks: ClaudePendingAsks
+
+    private struct Input: Sendable {
+        var event: ClaudeHookEvent
+        var passes: ClaudePendingAsks.Passing.Kind?
+    }
+
+    init() {
+        self.init(asks: ClaudePendingAsks())
+    }
+
+    init(asks: ClaudePendingAsks) {
+        self.asks = asks
+    }
 
     static func parse(hook body: [UInt8], agentID: String?) throws -> ParsedHook {
         let hook = try ClaudeHookEvent(json: Data(body), agentID: agentID)
-        return ParsedHook(reply: hook.reply, input: hook, edits: EditGuard.editedFile(of: hook).map { [$0] } ?? [])
+        return ParsedHook(
+            reply: hook.reply,
+            input: Input(event: hook, passes: ClaudePendingAsks.passing(hook)),
+            edits: EditGuard.editedFile(of: hook).map { [$0] } ?? []
+        )
     }
 
     static func editRefusal(_ reason: String) -> [UInt8] {
@@ -29,13 +47,16 @@ struct ClaudeHookReader: AgentHookReader {
     }
 
     mutating func event(from hook: ParsedHook, at now: Date) -> AgentEvent? {
-        guard var input = hook.input as? ClaudeHookEvent else { return nil }
-        input.receivedAt = now
-        return translator.translate(input)
+        guard let input = hook.input as? Input else { return nil }
+        var event = input.event
+        event.receivedAt = now
+        if let passes = input.passes { asks.note(passes, by: event, at: now) }
+        return translator.translate(event)
     }
 
     mutating func forget(session: String) {
         translator.forget(session: session)
+        asks.forget(session: session)
     }
 
     mutating func takeLog() -> AgentHookLog? {

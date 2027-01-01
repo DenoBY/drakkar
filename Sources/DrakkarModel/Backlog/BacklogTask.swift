@@ -110,12 +110,13 @@ package struct BacklogTask: Sendable, Hashable, Codable, Identifiable {
 
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        number = try container.decode(Int.self, forKey: .number)
+        number = try container.decode(NumberBounds.task, forKey: .number)
         title = try container.decode(String.self, forKey: .title)
         body = try container.decodeIfPresent(String.self, forKey: .body) ?? ""
         status = try container.decode(BacklogStatus.self, forKey: .status)
-        createdAt = try container.decode(Date.self, forKey: .createdAt)
-        doneAt = try container.decodeIfPresent(Date.self, forKey: .doneAt)
+        createdAt = try container.decodeDate(forKey: .createdAt)
+        let isDone = try container.contains(.doneAt) && !container.decodeNil(forKey: .doneAt)
+        doneAt = isDone ? try container.decodeDate(forKey: .doneAt) : nil
         commit = try container.decodeIfPresent(String.self, forKey: .commit)
         projects = try container.decodeIfPresent([String].self, forKey: .projects) ?? []
         // A label, link or deletion this Drakkar cannot read costs only itself, not the task.

@@ -83,7 +83,7 @@ package final class ConnectionsStore {
     /// - Parameter target: The project, by root, or Scratch.
     /// - Returns: The values by variable.
     package func agentEnvironment(for target: ConnectionTarget) async -> [String: String] {
-        await services?.connections.agentEnvironment(for: target, in: snapshot) ?? [:]
+        await services?.connections.agentEnvironment(for: target) ?? [:]
     }
 
     /// The plain secrets `automation` turned on in Tools, by variable, as a session that goes on from its run gets them;
@@ -91,6 +91,7 @@ package final class ConnectionsStore {
     package func automationEnvironment(of automation: Automation) async -> [String: String] {
         guard let reads = services?.connections else { return [:] }
         let reach = ConnectionReach.project(automation.projectPath)
+        let snapshot = await reads.snapshot()
         let pick = ConnectionEnv.pick(names: automation.turnedOnSecrets.filter { snapshot.reaches($0, as: reach) })
         var environment: [String: String] = [:]
         for (variable, name) in pick.connections {
@@ -200,7 +201,12 @@ package final class ConnectionsStore {
                 let stopped = users(of: event.key).map(\.name)
                 forgetDeleted(event.key)
                 await refresh()
-                tellDeleted(event.key, stopped: stopped, until: deletion.until.date)
+                tellDeleted(
+                    event.key,
+                    stopped: stopped,
+                    until: deletion.until.date,
+                    byAgent: deletion.by != nil
+                )
             case .connectionDeleteEnded(let end):
                 deleting[event.key] = nil
                 if end.undone { await refresh() }
@@ -317,7 +323,7 @@ package final class ConnectionsStore {
         deleting[name] = until
         forgetDeleted(name)
         await refresh()
-        tellDeleted(name, stopped: stopped, until: until)
+        tellDeleted(name, stopped: stopped, until: until, byAgent: false)
     }
 
     /// Forgets what goes by the name of a deleted connection: a listing or a test under way would write the status of
@@ -331,10 +337,10 @@ package final class ConnectionsStore {
 
     /// Offers the Undo of a deleted connection in a notice, which comes where the user is: an agent deletes one with
     /// Settings closed.
-    private func tellDeleted(_ name: String, stopped: [String], until: Date) {
+    private func tellDeleted(_ name: String, stopped: [String], until: Date, byAgent: Bool) {
         guard let app else { return }
         app.noticeCenter.post(
-            .automation(.connectionDeleted(name: name, stopped: stopped)),
+            .automation(.connectionDeleted(name: name, stopped: stopped, byAgent: byAgent)),
             category: nil,
             in: app.settingsOrAppNoticeWindow,
             actionsLastUntil: app.noticeCenter.now + .seconds(max(0, until.timeIntervalSinceNow))

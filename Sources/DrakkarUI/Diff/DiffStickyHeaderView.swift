@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarCore
 
 /// The definition enclosing the top of the diff, pinned above the rows like an IDE's sticky line.
 final class DiffStickyHeaderView: NSView {

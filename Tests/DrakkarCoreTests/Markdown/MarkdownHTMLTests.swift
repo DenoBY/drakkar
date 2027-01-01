@@ -87,6 +87,12 @@ struct MarkdownHTMLTests {
         #expect(html.contains("md-code"))
     }
 
+    @Test("Fenced PHP without its opening tag is coloured as code")
+    func fencedPHP() {
+        let html = render("```php\n    return $this->sum;\n```").html
+        #expect(html.contains("<span class=\"sx-keyword\">return</span>"))
+    }
+
     @Test("In a report fenced code stays code, with its lines and its indent")
     func reportKeepsFences() {
         let html = Self.asWritten("Смотри:\n```\n    a\nb\n```\nдальше\n\n~~~\n    c\n~~~\n")

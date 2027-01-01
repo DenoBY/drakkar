@@ -204,6 +204,7 @@ extension ProjectWorktrees {
         agentCopies.recheckCopiesHolding(goneFrom: before, listed: listed)
         agentCopies.forgetMakers(ofCopiesNotIn: listed)
         tabState.placeUnplacedLayouts(listed: listed)
+        creations.holdRestored()
         forgetGoneNames(savedNames, keeping: Set(model.workspaces.map { PathKey.normalized($0.path) }))
     }
 
@@ -314,6 +315,7 @@ extension ProjectWorktrees {
         {
             let known = model.workspaces[index]
             if let ports { known.record.update(ports: ports) }
+            if let id = created.markerID { known.record.id = id }
             if let origin { known.record.update(origin: origin) }
             rebuildWorkspaceTree()
             return known
@@ -324,6 +326,7 @@ extension ProjectWorktrees {
             branch: created.branch,
             folderName: created.name
         )
+        added.record.id = created.markerID
         added.record.update(ports: ports)
         if let origin { added.record.update(origin: origin) }
         if let index {

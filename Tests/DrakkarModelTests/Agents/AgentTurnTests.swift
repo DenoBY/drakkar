@@ -46,6 +46,57 @@ struct AgentTurnTests {
         #expect(turn.statusSetAt == now.addingTimeInterval(10))
     }
 
+    @Test func aSubagentAnsweredElsewhereGoesOnBeforeAnyEventOfIt() {
+        let waiting = applied([
+            event(.promptSubmitted(by: .user, title: nil)),
+            event(.subagentStarted, subagent: "a1", at: 1),
+            event(.turnEnded(lastMessage: "Started.", work: BackgroundWork(agents: ["a1"])), at: 2),
+        ])
+        var turn = applied([event(.needsUser(activity: "Bash", ask: nil), subagent: "a1", at: 3)], to: waiting)
+        let another = turn.take(.subagentAnswered("a2"), now: now)
+        #expect(!another && turn.status == .needsYou)
+        let asker = turn.take(.subagentAnswered("a1"), now: now)
+        #expect(asker && turn.status == .waiting(agents: 1))
+        let again = turn.take(.subagentAnswered("a1"), now: now)
+        #expect(!again)
+    }
+
+    @Test func anAgentAnsweredElsewhereGoesOnUnlessItAskedAgainSince() {
+        let asked = applied([
+            event(.promptSubmitted(by: .user, title: nil)),
+            event(.needsUser(activity: "Bash", ask: nil), at: 3),
+        ])
+        var late = asked
+        let tookLate = late.take(.askAnswered(at: now.addingTimeInterval(2)), now: now)
+        #expect(!tookLate && late.status == .needsYou)
+        var turn = asked
+        let answered = turn.take(.askAnswered(at: now.addingTimeInterval(5)), now: now)
+        #expect(answered && turn.status == .working && turn.ask == nil)
+        let beforeTheAnswer = AgentPresence(
+            pid: 1,
+            sessionID: "s1",
+            status: .waiting,
+            statusUpdatedAt: now.addingTimeInterval(4)
+        )
+        turn.adopt(beforeTheAnswer)
+        #expect(turn.status == .working)
+    }
+
+    @Test(arguments: [true, false])
+    func anAgentAnsweredBesideItsSubagentGoesOnOnceBothAre(isAgentFirst: Bool) {
+        var turn = applied([
+            event(.promptSubmitted(by: .user, title: nil)),
+            event(.needsUser(activity: "Bash", ask: nil), at: 3),
+            event(.needsUser(activity: "Edit", ask: nil), subagent: "a1", at: 4),
+        ])
+        let answers: [AgentTurnFact] = [.askAnswered(at: now.addingTimeInterval(5)), .subagentAnswered("a1")]
+        for answer in isAgentFirst ? answers : answers.reversed() {
+            #expect(turn.status == .needsYou)
+            turn.take(answer, now: now.addingTimeInterval(5))
+        }
+        #expect(turn.status == .working && turn.ask == nil)
+    }
+
     @Test("A start that asks the user needs them until it is answered, then goes on starting")
     func startAsks() {
         var turn = AgentTurn()

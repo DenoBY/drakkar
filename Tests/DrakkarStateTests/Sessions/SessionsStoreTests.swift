@@ -181,7 +181,7 @@ private func row(
 
 @Suite("Sessions list")
 struct SessionListingTests {
-    @Test("Rows are grouped by day, newest first; sdk sessions are hidden and counted apart")
+    @Test("Rows are grouped by day, newest first, sdk sessions among them")
     func grouping() {
         let rows = [
             row(summary("old", hoursAgo: 24 * 30)),
@@ -193,11 +193,38 @@ struct SessionListingTests {
         ]
         let listing = SessionListing(rows: rows, filter: SessionFilter(), now: now, calendar: utc)
         #expect(listing.groups.map(\.day) == [.today, .yesterday, .thisWeek, .earlier])
-        #expect(listing.rows.map(\.id) == ["live", "today", "yesterday", "week", "old"])
-        #expect((listing.total, listing.live, listing.sdk, listing.searched) == (5, 1, 1, 5))
-        let withSDK = SessionListing(rows: rows, filter: SessionFilter(showsSDK: true), now: now, calendar: utc)
-        #expect(withSDK.rows.map(\.id).contains("tool"))
-        #expect(withSDK.searched == 6)
+        #expect(listing.rows.map(\.id) == ["live", "today", "tool", "yesterday", "week", "old"])
+        #expect((listing.searched, listing.live) == (6, 1))
+    }
+
+    @Test(
+        "Sessions keeps all, those without sdk or only sdk ones; only Without sdk leaves them out of the counts",
+        arguments: [
+            (SDKSessionsFilter.all, ["live-tool", "a", "tool"], 3, 1, 2),
+            (.without, ["a"], 1, 0, 1),
+            (.only, ["live-tool", "tool"], 3, 1, 2),
+        ]
+    )
+    func sdkFilter(sdk: SDKSessionsFilter, ids: [String], searched: Int, live: Int, favourites: Int) {
+        let rows = [
+            row(summary("a", branch: "main", hoursAgo: 1), favourite: true),
+            row(summary("tool", branch: "docs", hoursAgo: 2, isHeadless: true), favourite: true),
+            row(summary("live-tool", branch: "docs", hoursAgo: 0.1, isHeadless: true), live: true),
+        ]
+        let listing = SessionListing(rows: rows, filter: SessionFilter(sdk: sdk), now: now, calendar: utc)
+        #expect(listing.rows.map(\.id) == ids)
+        #expect((listing.searched, listing.live, listing.favourites) == (searched, live, favourites))
+        #expect(listing.agents.map(\.sessions) == [searched])
+        #expect(listing.branches.map(\.sessions).reduce(0, +) == searched)
+        #expect((listing.sdk, listing.withoutSDK) == (2, 1))
+    }
+
+    @Test("Clear filters takes off Only sdk with the others and leaves Without sdk")
+    func clearedFilter() {
+        #expect(SessionFilter(sdk: .only).narrows)
+        #expect(!SessionFilter(sdk: .without).narrows)
+        #expect(SessionFilter(text: "x", liveOnly: true, sdk: .only).cleared == SessionFilter())
+        #expect(SessionFilter(text: "x", favouritesOnly: true, sdk: .without).cleared == SessionFilter(sdk: .without))
     }
 
     @Test("Text matches the title or the branch; branch and Live only filters narrow the list")
@@ -217,17 +244,16 @@ struct SessionListingTests {
         }
         #expect(ids(SessionFilter(text: " GHOSTTY ")) == ["a", "b"])
         #expect(ids(SessionFilter(text: "WORKTREE")) == ["c"])
-        #expect(ids(SessionFilter(branch: .branch("main"))) == ["a"])
+        #expect(ids(SessionFilter(branch: .branch("main"))) == ["a", "d"])
         #expect(ids(SessionFilter(branch: .workspaces)) == ["b", "c"])
         #expect(ids(SessionFilter(liveOnly: true)) == ["c"])
-        #expect(ids(SessionFilter(branch: .branch("main"), showsSDK: true)) == ["a", "d"])
+        #expect(ids(SessionFilter(branch: .branch("main"), sdk: .without)) == ["a"])
         #expect(ids(SessionFilter(text: "ghostty", branch: .workspaces)) == ["b"])
         #expect(SessionFilter(text: "x").narrows)
         #expect(SessionFilter(branch: .branch("main")).narrows)
-        #expect(!SessionFilter(showsSDK: true).narrows)
     }
 
-    @Test("Agent keeps one agent's sessions and counts each one's, sdk ones only while shown")
+    @Test("Agent keeps one agent's sessions and counts each one's, sdk ones unless hidden")
     func agentFilter() {
         var codex = summary("b", branch: "main")
         codex.agent = .codex
@@ -237,16 +263,16 @@ struct SessionListingTests {
         func listing(_ filter: SessionFilter) -> SessionListing {
             SessionListing(rows: rows, filter: filter, now: now, calendar: utc)
         }
-        let picked = listing(SessionFilter(agent: .codex))
+        let picked = listing(SessionFilter(agent: .codex, sdk: .without))
         #expect(picked.rows.map(\.id) == ["b"])
         #expect(picked.agents.map(\.agent) == [.claude, .codex] && picked.agents.map(\.sessions) == [1, 1])
-        #expect(listing(SessionFilter(showsSDK: true)).agents.map(\.sessions) == [1, 2])
+        #expect(listing(SessionFilter()).agents.map(\.sessions) == [1, 2])
         #expect(SessionFilter(agent: .codex).narrows)
         #expect(SessionFilter(agent: .codex).showing(rows[0]).agent == nil)
         #expect(SessionFilter(agent: .codex).showing(rows[1]).agent == .codex)
     }
 
-    @Test("Favourites narrow with the branch and text filters, keep the day order, and never bring back sdk ones")
+    @Test("Favourites narrow with the branch and text filters, keep the day order, never bring back hidden sdk ones")
     func favouritesFilter() {
         let rows = [
             row(summary("a", title: "Pin the Ghostty commit", branch: "main", hoursAgo: 1), favourite: true),
@@ -257,13 +283,14 @@ struct SessionListingTests {
         func listing(_ filter: SessionFilter) -> SessionListing {
             SessionListing(rows: rows, filter: filter, now: now, calendar: utc)
         }
-        let favourites = listing(SessionFilter(favouritesOnly: true))
+        let favourites = listing(SessionFilter(favouritesOnly: true, sdk: .without))
         #expect(favourites.rows.map(\.id) == ["a", "b"])
         #expect(favourites.groups.map(\.day) == [.today, .yesterday])
         #expect(favourites.favourites == 2)
-        #expect(listing(SessionFilter()).favourites == 2)
-        #expect(listing(SessionFilter(showsSDK: true)).favourites == 3)
-        #expect(listing(SessionFilter(branch: .branch("main"), favouritesOnly: true)).rows.map(\.id) == ["a"])
+        #expect(listing(SessionFilter(sdk: .without)).favourites == 2)
+        #expect(listing(SessionFilter()).favourites == 3)
+        let starredOnMain = SessionFilter(branch: .branch("main"), favouritesOnly: true)
+        #expect(listing(starredOnMain).rows.map(\.id) == ["a", "d"])
         #expect(listing(SessionFilter(text: "ghostty", favouritesOnly: true)).rows.map(\.id) == ["a"])
         #expect(listing(SessionFilter(text: "ring", branch: .branch("main"), favouritesOnly: true)).rows.isEmpty)
         #expect(SessionFilter(favouritesOnly: true).narrows)
@@ -283,7 +310,7 @@ struct SessionListingTests {
         #expect(listing.searched == 4)
     }
 
-    @Test("The branches of the menu are those of the sessions, newest first, counted; sdk ones when shown")
+    @Test("The branches of the menu are those of the sessions, newest first, counted; sdk ones unless hidden")
     func branchCounts() {
         let rows = [
             row(summary("a", branch: "main", hoursAgo: 5)),
@@ -295,13 +322,13 @@ struct SessionListingTests {
         func branches(_ filter: SessionFilter) -> [SessionBranchCount] {
             SessionListing(rows: rows, filter: filter, now: now, calendar: utc).branches
         }
-        let narrowed = SessionFilter(text: "zzz", branch: .branch("main"), liveOnly: true)
+        let narrowed = SessionFilter(text: "zzz", branch: .branch("main"), liveOnly: true, sdk: .without)
         #expect(
             branches(narrowed) == [
                 SessionBranchCount(name: "ring-buffer", sessions: 1), SessionBranchCount(name: "main", sessions: 2),
             ]
         )
-        #expect(branches(SessionFilter(showsSDK: true)).map(\.name) == ["docs", "ring-buffer", "main"])
+        #expect(branches(SessionFilter()).map(\.name) == ["docs", "ring-buffer", "main"])
     }
 
     @Test("A branch is marked as a workspace's when one of its sessions ran in a workspace")
@@ -614,6 +641,42 @@ struct SessionsStoreTests {
         store.pause()
     }
 
+    @Test("An sdk session asked for shows though Without sdk hides it, and the user's choice stays saved")
+    func askedSessionKeepsWithoutSDKSaved() async {
+        let harness = SessionsHarness()
+        harness.sessions.summaries.withLock {
+            $0 = [summary("a", in: harness.folder("")), summary("tool", in: harness.folder(""), isHeadless: true)]
+        }
+        let project = await harness.open()
+        let store = SessionsStore(project: project)
+        store.resume()
+        defer { store.pause() }
+        store.filter.sdk = .without
+        #expect(await eventually { store.listed?.rows.map(\.id) == ["a"] })
+
+        project.viewState.showSession("tool")
+        #expect(await eventually { store.selectedID == "tool" })
+        #expect(store.filter.sdk == .all)
+        #expect(harness.preferences.first?.sdkSessions == .without)
+    }
+
+    @Test("The Sessions choice comes back after a restart; Clear filters keeps Without sdk and forgets Only sdk")
+    func restoreSDKFilter() async {
+        let first = SessionsHarness()
+        let firstStore = SessionsStore(project: await first.open())
+        firstStore.filter.sdk = .without
+        firstStore.clearFilters()
+        let second = SessionsHarness(root: first.root, preferences: first.preferences)
+        let store = SessionsStore(project: await second.open())
+        #expect(store.filter == SessionFilter(sdk: .without))
+
+        store.filter.sdk = .only
+        #expect(second.preferences.first?.sdkSessions == .only)
+        store.clearFilters()
+        #expect(store.filter == SessionFilter())
+        #expect(second.preferences.first == nil)
+    }
+
     @Test("A star toggles on a session id, marks its row and is kept with the app state with the toggle")
     func toggleFavourite() async {
         let harness = SessionsHarness()
@@ -689,12 +752,13 @@ struct SessionsStoreTests {
         let harness = SessionsHarness(workspaces: ["ws-1"])
         let project = await harness.open()
         let before = project.tabs.count
-        await project.reopen(summary("a", in: harness.folder("")), as: .continuing)
+        let id = UUID().uuidString.lowercased()
+        await project.reopen(summary(id, in: harness.folder("")), as: .continuing)
         #expect(project.tabs.count == before + 1)
         let pane = try #require(project.activeTab?.agentPane)
         #expect(await eventually { pane.command != nil })
-        #expect(pane.sessionID == "a")
-        #expect(pane.command?.command?.contains("--resume a") == true)
+        #expect(pane.sessionID == id)
+        #expect(pane.command?.command?.contains("--resume \(id)") == true)
 
         let workspace = try #require(project.workspaces.first)
         project.tabState.open(workspace)
@@ -702,15 +766,17 @@ struct SessionsStoreTests {
         // Claude Code looks the session up by the folder it started in, a subfolder here.
         let subfolder = harness.folder(".worktrees/ws-1/sub")
         harness.files.add(subfolder, .folder)
-        await project.reopen(summary("b", in: subfolder), as: .fork)
+        let original = UUID().uuidString.lowercased()
+        await project.reopen(summary(original, in: subfolder), as: .fork)
         #expect(workspaceTab.orderedPanes.count == 2)
         let forked = try #require(workspaceTab.orderedPanes.last)
         #expect(await eventually { forked.command != nil })
         #expect(forked.command?.command?.contains("--fork-session") == true)
-        #expect(forked.sessionID != "b")
+        #expect(forked.sessionID != original)
         #expect(forked.directory == subfolder)
         // A folder that is gone falls back to the workspace itself.
-        await project.reopen(summary("c", in: harness.folder(".worktrees/ws-1/gone")), as: .continuing)
+        let homeless = summary(UUID().uuidString.lowercased(), in: harness.folder(".worktrees/ws-1/gone"))
+        await project.reopen(homeless, as: .continuing)
         #expect(workspaceTab.orderedPanes.last?.directory == workspace.path)
     }
 
@@ -718,7 +784,8 @@ struct SessionsStoreTests {
     func continueRemoved() async throws {
         let harness = SessionsHarness()
         let project = await harness.open()
-        let removed = summary("d", in: harness.folder(".worktrees/ws-9"))
+        let id = UUID().uuidString.lowercased()
+        let removed = summary(id, in: harness.folder(".worktrees/ws-9"))
         let before = project.tabs.count
         await project.reopen(removed, as: .fork)
         #expect(project.tabs.count == before)
@@ -729,6 +796,20 @@ struct SessionsStoreTests {
         #expect(tab.workspacePath == project.main.path)
         let pane = try #require(tab.agentPane)
         #expect(pane.directory == project.main.path)
-        #expect(await eventually { pane.command?.command?.contains("--resume d") == true })
+        #expect(await eventually { pane.command?.command?.contains("--resume \(id)") == true })
+    }
+
+    @Test(
+        "A session whose file is named by no UUID opens no tab, and a notice says so",
+        arguments: [SessionReopen.continuing, .fork],
+        ["--dangerously-skip-permissions", "s1", ""]
+    )
+    func unusableID(reopen: SessionReopen, id: String) async throws {
+        let harness = SessionsHarness()
+        let project = await harness.open()
+        let before = project.tabs.count
+        await project.reopen(summary(id, in: harness.folder("")), as: reopen)
+        #expect(project.tabs.count == before)
+        #expect(project.notice == .failure(title: "Session not opened", detail: "This session can't be continued."))
     }
 }

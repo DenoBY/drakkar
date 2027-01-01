@@ -237,7 +237,12 @@ extension ReviewGroupFinish {
         }
         let id = UUID()
         finish.askedInHost.insert(id)
-        finish.deletingInHost[id] = DeletingInHost(workspace: workspace, group: group, byUser: confirmed != nil)
+        finish.deletingInHost[id] = DeletingInHost(
+            workspace: workspace,
+            group: group,
+            byUser: confirmed != nil,
+            byAgent: confirmed == nil
+        )
         // Its notice is read as the reason it stopped: an older one must not pass for it.
         notice = nil
         let ask: HostGroupDeleteRun =
@@ -269,7 +274,13 @@ extension ReviewGroupFinish {
                 notice = .failure(title: "\(workspace.name) not deleted", detail: refusal.notice)
             }
         case .removed(let removal):
-            await show(removal, of: workspace, group: group, retired: retired?.folders)
+            await show(
+                removal,
+                of: workspace,
+                group: group,
+                retired: retired?.folders,
+                byAgent: confirmed == nil
+            )
         case .deferred:
             break
         }
@@ -278,14 +289,13 @@ extension ReviewGroupFinish {
 
     /// Shows what this Mac's host removed of a workspace of several repositories, project by project: the notice with
     /// Undo, the trash mirrored, the record read again, the agents of the folders that stayed back.
-    ///
-    /// - Parameters:
-    ///   - removal: What the host removed.
-    ///   - workspace: The workspace's row.
-    ///   - group: Its record before the Delete, which Undo brings back.
-    ///   - retired: The folders whose tabs the window retired as the host asked before they went; `nil` when it did
-    ///     not ask.
-    func show(_ removal: GroupRemoval, of workspace: WorkspaceModel, group: WorkspaceGroup, retired: [URL]?) async {
+    func show(
+        _ removal: GroupRemoval,
+        of workspace: WorkspaceModel,
+        group: WorkspaceGroup,
+        retired: [URL]?,
+        byAgent: Bool
+    ) async {
         guard let project, let app else { return }
         let batch = removal.batch
         let worktrees = retired ?? removal.combined.folders + [group.folder]
@@ -293,7 +303,7 @@ extension ReviewGroupFinish {
         // The host asked no one before the folders went: a window that follows no news retires the tabs now.
         if retired == nil { app.deletes.retireGroup(keys, batch: batch) }
         let wasMerged = workspace.isMerged
-        let firstProblem = report(removal, of: workspace, group: group)
+        let (firstProblem, stayed) = report(removal, of: workspace, group: group, byAgent: byAgent)
         if !removal.folderStays {
             let undo = app.trash.holds(batch) ? batch : nil
             project.noteWorkspaceDeleted(at: PathKey.normalized(workspace.path), batch: undo, wasMerged: wasMerged)
@@ -307,7 +317,9 @@ extension ReviewGroupFinish {
         // The members first: the root makes records from the markers they list.
         for store in project.memberProjects + [project] { await store.refreshGit() }
         await project.groupFinishRecords.syncGroupModels(listed: nil)
-        notice = notice ?? firstProblem ?? deletedNotice(removal, of: workspace, app: app)
+        notice =
+            notice ?? firstProblem
+            ?? deletedNotice(removal, of: workspace, stayed: stayed, byAgent: byAgent, app: app)
         // A folder that stayed keeps its agents, stopped.
         await app.deletes.restoreRetiredTabs(batch: batch, in: worktrees)
     }
@@ -319,12 +331,12 @@ extension ReviewGroupFinish {
     {
         // The Delete's notice is rewritten once it ends: only the last take is shown.
         await holdingNotices {
-            await show(removal, of: workspace, group: group, retired: retired)
-            if case .deleted(let title, let detail, let teardownFailed, let output, _)? = notice {
+            await show(removal, of: workspace, group: group, retired: retired, byAgent: true)
+            if case .deleted(let title, let detail, let kind, let output, _)? = notice {
                 notice =
-                    !teardownFailed && detail.isEmpty
+                    kind == .byAgent && detail.isEmpty
                     ? nil
-                    : .deleted(title: title, detail: detail, teardownFailed: teardownFailed, output: output, undo: nil)
+                    : .deleted(title: title, detail: detail, kind: kind, output: output, undo: nil)
             }
         }
         if target != nil { reload() }
@@ -335,14 +347,21 @@ extension ReviewGroupFinish {
     private func deletedNotice(
         _ removal: GroupRemoval,
         of workspace: WorkspaceModel,
+        stayed: [String],
+        byAgent: Bool,
         app: any ReviewGroupFinishApp
     ) -> ReviewNotice {
         let name = workspace.name
         let batch = removal.batch
+        var details = stayed
+        if !removal.keptFiles.isEmpty {
+            details.insert("Not deleted: " + removal.keptFiles.joined(separator: ", "), at: 0)
+        }
+        let isPartial = removal.folderStays || !details.isEmpty
         return .deleted(
             title: removal.folderStays ? "Deleted \(name); its folder stays" : "\(name) deleted",
-            detail: removal.keptFiles.isEmpty ? "" : "Not deleted: " + removal.keptFiles.joined(separator: ", "),
-            teardownFailed: false,
+            detail: details.joined(separator: " "),
+            kind: isPartial ? .partial : byAgent ? .byAgent : .byUser,
             output: nil,
             undo: app.trash.holds(batch) ? DeleteUndo(batch: batch, name: name) : nil
         )
@@ -350,11 +369,15 @@ extension ReviewGroupFinish {
 
     /// Mirrors what each project's removal trashed and tells what it did: a project's failure is kept for the end, the
     /// root's own removal and the folder say theirs last.
-    ///
-    /// - Returns: The first project's failure.
-    private func report(_ removal: GroupRemoval, of workspace: WorkspaceModel, group: WorkspaceGroup) -> ReviewNotice? {
-        guard let app else { return nil }
+    private func report(
+        _ removal: GroupRemoval,
+        of workspace: WorkspaceModel,
+        group: WorkspaceGroup,
+        byAgent: Bool
+    ) -> (firstProblem: ReviewNotice?, stayed: [String]) {
+        guard let app else { return (nil, []) }
         var firstProblem: ReviewNotice?
+        var stayed: [String] = []
         for part in removal.parts {
             app.trash.keepElsewhere(
                 part.result.trashed,
@@ -366,16 +389,18 @@ extension ReviewGroupFinish {
             groupStore(at: part.projectRoot)?.groupRemovals.noteRemoval(part.result)
             notice = nil
             guard !part.isRoot else {
-                _ = finish.report(part.result, name: workspace.name, target: part.base, undo: nil)
+                _ = finish.report(part.result, name: workspace.name, target: part.base, byAgent: byAgent, undo: nil)
                 continue
             }
             _ = finish.report(
                 part.result,
                 name: "\(workspace.name) in \(part.repository)",
                 target: part.base,
+                byAgent: byAgent,
                 undo: nil
             )
             if case .failure = notice { firstProblem = firstProblem ?? notice }
+            if case .deleted(_, let detail, .partial, _, _) = notice { stayed.append(detail) }
         }
         if !(removal.parts.last?.isRoot ?? false) { notice = nil }
         if case .notUnlinked(let reason) = removal.folder {
@@ -383,7 +408,7 @@ extension ReviewGroupFinish {
         } else if case .failed(let reason) = removal.folder {
             notice = .failure(title: "\(workspace.name): its folder stays", detail: reason)
         }
-        return firstProblem
+        return (firstProblem, stayed)
     }
 
     /// Reads the facts for the Delete dialog, and again right before Delete; `nil`, with a notice when git

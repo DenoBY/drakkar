@@ -40,17 +40,20 @@ extension ServerAgents {
         }
         startsFollowing[host]?.following.cancel()
         let following = Task { [weak self] in
-            for await delivery in client.follow([.agentStarts], afterLag: .fromSnapshots, retryDelay: .seconds(1)) {
+            let topics: Set<EventTopic> = [.agentStarts, .setups]
+            for await delivery in client.follow(topics, afterLag: .fromSnapshots, retryDelay: .seconds(1)) {
                 self?.takeStarts(delivery, from: host)
             }
         }
         startsFollowing[host] = FollowedStartsHost(client: client, following: following)
     }
 
-    /// Takes what the server `host` told of the agents it started and the setups that wait there.
     func takeStarts(_ delivery: EventDelivery, from host: HostID) {
         switch delivery {
         case .snapshot(_, let snapshots):
+            if let payload = snapshots.first(where: { $0.topic == .setups })?.payload {
+                takeSetups(payload, from: host)
+            }
             guard let payload = snapshots.first(where: { $0.topic == .agentStarts })?.payload,
                 let snapshot = try? payload.decode(AgentStartsSnapshot.self)
             else { return }
@@ -94,6 +97,22 @@ extension ServerAgents {
             serverRunningSetups[host]?[event.key] = nil
         case .settingsSave(let save):
             saveSettings(save, of: host)
+        default:
+            takeSetup(event, from: host)
+        }
+    }
+
+    private func takeSetups(_ payload: JSONValue, from host: HostID) {
+        guard let told = try? payload.decode([Lossy<SetupOfWorkspace>].self) else { return }
+        setupsServersTell[host] = Dictionary(told.compactMap(\.value).map { ($0.id, $0.setup) }) { _, last in last }
+    }
+
+    private func takeSetup(_ event: HostEvent, from host: HostID) {
+        switch event.body {
+        case .setup(let told):
+            setupsServersTell[host, default: [:]][told.id] = told.setup
+        case .setupGone:
+            if let id = UUID(uuidString: event.key) { setupsServersTell[host]?[id] = nil }
         default:
             break
         }
@@ -147,105 +166,9 @@ extension ServerAgents {
     }
 
     /// The open place of the server `host` at `root`, `nil` when the window shows none.
-    private func place(of host: HostID, at root: String) -> ProjectStore? {
+    func place(of host: HostID, at root: String) -> ProjectStore? {
         let key = PathKey.normalized(root)
         return placeStores.first { $0.services.server?.id == host && PathKey.normalized($0.project.root) == key }
-    }
-
-    // MARK: - Agents
-
-    /// Shows each agent the server `host` started that a place lists the workspace of; the others wait for their place
-    /// to open or list it.
-    private func showStartedAgents(of host: HostID) {
-        guard let unshown = startsFollowing[host]?.unshown, !unshown.isEmpty else { return }
-        // By the agent that created them: the workspaces of its call come together.
-        var shown: [String: CreatedBatch] = [:]
-        var waiting: [ProjectStore] = []
-        for started in unshown.values.sorted(by: { $0.agentID < $1.agentID }) {
-            guard let store = place(of: host, at: started.workspace.project), store.places.isLive else { continue }
-            switch show(started, in: store) {
-            case .shown(let name):
-                startsFollowing[host]?.unshown[started.agentID] = nil
-                shown[started.requester ?? "", default: CreatedBatch(store: store, requester: started.requester)]
-                    .names.append(name)
-            case .alreadyShown:
-                startsFollowing[host]?.unshown[started.agentID] = nil
-            case .notListed:
-                if !waiting.contains(where: { $0 === store }) { waiting.append(store) }
-            }
-        }
-        for batch in shown.values {
-            let asker = batch.requester.flatMap(UUID.init(uuidString:)).flatMap { id in
-                batch.store.tabs.first { $0.panes[id] != nil }
-            }
-            let parent = asker.map(batch.store.workspace(of:)) ?? batch.store.main
-            delegate?.noticesApp.notifyCreated(batch.names, parent: parent, in: batch.store, asker: asker)
-        }
-        for store in waiting { showWhenListed(host, in: store) }
-    }
-
-    /// The workspaces one agent created that the window shows together.
-    private struct CreatedBatch {
-        // swiftlint:disable:next whole_store_carried - carries the project the batch shows in
-        let store: ProjectStore
-        var names: [String] = []
-        /// The pane of the agent that created them.
-        let requester: String?
-
-        init(store: ProjectStore, requester: String?) {
-            self.store = store
-            self.requester = requester
-        }
-    }
-
-    /// How showing one started agent went.
-    private enum ShowStart {
-        /// Shown in a tab named after its workspace.
-        case shown(String)
-        /// A pane of the window shows it already, as one restored with the place's tabs.
-        case alreadyShown
-        /// The place does not list its workspace yet.
-        case notListed
-    }
-
-    /// Shows `started` as a background tab of its workspace in `store`, attached to the session the server runs it in.
-    private func show(_ started: HostStartedAgent, in store: ProjectStore) -> ShowStart {
-        guard let id = UUID(uuidString: started.agentID) else { return .alreadyShown }
-        let shown = (appWindows.allStores + placeStores).contains { store in
-            store.tabs.contains { $0.panes[id] != nil }
-        }
-        if shown { return .alreadyShown }
-        let key = PathKey.normalized(started.workspace.folder)
-        guard let workspace = store.workspaces.first(where: { PathKey.normalized($0.path) == key }) else {
-            return .notListed
-        }
-        let tab = TabModel(workspacePath: workspace.path)
-        let pane = PaneModel(id: id, kind: started.agent, directory: workspace.path)
-        tab.add(pane, beside: nil, axis: .sideBySide)
-        let name = store.toolName(of: workspace)
-        tab.rename(name)
-        // In the strip, running, but the user stays where he is.
-        tab.setOpen(false)
-        store.tabs.append(tab)
-        workspace.lastRan = started.agent
-        workspace.markStopped(nil)
-        reattachServerAgent(
-            in: pane,
-            to: started.session,
-            or: started.sessionID.map { .resume(sessionID: $0) } ?? .new(),
-            of: store
-        )
-        delegate?.scheduleSave()
-        return .shown(name)
-    }
-
-    /// Shows the agents the server `host` started once `store` lists their workspaces.
-    private func showWhenListed(_ host: HostID, in store: ProjectStore) {
-        withObservationTracking {
-            _ = store.workspaces.count
-        } onChange: { [weak self] in
-            Task { @MainActor in self?.showStartedAgents(of: host) }
-        }
     }
 
     // MARK: - Setups

@@ -341,7 +341,7 @@ struct ScratchTabsTests {
     func shellFolder() async throws {
         let fixture = try await fixture()
         _ = try await fixture.newTab(.shell)
-        #expect(await fixture.harness.files.kind(of: Self.defaultFolder) == .folder)
+        #expect(try await fixture.harness.files.kind(of: Self.defaultFolder) == .folder)
 
         var settings = fixture.app.settings
         settings.scratch.folder = "/gone"
@@ -463,6 +463,45 @@ struct ScratchTabsTests {
         #expect(fixture.scratch.status == .working)
         fixture.send(.stop, from: pane)
         #expect(fixture.scratch.unseenEvent == .done)
+    }
+
+    @Test("An answer not seen keeps its ring while another agent's message wakes the agent; the user's prompt takes it")
+    func unseenAnswerStays() async throws {
+        let fixture = try await fixture()
+        fixture.scratch.show()
+        let pane = try await fixture.started(fixture.scratch.activeTab)
+        fixture.work(pane)
+        fixture.scratch.hide()
+        fixture.send(.stop, from: pane)
+        #expect(fixture.scratch.unseenEvent == .done)
+        fixture.app.handle(
+            ClaudeHookEvent(
+                name: .userPromptSubmit,
+                sessionID: pane.sessionID ?? "typed",
+                agentID: pane.agentID,
+                source: "system"
+            )
+        )
+        #expect(fixture.scratch.status == .working)
+        #expect(fixture.scratch.unseenEvent == .done)
+        fixture.send(.userPromptSubmit, from: pane)
+        #expect(fixture.scratch.unseenEvent == nil)
+    }
+
+    @Test("A chat of Scratch read on another client loses its ring here")
+    func readElsewhere() async throws {
+        let fixture = try await fixture()
+        fixture.scratch.show()
+        let pane = try await fixture.started(fixture.scratch.activeTab)
+        fixture.work(pane)
+        fixture.scratch.hide()
+        fixture.send(.stop, from: pane)
+        #expect(fixture.scratch.unseenEvent == .done)
+        fixture.app.appNotices.hostNotices.take(
+            NoticeFeed.Delivery(seenElsewhere: [pane.agentID]),
+            of: fixture.app.services.thisMacId
+        )
+        #expect(fixture.scratch.unseenEvent == nil)
     }
 
     @Test("Closing a tab takes its notice back; a link to a closed tab opens only the window")

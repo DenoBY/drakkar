@@ -26,10 +26,11 @@ extension NoticeBook {
 
     /// Posts and dismisses the notice of the agent in the pane `agentID` after its turn changed.
     ///
-    /// As the window tells its pane's: an end of turn while workspaces the agent created hold it is no news, each of them tells of its own
-    /// end, and their release posts nothing either; nor is the end of a turn their reports woke, nor the usage limit
-    /// they brought it. The answer to the user's prompt while they held it is; so is an end of turn a workspace that
-    /// failed in it made an error, as a failure.
+    /// As the window tells its pane's: the answer to the user's prompt is news whatever still holds the agent, once. An
+    /// end of turn nobody but its background work or its workspaces started is none while any of them hold it: each
+    /// workspace tells of its own end, and their release posts nothing either; nor is the end of a turn their reports
+    /// woke, nor the usage limit they brought it. An end of turn a workspace that failed in it made an error is, as a
+    /// failure.
     ///
     /// - Parameters:
     ///   - agentID: The pane.
@@ -128,7 +129,7 @@ extension NoticeBook {
                 engine.reply(id, page(after: position), on: connection)
             case .dismiss(let ids):
                 // A repeat finds them gone: dismissing twice changes nothing.
-                if let change = dismiss(ids) { tell(change, on: engine) }
+                if let change = dismissByClient(ids) { tell(change, on: engine) }
                 engine.reply(id, Empty(), on: connection)
             }
         } catch {

@@ -40,8 +40,11 @@ struct AutomationSessions: Sendable {
     /// The folder of the files of the session of an Inbox item, by the pane's agent: they go once the client forgets
     /// it, and what they hold can be secret.
     private static func files(in parts: AutomationRunnerParts, agent: UUID) -> URL {
+        root(in: parts).appending(path: agent.uuidString.lowercased(), directoryHint: .isDirectory)
+    }
+
+    private static func root(in parts: AutomationRunnerParts) -> URL {
         parts.folder.appending(path: "automation-sessions", directoryHint: .isDirectory)
-            .appending(path: agent.uuidString.lowercased(), directoryHint: .isDirectory)
     }
 
     /// What the session of the Inbox item `id` goes on with, checked right before it starts: the item is this machine's,
@@ -126,11 +129,11 @@ struct AutomationSessions: Sendable {
 
     /// Removes the files of sessions of Inbox items older than ``filesLifetime``: a daemon that
     /// restarted no longer knows the panes whose `agent.forget` would remove them.
-    func removeLeftFiles(now: Date = Date()) {
+    func removeLeftFiles(besides kept: Set<String>, now: Date = Date()) {
         guard let parts else { return }
-        let root = parts.folder.appending(path: "automation-sessions", directoryHint: .isDirectory)
+        let root = Self.root(in: parts)
         let manager = FileManager.default
-        for name in (try? manager.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? [] {
+        for name in Self.names(in: root) where !kept.contains(name) {
             let folder = root.appending(path: name, directoryHint: .isDirectory)
             let date = try? manager.attributesOfItem(atPath: folder.path(percentEncoded: false))[.modificationDate]
             guard let date = date as? Date, now.timeIntervalSince(date) > Self.filesLifetime else {
@@ -140,10 +143,27 @@ struct AutomationSessions: Sendable {
         }
     }
 
+    private static func names(in folder: URL) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+    }
+
     /// Removes the files of the session of an Inbox item the pane of `agentID` had, once the client forgot it.
     func removeFiles(ofAgent agentID: String) {
         guard let parts, let agent = UUID(uuidString: agentID) else { return }
         try? FileManager.default.removeItem(at: Self.files(in: parts, agent: agent))
+    }
+
+    func session(ofItem id: UUID) throws(HostError) -> AgentSession {
+        guard let parts else { throw .refused(.notOnThisMachine) }
+        guard let item = InboxFolder(places: parts.places).item(id) else { throw .notFound }
+        guard let session = Self.session(of: item, parts: parts) else { throw Self.sessionRefusal(.noSession) }
+        guard AgentStart.resume(sessionID: session).namesOnlyUUIDs else { throw Self.sessionRefusal(.unusableID) }
+        return AgentSession(agent: item.agent, id: session)
+    }
+
+    private static func session(of item: InboxItem, parts: AutomationRunnerParts) -> String? {
+        let runs = AutomationRunStore(places: parts.places, log: parts.log)
+        return item.sessionID ?? item.runID.flatMap { runs.find($0)?.sessionID }
     }
 
     /// The item `id` whose session `start` resumes, when nothing else holds that session: a run, or an answer on
@@ -156,8 +176,7 @@ struct AutomationSessions: Sendable {
         let places = parts.places
         guard let item = InboxFolder(places: places).item(id) else { throw .notFound }
         let runs = AutomationRunStore(places: places, log: parts.log)
-        let session = item.sessionID ?? item.runID.flatMap { runs.find($0)?.sessionID }
-        guard case .resume(let asked) = start, let session, asked == session else {
+        guard case .resume(let asked) = start, let session = session(of: item, parts: parts), asked == session else {
             throw sessionRefusal(.noSession)
         }
         let answers = AutomationRequestFolder(places: places, log: parts.log).pending { request in
@@ -182,5 +201,31 @@ struct AutomationSessions: Sendable {
 
     private static func sessionRefusal(_ reason: String) -> HostError {
         .automation(.refused(reason: reason))
+    }
+}
+
+extension AutomationSessions: IdleEndRecords {
+    static let idleEndFile = "idle-end.json"
+
+    func records() -> [String: IdleEndRecord] {
+        guard let parts else { return [:] }
+        var records: [String: IdleEndRecord] = [:]
+        for agent in Self.names(in: Self.root(in: parts)).compactMap(UUID.init(uuidString:)) {
+            var files = StateFiles(folder: Self.files(in: parts, agent: agent), log: parts.log)
+            records[agent.uuidString.lowercased()] = files.read(IdleEndRecord.self, from: Self.idleEndFile)
+        }
+        return records
+    }
+
+    /// An ended agent's other files go: they can hold secrets.
+    func keep(_ record: IdleEndRecord, ofAgent agentID: String) {
+        guard let parts, let agent = UUID(uuidString: agentID) else { return }
+        let folder = Self.files(in: parts, agent: agent)
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: folder.path(percentEncoded: false)) else { return }
+        if record.isEnded {
+            for name in Self.names(in: folder) { try? manager.removeItem(at: folder.appending(path: name)) }
+        }
+        StateFiles(folder: folder, log: parts.log).write(record, to: Self.idleEndFile)
     }
 }

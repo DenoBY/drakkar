@@ -71,6 +71,7 @@ package actor PreferencesFile: PreferencesBacking {
             url: folder.appending(path: fileName, directoryHint: .notDirectory),
             versions: Versions.self,
             mode: 0o600,
+            coding: .readable.dates(.secondsSince2001),
             splitFrom: appState.map(Versions.split(from:))
         )
     }
@@ -197,24 +198,44 @@ actor PreferencesStore {
     /// - Throws: When the changed entry does not decode.
     func apply(_ change: ProjectPreferencesChange) async throws {
         let outcome = await inTurn { store -> Result<Void, any Error> in
-            let project = store.key(of: change.root)
-            await store.seedReplica(of: change.root)
             do {
-                try await store.save(change)
+                return .success(try await store.keep(change))
             } catch {
                 return .failure(error)
             }
-            let entry = await store.entry(of: project) ?? ProjectPreferences(root: change.root)
-            let named = Array(change.values.keys) + change.removed
-            let now = HybridClock.millis(of: Date())
-            await store.replicas.change(project) { file in
-                var file = file
-                file.replica.record(entry, keys: named, now: now)
-                return file
-            }
-            return .success(())
         }
         try outcome.get()
+    }
+
+    /// Names the workspace at `folder` of the project at `root`, `nil` taking the user's name back, whatever other
+    /// names change at once.
+    func rename(workspaceAt folder: URL, of root: URL, to name: String?) async throws {
+        let outcome = await inTurn { store -> Result<Void, any Error> in
+            let entry = await store.entry(for: root)
+            var renamed = entry
+            renamed.workspaceNames[PathKey.normalized(folder)] = name
+            do {
+                let change = try ProjectPreferencesChange(from: entry, to: renamed)
+                return .success(change.isEmpty ? () : try await store.keep(change))
+            } catch {
+                return .failure(error)
+            }
+        }
+        try outcome.get()
+    }
+
+    private func keep(_ change: ProjectPreferencesChange) async throws {
+        let project = key(of: change.root)
+        await seedReplica(of: change.root)
+        try await save(change)
+        let entry = await entry(of: project) ?? ProjectPreferences(root: change.root)
+        let named = Array(change.values.keys) + change.removed
+        let now = HybridClock.millis(of: Date())
+        await replicas.change(project) { file in
+            var file = file
+            file.replica.record(entry, keys: named, now: now)
+            return file
+        }
     }
 
     /// How far the replica of a project's shared settings goes; `nil` for a replica its file does not keep

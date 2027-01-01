@@ -384,7 +384,8 @@ package final class InboxStore {
             .automation(.inboxItem(item: item.id, automation: item.automationName, title: detail, tone: tone)),
             category: category,
             in: app.appNoticeWindow,
-            seen: isScreenOpen
+            seen: isScreenOpen,
+            about: .inboxItem(item.id)
         )
     }
 
@@ -423,9 +424,10 @@ package final class InboxStore {
         }
     }
 
-    /// The list the screen shows, newest first.
     package var visibleItems: [InboxItem] {
-        items.filter { isIn(view, $0) && matchesFilter($0) }
+        let listed = items.filter { isIn(view, $0) && matchesFilter($0) }
+        guard view == .inbox else { return listed }
+        return InboxGroup.inOrder(listed, needsAnswer: { needsAnswer($0) }, calendar: .current)
     }
 
     /// The number of items that ask something of the user, for the Inbox's segment.
@@ -445,7 +447,7 @@ package final class InboxStore {
     private func waitsForUser(_ item: InboxItem) -> Bool {
         if sessions?.state(ofItem: item.id) == .needsYou { return true }
         switch item.kind {
-        case .question(_, nil): return pendingAnswers[item.id] == nil
+        case .question: return needsAnswer(item)
         case .started(let task): return task.status == .needsYou
         default: return false
         }

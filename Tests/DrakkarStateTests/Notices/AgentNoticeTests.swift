@@ -1,9 +1,11 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarState
 
 @MainActor
@@ -99,13 +101,49 @@ struct AgentNoticeTests {
         #expect(effects.sounds.count == 1)
     }
 
+    @Test("With the user away and a device paired, the sound waits for the device; what it showed stays silent")
+    func aDeviceTellsInstead() async throws {
+        let harness = Harness()
+        let effects = NoticeEffects()
+        effects.hasDevices = true
+        let agent = try #require(await hiddenAgent(harness))
+        harness.store.appWindows.keyWindowID = harness.store.appWindows.window(of: agent.project)?.id
+        effects.follow(harness.store)
+        let hand = HandClock()
+        let center = harness.store.noticeCenter
+        center.clock = hand.clock
+        harness.userInput.sinceLast = UserPresence.awayAfter
+        askPermission(harness, agent.pane)
+        await harness.noticesTold()
+        #expect(harness.store.notices.map(\.kind) == [.needsYou])
+        #expect(effects.all.isEmpty && center.rings.next != nil)
+
+        let engine = try #require(harness.hooks.engine.withLock { $0 })
+        let notices = await engine.isolated { $0.notices.standing }
+        let shown = NoticeShown(id: try #require(notices.last { $0.agentID == agent.pane.agentID }).id)
+        await engine.publish(.noticeShown(shown), key: "")
+        #expect(await eventually { center.rings.next == nil })
+        #expect(harness.store.notices.map(\.kind) == [.needsYou])
+
+        harness.store.handle(
+            ClaudeHookEvent(name: .postToolUse, sessionID: agent.pane.hookSession, agentID: agent.pane.agentID)
+        )
+        await harness.noticesTold()
+        askPermission(harness, agent.pane)
+        await harness.noticesTold()
+        #expect(effects.all.isEmpty)
+        hand.advance(by: NoticeRings.wait)
+        center.tick()
+        #expect(effects.sounds.count == 1)
+    }
+
     @Test("A question in sight tells once the user has been away for two minutes, unless it was answered")
     func questionThenAway() async throws {
         let harness = Harness()
         let agent = try #require(await hiddenAgent(harness))
         harness.store.appWindows.keyWindowID = harness.store.appWindows.window(of: agent.project)?.id
         agent.project.tabState.activate(agent.tab)
-        harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter - .milliseconds(20)
+        harness.userInput.sinceLast = UserPresence.awayAfter - .milliseconds(20)
         askPermission(harness, agent.pane)
         await harness.noticesTold()
         #expect(harness.store.notices.isEmpty)
@@ -113,15 +151,15 @@ struct AgentNoticeTests {
             ClaudeHookEvent(name: .postToolUse, sessionID: agent.pane.hookSession, agentID: agent.pane.agentID)
         )
         await harness.noticesTold()
-        harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter
+        harness.userInput.sinceLast = UserPresence.awayAfter
         try await Task.sleep(for: .milliseconds(100))
         #expect(harness.store.notices.isEmpty)
 
-        harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter - .milliseconds(20)
+        harness.userInput.sinceLast = UserPresence.awayAfter - .milliseconds(20)
         askPermission(harness, agent.pane)
         await harness.noticesTold()
         #expect(harness.store.notices.isEmpty)
-        harness.userInput.sinceLast = NoticeCenter.userIsAwayAfter
+        harness.userInput.sinceLast = UserPresence.awayAfter
         #expect(await eventually { harness.store.notices.map(\.kind) == [.needsYou] })
     }
 

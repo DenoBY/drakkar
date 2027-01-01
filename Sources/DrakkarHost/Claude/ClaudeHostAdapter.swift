@@ -15,6 +15,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     private let claudeSetup: ClaudeSetup?
     private let askModels: @Sendable () async throws -> ToldAgentModels?
     private let log: DrakkarLog?
+    private let asks = ClaudePendingAsks()
 
     /// Claude Code as the user runs it, from `folders`, as on a Mac.
     package init(
@@ -59,11 +60,27 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     }
 
     package var hookReader: any AgentHookReader.Type { ClaudeHookReader.self }
+    package func newHookReader() -> any AgentHookReader { ClaudeHookReader(asks: asks) }
+    package func pendingAskHookReader() -> (any PendingAskHookReader)? { asks }
     package var alwaysWritable: [URL] { EditGuard.writable(in: folders) }
     package var setup: (any HostAgentSetup)? { claudeSetup }
 
-    /// The `asyncRewake` hook of its `Stop` wakes it with the answer.
-    package func courier(to recipient: AgentRecipient) -> AgentCourier? { recipient.endOfTurn }
+    /// The `asyncRewake` hook of its `Stop` wakes it with the answer; with none waiting the text is typed.
+    package func courier(to recipient: AgentRecipient) -> AgentCourier? {
+        recipient.endOfTurn ?? recipient.type.map(Self.prompting)
+    }
+
+    private static func prompting(by type: @escaping AgentTyping) -> AgentCourier {
+        { text in
+            // Claude Code's own ⌃S sets a text left at its prompt aside, and brings it back once this one is sent.
+            guard await type([0x13]) else { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+            guard await type(BracketedPaste.bytes(of: text)) else { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+            let isTypedUnlessItAsksMeanwhile = await type([0x0D])
+            return isTypedUnlessItAsksMeanwhile
+        }
+    }
 
     package func copyProbe(on platform: any HostPlatform) -> (any AgentCopyProbe)? {
         ClaudeCopyProbe(home: folders, processStart: { platform.processStart(of: $0) })
@@ -86,7 +103,8 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
             folders: { await projects.folders() },
             mover: ClaudeSessionMoving(home: folders, byWorkspaceID: machine.byWorkspaceID) {
                 await store.liveSessions()
-            }
+            },
+            transcript: { await store.transcript(ofSession: $0) }
         )
     }
 
@@ -100,7 +118,7 @@ package struct ClaudeHostAdapter: HostAgentAdapter {
     }
 
     package func liveSource(over sessions: AgentSessions) -> AsyncStream<AgentLiveNews>? {
-        AgentLiveNews.running(sessions.store.liveSessionUpdates())
+        AgentLiveNews.running(sessions.store.liveSessionUpdates()) { asks.note(running: $0) }
     }
 
     package nonisolated(nonsending) func writeAutomationSessionFiles(_ session: AgentSessionRequest)

@@ -18,6 +18,7 @@ package final class AppStateKeeper {
     /// True once settings and the saved state are loaded.
     package internal(set) var isReady = false
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var projectsTelling: ProjectsTelling?
     /// The last write of the state; the next one waits for it, so the newest state lands last.
     @ObservationIgnored private(set) var stateWrite: Task<Void, Never>?
     @ObservationIgnored var restoring = false
@@ -107,6 +108,18 @@ extension AppStateKeeper {
             scratch: scratch.saved,
             trashedProjects: projectTrash.trashedProjects
         )
+    }
+
+    func tellProjects(agents agentPrograms: AgentPrograms) -> Task<Void, Never> {
+        let telling = ProjectsTelling(
+            client: machines.thisMac.client,
+            knownProjects: knownProjects,
+            appWindows: appWindows,
+            agentPrograms: agentPrograms,
+            scratch: scratch
+        )
+        projectsTelling = telling
+        return telling.start()
     }
 
     /// Follows the host's lists of workspaces: a workspace made or deleted past the app, as with `git worktree` in a

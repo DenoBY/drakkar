@@ -133,6 +133,22 @@ struct HostClientTests {
         #expect(await host.executions == 1)
     }
 
+    @Test func aCallForThisMomentNeverGoesOutAgain() async throws {
+        let host = TestHost()
+        let client = try await connected(to: host)
+        await host.setLosesChangeAnswers(true)
+        let call = Task { try await client.callOnce(.change, Echo(text: "key")) }
+        #expect(await eventually { await host.executions == 1 })
+        await host.drop()
+        await #expect(throws: HostError.outcomeUnknown) { try await call.value }
+        await #expect(throws: HostError.offline) { try await client.callOnce(.change, Echo(text: "key")) }
+        await host.setLosesChangeAnswers(false)
+        try await reconnect(client, to: host)
+        #expect(try await client.callOnce(.change, Echo(text: "key")) == Echo(text: "key #2"))
+        #expect(await host.executions == 2)
+        #expect(await host.requestKeys.count == 2)
+    }
+
     @Test func cancellingAChangeThatWentOutLeavesItsOutcomeUnknown() async throws {
         let host = TestHost()
         let client = try await connected(to: host)
@@ -215,6 +231,39 @@ struct HostClientTests {
             if case .event(let event) = delivery { seqs.append(event.seq) }
         }
         #expect(seqs == Array(1...UInt64(count)))
+    }
+
+    @Test func followerOfAClosedTopicEndsAndAsksOnce() async throws {
+        let host = TestHost()
+        let client = try await connected(to: host)
+        await host.setSubscribeError(.unauthorized)
+        var deliveries = client.follow([.flows], afterLag: .whereItStopped, retryDelay: .milliseconds(1))
+            .makeAsyncIterator()
+        #expect(await deliveries.next() == nil)
+        #expect(await host.methods.filter { $0 == RPCMethod.eventsSubscribe.name }.count == 1)
+    }
+
+    @Test func followerStartsWhereAnEarlierOneStopped() async throws {
+        let host = TestHost()
+        let client = try await connected(to: host)
+        for _ in 1...3 { try await host.publish(.agents) }
+        let taken = EventPosition(hostId: host.hostId, runId: await host.runId, seq: 2)
+        var deliveries = client.follow([.agents], after: taken, afterLag: .whereItStopped).makeAsyncIterator()
+        guard case .event(let next)? = await deliveries.next() else {
+            Issue.record("expected the event after the place, not a snapshot")
+            return
+        }
+        #expect(next.seq == 3)
+        await host.restart()
+        let another = HostClient(identity: Self.identity)
+        let (clientEnd, hostEnd) = InMemoryTransport.pair()
+        await host.accept(hostEnd)
+        try await another.connect(over: clientEnd)
+        var afresh = another.follow([.agents], after: taken, afterLag: .whereItStopped).makeAsyncIterator()
+        guard case .snapshot? = await afresh.next() else {
+            Issue.record("expected the snapshot of the host's new run")
+            return
+        }
     }
 
     @Test func readInFlightIsRepeatedAfterReconnect() async throws {
@@ -488,6 +537,23 @@ struct HostClientTests {
         await #expect(throws: HostError.offline) { try await client.connect(over: clientEnd) }
         #expect(await client.state == .disconnected)
         withExtendedLifetime(hostEnd) {}
+    }
+
+    @Test func handshakeAnsweredAsItsTimeRunsOutKeepsItsConnection() async throws {
+        let dropped = await withTaskGroup(of: Bool.self) { group in
+            for index in 0..<400 {
+                group.addTask {
+                    var configuration = HostClient.Configuration()
+                    configuration.handshakeTimeout = .microseconds(index * 250)
+                    guard let client = try? await connected(to: TestHost(), configuration: configuration)
+                    else { return false }
+                    try? await Task.sleep(for: .milliseconds(200))
+                    return await client.state == .disconnected
+                }
+            }
+            return await group.reduce(0) { $0 + ($1 ? 1 : 0) }
+        }
+        #expect(dropped == 0)
     }
 
     @Test func silentHostEndsTheConnection() async throws {

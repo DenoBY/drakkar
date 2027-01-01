@@ -46,6 +46,7 @@ enum SettingsWords {
     static let unsafeMode = "unsafe"
 
     static let checkNow = "Check now"
+    static let onBattery = "On battery too"
     static let choose = "Choose…"
     static let reset = "Reset"
     static let change = "Change…"

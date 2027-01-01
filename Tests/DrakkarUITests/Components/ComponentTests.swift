@@ -465,13 +465,6 @@ func statusTimeFit() {
     #expect(TabRowFit.showsStatusTime(room: 40, time: 30, name: 10, minName: 20))
 }
 
-@Test("A narrow row drops its optional text before the name is cut")
-func optionalTextFit() {
-    #expect(OptionalTextFit.keeps(name: 80, others: 30, optional: 60, available: 170))
-    #expect(!OptionalTextFit.keeps(name: 80, others: 30, optional: 60, available: 169))
-    #expect(!OptionalTextFit.keeps(name: 80, others: 0, optional: 60, available: 100))
-}
-
 @MainActor
 @Suite("Notice view")
 struct NoticeViewTests {

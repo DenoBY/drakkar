@@ -89,7 +89,7 @@
                         )
                     ],
                     folders: moves,
-                    gates: MoveGates(),
+                    gates: TurnGates<UUID>(),
                     platform: DarwinPlatform(
                         processes: TestProcesses(),
                         trash: {

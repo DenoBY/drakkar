@@ -141,4 +141,9 @@ struct AutomationRunNotices: Codable, Sendable, Hashable {
 
 /// The layout of the files of runs' processes: one line, keys sorted, dates as they are, to the fraction: the process
 /// counts its limit from the run's start.
-let runFileCoding = VersionedFileCoding(pretty: false, sortedKeys: true, escapesSlashes: false)
+let runFileCoding = VersionedFileCoding(
+    pretty: false,
+    sortedKeys: true,
+    escapesSlashes: false,
+    dates: .secondsSince2001
+)

@@ -18,18 +18,28 @@ From the Static Linux SDK
   Exception, which asks no notice of a program that links them.
 
 Packages
-  SwiftNIO 2.106.0 (NIOCore, NIOPosix, NIOHTTP1) ... swift-nio-Apache-2.0.txt, swift-nio-NOTICE.txt
+  SwiftNIO 2.106.0 (NIOCore, NIOPosix, NIOHTTP1,
+  NIOTLS, NIOWebSocket) ............................ swift-nio-Apache-2.0.txt, swift-nio-NOTICE.txt
     llhttp (CNIOLLHTTP, in NIOHTTP1) ................. llhttp-MIT.txt
     uSHET's cpp_magic.h (CNIOAtomics, in NIOCore) .... uSHET-cpp_magic-MIT.txt
+    SHA-1 of the WIDE Project from FreeBSD
+    (CNIOSHA1, in NIOWebSocket) ...................... WIDE-sha1-BSD-3-Clause.txt
+  SwiftNIO SSL 2.39.1 (NIOSSL) ........... swift-nio-ssl-Apache-2.0.txt, swift-nio-ssl-NOTICE.txt
+    BoringSSL f4fa657f (CNIOBoringSSL) .... BoringSSL-LICENSE.txt (Apache-2.0)
+      fiat-crypto ......................... fiat-crypto-Apache-2.0.txt (Apache-2.0, chosen of Apache-2.0 / MIT / BSD-1-Clause)
+  SwiftCrypto 5.4.0 (Crypto) ............. swift-crypto-Apache-2.0.txt, swift-crypto-NOTICE.txt
+    BoringSSL d6467d08 (CCryptoBoringSSL) . BoringSSL-LICENSE.txt (Apache-2.0)
+      fiat-crypto ......................... fiat-crypto-Apache-2.0.txt
+    XKCP (CXKCP) .......................... XKCP-LICENSE.txt (CC0, brg_endian.h under its own terms)
   swift-log 1.18.0 ....................... swift-log-Apache-2.0.txt, swift-log-NOTICE.txt
   swift-atomics 1.3.1 .................... swift-atomics-Apache-2.0.txt (Apache-2.0 with Runtime Library Exception)
   swift-collections 1.7.7 (DequeModule) .. swift-collections-Apache-2.0.txt (Apache-2.0 with Runtime Library Exception)
 
-SwiftNIO's SHA-1 from FreeBSD (CNIOSHA1, BSD-3-Clause) is in NIOWebSocket
-only, which drakkar-host does not link.
+swift-asn1, which Package.resolved pins for SwiftCrypto, is not linked:
+only CryptoExtras uses it.
 
 libghostty-vt, the sessions' terminal
-  Ghostty's tag vt-1.0.0 (commit 0fa3d577a5614150ff8e2c152de5fb9d5c6d2dec,
+  Ghostty's tag vt-1.1.0 (commit 58deb5fb92503433c9da25047f9e7932b0ef1a2c,
   Scripts/pins.env), built by Scripts/build_ghostty_vt.sh and linked
   statically. What it compiles in is the list of the tag's
   deps/libghostty-vt-third-party.json, checked against the objects in
@@ -48,6 +58,6 @@ libghostty-vt, the sessions' terminal
 Code ported into DrakkarModel
   Python's difflib.SequenceMatcher ....... ../python-difflib-PSF-2.0.txt (see ../NOTICE.txt)
 
-The SDK's libxml2, curl, BoringSSL, zlib, bzip2, XZ Utils and libarchive
+The SDK's own libxml2, curl, BoringSSL, zlib, bzip2, XZ Utils and libarchive
 are not linked: drakkar-host uses neither FoundationNetworking nor
 FoundationXML.

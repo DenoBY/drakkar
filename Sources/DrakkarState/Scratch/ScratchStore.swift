@@ -39,7 +39,7 @@ package protocol ScratchWindowDelegate: AnyObject {
 @Observable
 package final class ScratchStore {
     /// The window's name.
-    package static let name = "Scratch"
+    package static let name = OpenPlace.scratchName
     /// The title of a session that has no transcript yet.
     package static let newSessionTitle = PaneModel.newSessionTitle
 
@@ -58,6 +58,7 @@ package final class ScratchStore {
     package internal(set) var dialog: ScratchDialog?
     package private(set) var renaming: UUID?
     private var sessions: [ScratchSessionRecord] = []
+    @ObservationIgnored private var historyTold: HistoryTold?
     /// Tabs closed this run, the last one last: what ⇧⌘T brings back.
     private var closedTabs: [(tab: ScratchTabRecord, place: ClosedTabPlace)] = []
 
@@ -68,7 +69,7 @@ package final class ScratchStore {
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored let servers: ScratchServers
     /// True once the saved tabs are read: they would replace one opened before that.
-    @ObservationIgnored private var isRestored = false
+    private(set) var isRestored = false
     /// True when the window was asked for before the saved tabs were read.
     @ObservationIgnored private var showsOnceRestored = false
     /// The tab a banner asked for before the saved tabs were read: only they tell whether it is one of the window's.
@@ -210,23 +211,39 @@ package final class ScratchStore {
     /// Those their machine does not know any more are left out; a server that does not answer lists its sessions as it
     /// last did.
     package func history() async -> [ScratchHistoryRow] {
-        var byID: [String: SessionSummary] = [:]
-        var answered: Set<HostID?> = []
-        for (machine, records) in Dictionary(grouping: sessions, by: \.machine) {
-            guard let store = servers.sessions(of: machine) else { continue }
-            let folders = Array(Set(records.map(\.folder)))
-            let listed = await store.sessions(in: SessionScope(directories: folders))
-            // A server whose list failed answers none: its sessions show as it last told them.
-            if machine == nil || !listed.isEmpty { answered.insert(machine) }
-            for summary in listed where byID[summary.id] == nil { byID[summary.id] = summary }
+        var told = HistoryTold()
+        await withTaskGroup(of: (HostID?, [SessionSummary]).self) { group in
+            for (machine, records) in Dictionary(grouping: sessions, by: \.machine) {
+                guard let store = servers.sessions(of: machine) else { continue }
+                let folders = Array(Set(records.map(\.folder)))
+                group.addTask { (machine, await store.sessions(in: SessionScope(directories: folders))) }
+            }
+            for await (machine, listed) in group {
+                // A server whose list failed answers none: its sessions show as it last told them.
+                if machine == nil || !listed.isEmpty { told.answered.insert(machine) }
+                for summary in listed where told.byID[summary.id] == nil { told.byID[summary.id] = summary }
+            }
         }
         // Read after the awaits: the sessions and the tabs may have changed meanwhile.
-        rememberTitles(byID)
+        rememberTitles(told.byID)
+        historyTold = told
+        return historyRows(of: told)
+    }
+
+    package var knownHistory: [ScratchHistoryRow]? { historyTold.map(historyRows) }
+
+    private struct HistoryTold {
+        var byID: [String: SessionSummary] = [:]
+        var answered: Set<HostID?> = []
+    }
+
+    private func historyRows(of history: HistoryTold) -> [ScratchHistoryRow] {
         let open = Set(tabs.compactMap(\.session))
         let rows: [ScratchHistoryRow] = sessions.filter { !open.contains($0.id) }.compactMap { record in
-            let told = byID[record.id].map { ScratchSessionTitle(title: $0.title, date: $0.updatedAt) }
+            let told = history.byID[record.id].map { ScratchSessionTitle(title: $0.title, date: $0.updatedAt) }
             // A machine that answered without it no longer knows it; one that did not answer shows what it told.
-            guard let known = told ?? (answered.contains(record.machine) ? nil : record.known) else { return nil }
+            let isGone = history.answered.contains(record.machine)
+            guard let known = told ?? (isGone ? nil : record.known) else { return nil }
             return ScratchHistoryRow(id: record.id, title: known.title, date: known.date, machine: record.machine)
         }
         return rows.sorted { $0.date > $1.date }
@@ -245,6 +262,8 @@ package final class ScratchStore {
         }
         if changed { app?.scheduleSave() }
     }
+
+    var sessionsOfThisMac: [ScratchSessionRecord] { sessions.filter { $0.machine == nil } }
 
     func record(ofSession id: String) -> ScratchSessionRecord? {
         sessions.first { $0.id == id }
@@ -295,7 +314,10 @@ package final class ScratchStore {
         if wasHidden { isShown = true }
         wantsKeyboard = true
         if let tab { activate(tab) }
-        if wasHidden { if tabs.isEmpty { newTab(.agent, on: lastMachine) } else { activeTab?.cameForward() } }
+        if wasHidden {
+            if tabs.isEmpty { newTab(.agent, on: lastMachine) } else { activeTab?.cameForward() }
+            Task { _ = await history() }
+        }
         app?.visibilityChanged()
     }
 
@@ -374,10 +396,7 @@ package final class ScratchStore {
         if kind == .agent { agentTabOpened(on: host) }
         let tab = ScratchTab(kind: kind, machine: host, store: self)
         if program.isAgent { tab.pickedAgent = program }
-        tabs.append(tab)
-        tab.begin(kind == .shell ? .shell : .newSession)
-        activate(tab)
-        app?.scheduleSave()
+        open(tab, on: kind == .shell ? .shell : .newSession)
         return tab
     }
 
@@ -407,9 +426,25 @@ package final class ScratchStore {
         let tab = ScratchTab(kind: .agent, machine: session.machine, store: self)
         tab.session = id
         tab.sessionTitle = title ?? session.known?.title
+        open(tab, on: .resume(session))
+    }
+
+    @discardableResult
+    func open(_ tab: ScratchTab, on request: ScratchTab.Request, activating: Bool = true) -> Task<Void, Never>? {
         tabs.append(tab)
-        tab.begin(.resume(session))
-        activate(tab)
+        let start = tab.begin(request)
+        noteOpened(tab, activating: activating)
+        return start
+    }
+
+    func adopt(_ tab: ScratchTab) {
+        if !tabs.contains(where: { $0 === tab }) { tabs.append(tab) }
+        noteOpened(tab, activating: false)
+    }
+
+    private func noteOpened(_ tab: ScratchTab, activating: Bool) {
+        // A window whose only tab is behind would come forward empty.
+        if activating || activeTab == nil { activate(tab) }
         app?.scheduleSave()
     }
 

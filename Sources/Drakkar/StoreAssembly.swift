@@ -18,17 +18,19 @@ enum StoreAssembly {
         let agents: [AgentKind: any AgentParts]
         /// The terminals of the sessions on servers in panes.
         let serverTerminals: AttachedTerminals
+        let paneTerminals: PaneTerminalSources
     }
 
     static func launch(
         environment: LaunchEnvironment,
         settingsStore: FileSettingsStore,
-        keepAwake: Bool,
+        keepAwake: KeepAwake,
         sounds: NotificationSoundPlayer
     ) -> Launched {
         let folder = environment.folder
         // Before anything writes state.json: until both parts are in the host's files, it is their only copy.
         let appState = FileAppStateStore(folder: folder, keepsFile: !ThisMacHost.takeFromAppState(in: folder))
+        let removedServers = FileMachineList.removedHosts(in: folder)
         let locator = environment.languageServerLocator
         // One for the app: the engine's agents, the window and the automations' files reach the same Keychain moves.
         let connections = ConnectionServices(
@@ -41,12 +43,14 @@ enum StoreAssembly {
             }
         )
         let agents = AgentAssembly.app(environment)
+        let paneTerminals = PaneTerminalSources()
         let (host, hooks) = ThisMacEngine.launch(
             environment: environment,
             settingsStore: settingsStore,
             keepAwake: keepAwake,
             connections: connections,
-            agents: agents
+            agents: agents,
+            terminals: DirectTerminals(pastes: .ofMac(home: environment.home), source: paneTerminals.source)
         )
         var services = services(
             environment: environment,
@@ -60,19 +64,23 @@ enum StoreAssembly {
         let serverTerminals = AttachedTerminals(helper: AttachedTerminals.bundledHelper, directory: environment.home)
         services.serverParts = { server in ServerPlaceParts.parts(of: server, locator: locator) }
         services.serverTerminals = serverTerminals
-        services.machineCache = FileMachineCache(folder: folder)
+        let machineCache = FileMachineCache(folder: folder)
+        services.machineCache = machineCache
+        Task { for server in removedServers { await machineCache.forget(server) } }
         return Launched(
             store: AppStore(
                 services: services,
                 thisMac: host,
                 screenHold: PowerAssertionHold(keeping: .screen, log: { DrakkarLog(.system).error($0) }),
                 sinceLastInput: environment.sinceLastInput,
+                nextInput: environment.nextInput,
                 commandShortcut: Keymap.keys(ofNamed:in:)
             ),
             host: host,
             hooks: hooks,
             agents: agents,
-            serverTerminals: serverTerminals
+            serverTerminals: serverTerminals,
+            paneTerminals: paneTerminals
         )
     }
 

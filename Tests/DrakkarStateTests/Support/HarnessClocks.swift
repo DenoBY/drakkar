@@ -1,7 +1,9 @@
+import DrakkarTestSupport
 import Synchronization
 
 nonisolated final class FakeUserInput: Sendable {
     private let passed = Mutex(Duration.zero)
+    let next = Latch()
 
     var sinceLast: Duration {
         get { passed.withLock { $0 } }

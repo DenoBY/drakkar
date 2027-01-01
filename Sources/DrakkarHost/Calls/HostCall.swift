@@ -40,6 +40,7 @@ struct HostCall: Sendable {
     let connection: FrameConnection
     /// The connection of the client that made the call, as its handshake named it.
     let origin: String
+    let peer: HostEngine.Peer
     /// What the call tells the subscribers of topics once it has run.
     let notices = ChangeNotices()
 
@@ -79,15 +80,24 @@ struct HostCall: Sendable {
     /// - Parameters:
     ///   - stream: The client's stream the bytes come on.
     ///   - limit: The most bytes the call takes.
+    ///   - patience: How long the stream may bring nothing, `nil` for as long as the connection lives.
     /// - Returns: The bytes, in the order they came.
     /// - Throws: `HostError.offline` when the connection ends first, `CancellationError` when the call is cancelled,
-    ///   `HostError.refused(.tooLarge)` once more than `limit` bytes came.
-    func upload(_ stream: UInt32, atMost limit: Int = .max) async throws -> [UInt8] {
+    ///   `HostError.refused(.tooLarge)` once more than `limit` bytes came, `HostError.refused(.uploadStalled)` once
+    ///   `patience` ran out.
+    func upload(_ stream: UInt32, atMost limit: Int = .max, patience: Duration? = nil) async throws -> [UInt8] {
         let inbound = await connection.inboundStream(stream)
+        let watch = UploadWatch()
+        let watching = patience.map { [connection] patience in
+            // swiftlint:disable:next unowned_task - the timer of this wait
+            Task { await watch.drop(stream, of: connection, onceSilentFor: patience) }
+        }
+        defer { watching?.cancel() }
         var bytes: [UInt8] = []
         var ended = false
         do {
             for try await chunk in inbound {
+                watch.heard()
                 // Leaving the stream counts the rest as processed: the client's window does not stay short.
                 guard chunk.bytes.count <= limit - bytes.count else { throw HostError.refused(.tooLarge) }
                 bytes += chunk.bytes
@@ -101,8 +111,32 @@ struct HostCall: Sendable {
         }
         // An iteration cancelled stops early without throwing: what came is not the whole upload.
         try Task.checkCancellation()
-        guard ended else { throw HostError.offline }
+        guard ended else { throw watch.isStalled ? HostError.refused(.uploadStalled) : HostError.offline }
         return bytes
+    }
+}
+
+private final class UploadWatch: Sendable {
+    private struct State {
+        var heardAt = ContinuousClock.now
+        var isStalled = false
+    }
+
+    private let state = Mutex(State())
+
+    var isStalled: Bool { state.withLock { $0.isStalled } }
+
+    func heard() {
+        state.withLock { $0.heardAt = .now }
+    }
+
+    func drop(_ stream: UInt32, of connection: FrameConnection, onceSilentFor patience: Duration) async {
+        while !isStalled {
+            let heardAt = state.withLock { $0.heardAt }
+            guard (try? await Task.sleep(until: heardAt + patience)) != nil else { return }
+            state.withLock { $0.isStalled = $0.heardAt == heardAt }
+        }
+        await connection.discard(stream)
     }
 }
 
@@ -111,6 +145,7 @@ final class LiveStream: Sendable {
     let id: UInt32
     private let connection: FrameConnection
     private let offset = Mutex<UInt64>(0)
+    private let finished = Atomic(false)
     /// A beat each time the connection dropped the stream's queue, for a stream that drops when lagging.
     let lags: AsyncStream<Void>
     private let lagged: AsyncStream<Void>.Continuation
@@ -140,6 +175,10 @@ final class LiveStream: Sendable {
         try? connection.send(chunk)
     }
 
+    func flush() async {
+        try? await connection.flush(id)
+    }
+
     /// Tells the stream's owner that the connection dropped its queue.
     func lag() {
         lagged.yield()
@@ -159,8 +198,11 @@ final class LiveStream: Sendable {
         }
     }
 
+    var isFinished: Bool { finished.load(ordering: .acquiring) }
+
     /// Ends the stream: its `end` goes out without waiting, so a stopped stream ends at once.
     func finish() {
+        finished.store(true, ordering: .releasing)
         let at = offset.withLock { $0 }
         try? connection.send(DataChunk(stream: id, offset: at, flags: .end, bytes: []))
     }

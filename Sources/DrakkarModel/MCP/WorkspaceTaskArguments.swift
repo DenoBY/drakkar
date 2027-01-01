@@ -39,6 +39,7 @@ package struct WorkspaceTaskArguments: Codable, Sendable, Hashable {
     package var backlogTask: Int?
     /// The agent that works on it; `nil` for the caller's own.
     package var agent: AgentKind?
+    package var model: String?
 
     package init(
         task: String,
@@ -47,8 +48,10 @@ package struct WorkspaceTaskArguments: Codable, Sendable, Hashable {
         base: Base = .parent,
         projects: [Project] = [],
         backlogTask: Int? = nil,
-        agent: AgentKind? = nil
+        agent: AgentKind? = nil,
+        model: String? = nil
     ) {
+        self.model = model
         self.task = task
         self.name = name
         self.type = type

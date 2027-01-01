@@ -26,51 +26,43 @@ enum AgentNotices {
     enum Told: Equatable {
         /// A notice of this kind.
         case notice(HostNotice.Kind)
-        /// The agent is at work again: its notice goes.
-        case backAtWork
+        /// The agent is at work again, or its question is over with its turn: its notice goes.
+        case noticeOver
         /// Nothing.
         case nothing
     }
 
     /// What an agent's turn carries from one change to the next for its notices, besides the turn itself.
     struct Marks: Equatable {
-        /// The user prompted the agent while the workspaces it created held it: its answer is news though they still
-        /// hold it.
-        var answersUser = false
         /// The reports of its workspaces woke the agent: its answer is no news, each workspace told of its own end.
         var wokenByReports = false
     }
 
     /// What the agent's turn going from `before` to `after` tells, as the window tells its pane's: a question, a turn
-    /// done, failed or at the agent's own usage limit, the answer to the user's prompt while workspaces held it, or
-    /// the agent back at work.
+    /// done, failed or at the agent's own usage limit, the answer to the user's prompt whatever still holds the agent
+    /// (``UserAnswer``), or the agent back at work.
     ///
     /// - Parameters:
     ///   - before: The status the agent showed before the change.
-    ///   - after: The turn after it; its `reachedLimit` is taken, as the window takes its pane's.
+    ///   - after: The turn after it; its news are taken, as the window takes its pane's.
     ///   - marks: What the turn carries; a turn's end takes them.
     /// - Returns: What the change tells.
     static func told(from before: AgentStatus, to after: inout AgentTurn, marks: inout Marks) -> Told {
         let status = after.displayStatus
-        // Only the agent's own limit is news: a limit its workspaces brought it was told by each of them.
-        let reachedLimit = after.reachedLimit
-        after.reachedLimit = false
+        let news = after.takeNews()
         let own = after.ownStatus
         let turnEnded = own == .done || own == .error || own.isLimit
-        var answeredWhileHeld = false
-        if marks.answersUser, turnEnded {
-            marks.answersUser = false
-            answeredWhileHeld = status.isBusy || (status.isLimit && !reachedLimit)
-        }
         let answeredReports = marks.wokenByReports && turnEnded
         if answeredReports { marks.wokenByReports = false }
-        guard before != status || answeredWhileHeld else { return .nothing }
+        // The user's prompt to an agent at work ends the standing of its answer with no change of its status.
+        if status == .working { return after.answerMayBeUnseen ? .nothing : .noticeOver }
+        guard before != status || news.answersUser else { return .nothing }
         if status == .needsYou { return .notice(.needsYou) }
-        if status == .done, before.isBusy, !answeredReports { return .notice(.done) }
+        if status == .done, before.isBusy, !answeredReports, !news.repeatsAnswer { return .notice(.done) }
         if status == .error { return .notice(.failed) }
-        if status.isLimit, reachedLimit { return .notice(.limit) }
-        if answeredWhileHeld { return .notice(.done) }
-        return status.isBusy ? .backAtWork : .nothing
+        if status.isLimit, news.reachedOwnLimit { return .notice(.limit) }
+        if news.answersUser { return .notice(.done) }
+        return before == .needsYou ? .noticeOver : .nothing
     }
 
     /// The notices of `told` for the agent in the pane `agent.id`.
@@ -92,7 +84,7 @@ enum AgentNotices {
         let subject = HostNotice.subject(ofAgent: agent.id)
         switch told {
         case .nothing: return Outcome()
-        case .backAtWork: return Outcome(dismissed: [subject])
+        case .noticeOver: return Outcome(dismissed: [subject])
         case .notice(let noticeKind):
             let notice = HostNotice(
                 at: Timestamp(now),
@@ -136,12 +128,14 @@ enum AgentNotices {
 
     /// What the agent said, or the detail of its failure.
     private static func words(of event: AgentEvent) -> String? {
-        switch event.kind {
-        case .turnEnded(let message, _): message
-        case .turnFailed(let error, let details, let message, _, _): details ?? error ?? message
-        case .limitReached(let message, _): message
-        default: nil
-        }
+        let told: String? =
+            switch event.kind {
+            case .turnEnded(let message, _): message
+            case .turnFailed(let error, let details, let message, _, _): details ?? error ?? message
+            case .limitReached(let message, _): message
+            default: nil
+            }
+        return told.map(PlainMarkdown.text).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private static func startAsk(of turn: AgentTurn) -> AgentAsk.Draft? {

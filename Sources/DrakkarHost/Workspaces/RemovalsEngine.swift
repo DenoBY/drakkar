@@ -16,9 +16,11 @@ protocol RemovalsEngine: AreaEngine {
     nonisolated var places: AgentPlaces { get }
     var preferences: PreferencesStore { get }
     var runLog: WorkspaceRunFile { get }
+    var macSettings: MacAgentSettings? { get }
 
     func publish(_ body: HostEventBody, key: String)
     func subscribers(of topic: EventTopic) -> Set<String>
+    func appliesWindowActions(_ origin: String) -> Bool
     func reply(_ id: RequestID, _ result: some Codable & Sendable, on connection: FrameConnection)
     func send(_ failure: RPCFailure, on connection: FrameConnection)
 
@@ -29,6 +31,7 @@ protocol RemovalsEngine: AreaEngine {
     func followedAgent(of agentID: String) -> AgentKind
 
     var projectsBeingAdded: Set<String> { get }
+    func stopWork(in folders: [URL]) async -> WorkspaceHold?
     func tellRunning(_ running: [String: WorkspaceRunning]?, by origin: String)
 
     func noteInBacklog(_ ended: DeleteEnded)

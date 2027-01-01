@@ -14,13 +14,13 @@ package final class ThisMacAwake {
     /// What this Mac's host told last; `nil` until it told anything.
     package private(set) var status: AwakeStatus?
     @ObservationIgnored private let power: HostPower
-    @ObservationIgnored private let settings: AsyncStream<Bool>.Continuation
+    @ObservationIgnored private let settings: AsyncStream<KeepAwake>.Continuation
     @ObservationIgnored private var sending: Task<Void, Never>?
     @ObservationIgnored private var following: Task<Void, Never>?
     /// The setting last sent, so a change of another setting sends nothing; `nil` again after the host did not take it.
-    @ObservationIgnored private var told: Bool?
+    @ObservationIgnored private var told: KeepAwake?
     /// The user's setting as the window has it.
-    @ObservationIgnored private var wanted: Bool?
+    @ObservationIgnored private var wanted: KeepAwake?
     /// True once the app quits: nothing is followed or sent any more.
     @ObservationIgnored private(set) var isStopped = false
 
@@ -31,15 +31,15 @@ package final class ThisMacAwake {
         let power = HostPower(client: client)
         self.power = power
         // One call at a time, in order; of quick changes only the last waits, as the earlier ones no longer matter.
-        let (settings, continuation) = AsyncStream.makeStream(of: Bool.self, bufferingPolicy: .bufferingNewest(1))
+        let (settings, continuation) = AsyncStream.makeStream(of: KeepAwake.self, bufferingPolicy: .bufferingNewest(1))
         self.settings = continuation
         sending = Task { [weak self] in
-            for await enabled in settings {
+            for await setting in settings {
                 do {
-                    _ = try await power.keepAwake(enabled)
+                    _ = try await power.keepAwake(setting)
                 } catch {
                     Self.log.error("This Mac's host did not take Keep awake", error: error)
-                    self?.notTaken(enabled)
+                    self?.notTaken(setting)
                 }
             }
         }
@@ -63,11 +63,11 @@ package final class ThisMacAwake {
     }
 
     /// Tells this Mac's host the user's setting, after every one told before; the same setting again tells nothing.
-    func keepAwake(_ enabled: Bool) {
-        wanted = enabled
-        guard told != enabled, !isStopped else { return }
-        told = enabled
-        settings.yield(enabled)
+    func keepAwake(_ setting: KeepAwake) {
+        wanted = setting
+        guard told != setting, !isStopped else { return }
+        told = setting
+        settings.yield(setting)
     }
 
     /// Stops following the host's status and sending it the setting, before the app quits.
@@ -80,12 +80,14 @@ package final class ThisMacAwake {
     /// Takes what the host told; a setting it did not take goes again once it tells anything.
     private func take(_ status: AwakeStatus) {
         self.status = status
-        if told == nil, let wanted, status.enabled != wanted { keepAwake(wanted) }
+        guard told == nil, let wanted else { return }
+        if status.enabled != wanted.enabled || status.onBattery.map({ $0 != wanted.onBattery }) == true {
+            keepAwake(wanted)
+        }
     }
 
-    /// Forgets that `enabled` was told: the host did not take it.
-    private func notTaken(_ enabled: Bool) {
-        if told == enabled { told = nil }
+    private func notTaken(_ setting: KeepAwake) {
+        if told == setting { told = nil }
     }
 }
 
@@ -95,12 +97,12 @@ extension AppStore {
     func followAwake() {
         guard !thisMacAwake.isStopped else { return }
         thisMacAwake.follow()
-        let enabled = withObservationTracking {
-            settings.keepAwakeWhileWorking
+        let setting = withObservationTracking {
+            settings.keepAwake
         } onChange: { [weak self] in
             Task { @MainActor in self?.followAwake() }
         }
-        thisMacAwake.keepAwake(enabled)
+        thisMacAwake.keepAwake(setting)
     }
 
     /// The agents at work in the servers' places open in the windows, by machine, their background work too, as this

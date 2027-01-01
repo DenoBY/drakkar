@@ -226,6 +226,7 @@ struct ReplicationTests {
         onA.favouriteBranches = ["refs/heads/main"]
         onA.setupCommand = "make setup"
         onA.favouritesOnly = true
+        onA.sdkSessions = .without
         var onB = ProjectPreferences(root: URL(filePath: "/srv/sundial", directoryHint: .isDirectory))
         onB.favouriteBranches = ["refs/heads/dev"]
         var a = PreferencesReplica(id: "a")
@@ -240,6 +241,7 @@ struct ReplicationTests {
         let merged = try #require(entries.first)
         #expect(merged.favouriteBranches == ["refs/heads/dev", "refs/heads/main"])
         #expect(merged.favouritesOnly)
+        #expect(merged.sdkSessions == .without)
         #expect(merged.setupCommand == nil)
         #expect(merged.root == onB.root)
         #expect(a.change(of: onA)?.values["favouriteBranches"] == .array(["refs/heads/dev", "refs/heads/main"]))

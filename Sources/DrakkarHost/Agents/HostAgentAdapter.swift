@@ -47,6 +47,8 @@ package protocol HostAgentAdapter: Sendable {
     /// Only an agent that takes no typed text is asked in the middle of its turn. A text is given when the courier says so, else it is brought again.
     func courier(to recipient: AgentRecipient) -> AgentCourier?
 
+    func queueSender(for seat: AgentSeat) -> AgentQueueSender?
+
     /// The address came with a call of a client: the adapter follows none but a place its own start could have made.
     ///
     /// The stream ends when that place is gone: the pane's next hook opens it again (``liveSourceAddress(ofPane:)``).
@@ -55,6 +57,11 @@ package protocol HostAgentAdapter: Sendable {
     /// Where the agent of a pane tells of itself besides its hooks, for one a person started in a shell, whose start
     /// named no address; `nil` for an agent that has no such place.
     func liveSourceAddress(ofPane agentID: String) -> String?
+
+    func pendingAskHookReader() -> (any PendingAskHookReader)?
+
+    /// Where the agent tells its asks of itself; `nil` for an agent that tells them only in its terminal or by a hook.
+    func pendingAskSource() -> (any PendingAskSource)?
 
     /// Where the agent of a pane tells of itself since before this host started, as after an update of a server's host;
     /// `nil` when nothing tells there now.
@@ -97,16 +104,28 @@ package protocol HostAgentAdapter: Sendable {
 /// Hands an agent a text; true once the agent has it, false when it never got it.
 package typealias AgentCourier = @Sendable (_ text: String) async -> Bool
 
+package typealias AgentQueueSender = @Sendable () async throws(HostError) -> Bool
+
+/// False when the agent has no terminal, or asks something there that the keys would answer.
+package typealias AgentTyping = @Sendable (_ bytes: [UInt8]) async -> Bool
+
 package struct AgentRecipient: Sendable {
     package var seat: AgentSeat
     /// Answers the hook of its end of turn that waits for a text (`/reports`); `nil` while none waits.
     package var endOfTurn: AgentCourier?
+    package var type: AgentTyping?
     /// Whether the user sends the text, as the notes of a review: the turn it starts is the user's, not a wake.
     package var isFromUser: Bool
 
-    package init(seat: AgentSeat, endOfTurn: AgentCourier? = nil, isFromUser: Bool = false) {
+    package init(
+        seat: AgentSeat,
+        endOfTurn: AgentCourier? = nil,
+        type: AgentTyping? = nil,
+        isFromUser: Bool = false
+    ) {
         self.seat = seat
         self.endOfTurn = endOfTurn
+        self.type = type
         self.isFromUser = isFromUser
     }
 }
@@ -115,10 +134,17 @@ package enum AgentLiveNews: Sendable {
     case running([AgentPresence])
     case notice(AgentNotice)
 
-    package static func running(_ updates: AsyncStream<[AgentPresence]>) -> AsyncStream<AgentLiveNews> {
+    /// `note` sees every update, those a slow reader of the news misses too.
+    package static func running(
+        _ updates: AsyncStream<[AgentPresence]>,
+        note: @escaping @Sendable ([AgentPresence]) -> Void = { _ in }
+    ) -> AsyncStream<AgentLiveNews> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let reading = Task {
-                for await live in updates { continuation.yield(.running(live)) }
+                for await live in updates {
+                    note(live)
+                    continuation.yield(.running(live))
+                }
                 continuation.finish()
             }
             continuation.onTermination = { _ in reading.cancel() }
@@ -131,6 +157,8 @@ extension HostAgentAdapter {
 
     package nonisolated(nonsending) func modelsToldByProgram() async -> ToldAgentModels? { nil }
 
+    package func queueSender(for seat: AgentSeat) -> AgentQueueSender? { nil }
+
     package func liveSource(at address: String, ofPane agentID: String) -> AsyncStream<AgentLiveNews>? { nil }
 
     package func liveSourceAddress(ofPane agentID: String) -> String? { nil }
@@ -138,6 +166,10 @@ extension HostAgentAdapter {
     package func liveSourceLeft(ofPane agentID: String) -> String? { nil }
 
     package func newHookReader() -> any AgentHookReader { hookReader.init() }
+
+    package func pendingAskHookReader() -> (any PendingAskHookReader)? { nil }
+
+    package func pendingAskSource() -> (any PendingAskSource)? { nil }
 
     package nonisolated(nonsending) func files(
         _ files: AgentOwnValue,

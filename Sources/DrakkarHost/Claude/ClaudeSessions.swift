@@ -614,17 +614,26 @@ package actor ClaudeSessions: SessionStore {
         }
     }
 
-    /// Feeds the whole file to `parser`, leaving a last line without `\n` pending.
-    ///
-    /// - Returns: The number of bytes read.
-    private static func feed(_ parser: inout TranscriptParser, from file: URL) throws(SessionStoreError) -> UInt64 {
+    package nonisolated func followFromEnd(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<
+        TranscriptReading, any Error
+    > {
+        LongTranscriptFollow(file: file, follower: follower).readings()
+    }
+
+    @discardableResult
+    static func feed(
+        _ parser: inout TranscriptParser,
+        from file: URL,
+        start: UInt64 = 0,
+        end: UInt64 = .max
+    ) throws(SessionStoreError) -> UInt64 {
         let path = file.path(percentEncoded: false)
         do throws(TranscriptFile.Failure) {
             let transcript = try TranscriptFile(file)
-            var offset: UInt64 = 0
+            var offset = start
             while true {
                 guard !Task.isCancelled else { throw TranscriptFile.Failure(reason: "cancelled") }
-                let chunk = try transcript.read(at: offset, count: 1 << 20)
+                let chunk = try transcript.read(at: offset, count: Int(min(1 << 20, end - offset)))
                 guard !chunk.isEmpty else { return offset }
                 parser.append(chunk)
                 offset += UInt64(chunk.count)
@@ -822,6 +831,22 @@ package actor ClaudeSessions: SessionStore {
         }
     }
 
+    /// The newest where a moved or copied session left it in several folders.
+    @concurrent
+    nonisolated func transcript(ofSession sessionID: String) async -> URL? {
+        // The id names a file: anything but a UUID could reach outside the transcript folders.
+        guard UUID(uuidString: sessionID) != nil else { return nil }
+        let root = home.projects.path(percentEncoded: false)
+        let folders = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
+        return folders.compactMap { folder in
+            let path = root + "/" + folder + "/\(sessionID).jsonl"
+            let attributes = try? FileManager.default.attributesOfItem(atPath: path)
+            guard let written = attributes?[.modificationDate] as? Date else { return nil }
+            return (URL(filePath: path, directoryHint: .notDirectory), written)
+        }
+        .max { (one: (URL, Date), other) in one.1 < other.1 }?.0
+    }
+
     package nonisolated func title(of session: AgentSession, in directory: URL) async -> SessionTitle? {
         await Self.title(ofSession: session.id, in: directory, projects: home.projects)
     }
@@ -877,6 +902,12 @@ struct TranscriptFile {
         let descriptor = open(url.path(percentEncoded: false), O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else { throw Failure(reason: ErrorText.of(errno: errno)) }
         file = Descriptor(descriptor)
+    }
+
+    func size() throws(Failure) -> UInt64 {
+        var info = stat()
+        guard fstat(file.descriptor, &info) == 0 else { throw Failure(reason: ErrorText.of(errno: errno)) }
+        return UInt64(info.st_size)
     }
 
     /// Reads up to `count` bytes at `offset`; fewer at the end of the file.

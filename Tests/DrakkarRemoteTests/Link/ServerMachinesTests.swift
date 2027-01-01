@@ -74,6 +74,7 @@ struct ServerMachinesTests {
         )
         var kit = ServerKit(
             build: build,
+            macName: "Mac",
             makeSession: { _, _, prompts in
                 let session = FakeSession(
                     prompts: prompts,
@@ -119,7 +120,8 @@ struct ServerMachinesTests {
             agentProxy: nil,
             connectionsSync: source.map {
                 ConnectionsSyncRunner(machines: store, source: $0, activities: nil, debounce: .zero)
-            }
+            },
+            serverDevices: ServerDevicesRunner(machines: store)
         )
         store.keepServers(in: list) { [weak machines] saved, client in
             machines?.link(for: saved, client: client) ?? ServerMachines.noLink(named: saved.name)

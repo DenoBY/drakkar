@@ -73,7 +73,7 @@ struct CodexConversationTests {
         #expect(
             items == [
                 .prompt(text: "Look", date: Date(timeIntervalSince1970: 2)),
-                .attachment(label: "[Image]"), .attachment(label: "lint"),
+                .attachment(label: "[Image]", path: "/tmp/a.png"), .attachment(label: "lint"),
                 .answer(markdown: "Done."),
                 .notice(text: "Conversation compacted", isError: false),
             ]
@@ -88,6 +88,18 @@ struct CodexConversationTests {
             """#
         )
         #expect(items == [.prompt(text: "Old notes? → Archive", date: nil)])
+    }
+
+    @Test func anAnswerPastTheTurnIsSpelledAsTheWindowDoes() {
+        let answer = CodexQuestionReply.Answer(question: "Which color?", answer: "Red", call: "cd5bfe58a", place: 0)
+        let message = #"""
+            <send_user_message_question_reply>
+            [{"answer":"Red","question":"Which color?","questionItemId":"[\"request_user_input_async\",\"cd5bfe58a\",0]"}]
+            </send_user_message_question_reply>
+            """#
+        #expect(CodexQuestionReply([answer]).message == message)
+        #expect(CodexQuestionReply(message)?.answers == [answer])
+        #expect(CodexQuestionReply("Red") == nil)
     }
 
     @Test("Commands read as typed; one that only looks tells at what")

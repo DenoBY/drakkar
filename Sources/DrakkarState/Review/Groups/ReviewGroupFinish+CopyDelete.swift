@@ -172,7 +172,14 @@ extension ReviewGroupFinish {
                 store.workspacesChanged()
             }
             notice = nil
-            if !finish.report(part.result, name: "\(row.name) in \(part.repository)", target: part.base, undo: nil) {
+            let went = finish.report(
+                part.result,
+                name: "\(row.name) in \(part.repository)",
+                target: part.base,
+                byAgent: false,
+                undo: nil
+            )
+            if !went {
                 gone = false
                 break
             }
@@ -184,11 +191,12 @@ extension ReviewGroupFinish {
             // A branch that stays is told with the Undo of the whole copy.
             var title = "\(row.name) deleted"
             var detail = ""
-            if case .deleted(let said, let more, _, _, _)? = told { (title, detail) = (said, more) }
+            var kind = DeletedKind.byUser
+            if case .deleted(let said, let more, let how, _, _)? = told { (title, detail, kind) = (said, more, how) }
             notice = .deleted(
                 title: title,
                 detail: detail,
-                teardownFailed: false,
+                kind: kind,
                 output: nil,
                 undo: app.trash.holds(batch) ? DeleteUndo(batch: batch, name: row.name) : nil
             )

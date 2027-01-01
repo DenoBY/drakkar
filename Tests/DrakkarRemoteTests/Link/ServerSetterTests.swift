@@ -372,6 +372,42 @@ struct ServerSetterTests {
         await remote.stop()
     }
 
+    @Test("Continue of Install waits until the server tells who is signed in there, but not for ever")
+    func continueWaitsForWhoIsSignedIn() async throws {
+        for answersInTime in [true, false] {
+            let answers = Latch()
+            await host.hold("agentSetup.auth.status", until: answers)
+            try await host.answer(
+                "agentSetup.auth.status",
+                with: AgentAuthStatus(method: .oauthToken, signedIn: true)
+            )
+            let told = SetupTold()
+            let setter = try setter(delegate: told)
+            if !answersInTime { setter.signInLookLimit = .milliseconds(50) }
+            let model = setter.makeModel()
+            model.confirm()
+            #expect(await eventually { model.isInstalled })
+            if answersInTime {
+                #expect(!model.canConfirm)
+                #expect(setter.makeModel().isLookingAtSignIns)
+                setter.model = model
+                answers.open()
+                #expect(await eventually { model.canConfirm })
+                model.confirm()
+                #expect(model.step == .signIn(.claude) && model.shownSignIn?.choosesWay == false)
+            } else {
+                #expect(await eventually { model.canConfirm })
+                model.confirm()
+                #expect(model.step == .signIn(.claude) && model.shownSignIn?.choosesWay == true)
+                answers.open()
+                #expect(await eventually { model.shownSignIn?.choosesWay == false })
+            }
+            #expect(told.kept.isEmpty && model.step == .signIn(.claude))
+            setter.close()
+        }
+        await remote.stop()
+    }
+
     @Test("The code of an account shows, and once it is entered the sign-in counts with nothing more to click")
     func aCodeEnteredSignsInByItself() async throws {
         let entered = Latch()

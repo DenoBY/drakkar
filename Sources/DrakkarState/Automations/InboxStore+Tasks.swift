@@ -403,7 +403,7 @@ extension InboxStore {
         root: String
     ) async {
         let id = item.id
-        let result = await project.startTaskWorkspace(title: request.title, prompt: request.prompt)
+        let result = await project.startTaskWorkspace(TaskWorkspace(title: request.title, prompt: request.prompt))
         // Re-check after await: the card may have been deleted, or removed with its automation's records.
         if endingTasks[id] != nil {
             endDeleted(id, startedIn: try? result.get().workspace, root: root)
@@ -492,12 +492,5 @@ extension InboxProject {
     /// The tab of a workspace that has its agent; the tab shown last may be a shell the user opened there.
     func agentTab(of workspace: WorkspaceModel) -> TabModel? {
         tabs(for: workspace).first { $0.agentPane != nil }
-    }
-}
-
-extension InboxStartedTask {
-    /// True while the task holds a place of its automation's Tasks at once: working, or waiting for the user.
-    var holdsPlace: Bool {
-        status == .working || status == .needsYou
     }
 }

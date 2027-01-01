@@ -265,10 +265,11 @@ struct DeleteWorkspacePinTests {
         let (disk, workspace) = (fixture.disk, fixture.workspace)
         try disk.write("work.txt", "work\n", in: workspace.path)
         try await disk.commitAll("work", in: workspace.path)
-        let branch = try #require(workspace.branch)
-        try await disk.git("merge", "--no-ff", "--quiet", "-m", "Merge work", branch, in: fixture.repo)
+        // Before the merge: the window checks the synced files by itself as soon as it sees one.
         try disk.write(Self.skill, "one\nmain's\nthree\n", in: fixture.repo)
         try disk.write(Self.skill, "one\nworkspace's\nthree\n", in: workspace.path)
+        let branch = try #require(workspace.branch)
+        try await disk.git("merge", "--no-ff", "--quiet", "-m", "Merge work", branch, in: fixture.repo)
         await fixture.project.refreshGit()
         let result = await fixture.deleteByName()
         refused(
@@ -293,7 +294,7 @@ struct DeleteWorkspacePinTests {
                 + "stays, as Drakkar's settings say."
         )
         #expect(!fixture.disk.exists(fixture.workspace.path))
-        guard case .deleted(let title, let detail, false, _, let undo?)? = fixture.review.notice else {
+        guard case .deleted(let title, let detail, .byAgent, _, let undo?)? = fixture.review.notice else {
             Issue.record("expected the deleted notice with Undo, got \(String(describing: fixture.review.notice))")
             return
         }

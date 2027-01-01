@@ -22,9 +22,8 @@ package struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
         self.empty = empty
     }
 
-    // The process's umask decides its mode: these files hold no secret.
     package var stored: VersionedFile<Value> {
-        VersionedFile(url: url, versions: versions, coding: VersionedFileCoding.readable.dates(.iso8601))
+        VersionedFile(url: url, versions: versions)
     }
 
     /// The file's value; a missing, unreadable, newer or older file gives the empty one, an older one left where it is

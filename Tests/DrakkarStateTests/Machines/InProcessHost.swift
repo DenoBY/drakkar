@@ -36,6 +36,7 @@ extension LocalHost {
     ///     for none.
     ///   - sleepHold: Keeps the Mac awake while the engine's agents work; by default one that never touches the
     ///     Mac's power state.
+    ///   - power: What powers the Mac; by default it does not tell.
     /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
     static func inProcess(
         processes: any ProcessRunner = SystemProcessRunner(),
@@ -56,14 +57,16 @@ extension LocalHost {
         connections: ConnectionStore? = nil,
         connectionBook: (any ConnectionsBook & ConnectionsBookEdits)? = nil,
         claudeSetup: ((any HostPlatform) -> ClaudeSetup)? = nil,
-        sleepHold: any SleepHold = FakeSleepHold()
+        sleepHold: any SleepHold = FakeSleepHold(),
+        power: (any PowerSource)? = nil
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
         let darwin = DarwinPlatform(
             processes: processes,
             trash: trash,
             watcher: FSEventsWatcher.counted,
-            sleepHold: sleepHold
+            sleepHold: sleepHold,
+            power: power
         )
         let platform: any HostPlatform =
             if terminals == nil, serverProbe == nil, watchesFolders {
@@ -192,6 +195,7 @@ private struct PartsInPlace: HostPlatform {
     func runningPrograms() -> Set<String>? { base.runningPrograms() }
     var removesWhatTrashRefuses: Bool { base.removesWhatTrashRefuses }
     var sleepHold: (any SleepHold)? { base.sleepHold }
+    var power: (any PowerSource)? { base.power }
 }
 
 /// Hands a hook server's hooks to the engine of an in-process host made after the server, keeping every event the

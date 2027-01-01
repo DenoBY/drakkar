@@ -16,7 +16,7 @@ import Foundation
 /// The project is a fresh git folder `drakkar` in a temporary directory, with real services except
 /// the session store. `DRAKKAR_HARNESS_STATE` picks a state: `list` (default), `rename`,
 /// `live` (the waiting session selected), `query` (`ghostty`), `branches` (the Branch menu open),
-/// `branch` (`main` picked in it), `empty`, `session` (the Session screen at prompt 2), `find`
+/// `branch` (`main` picked in it), `sdkmenu` (the Sessions menu open), `onlysdk` and `withoutsdk` (picked in it), `empty`, `session` (the Session screen at prompt 2), `find`
 /// (with `attach` found), `unfold`, `continue` (Continue pressed), `gitlog` (the Git log open
 /// under the list), `stars` (three favourites), `favourites` (the
 /// same with the Favourites toggle on), `nofavourites` (the toggle on, nothing starred), `notices`
@@ -136,7 +136,7 @@ final class SessionsHarness {
         hooks.install(parts)
         try? FileManager.default.removeItem(at: support.url)
         let isDemo = realRoot == nil
-        if isDemo, let preferences = Self.favourites(of: root, state: state) {
+        if isDemo, let preferences = Self.preferences(of: root, state: state) {
             try? PreferencesFile.write([preferences], in: support.url)
         }
         // The workspaces folder exists as in a real project: the temporary folder is under
@@ -165,13 +165,14 @@ final class SessionsHarness {
         }
     }
 
-    /// The starred sessions: Fix reattach, TerminalSurface protocol design, Port the session kitten.
-    private static func favourites(of root: URL, state: String) -> ProjectPreferences? {
+    private static func preferences(of root: URL, state: String) -> ProjectPreferences? {
         let starred = ["s1", "s12", "s17"]
         return switch state {
         case "stars": ProjectPreferences(root: root, favouriteSessions: starred)
         case "favourites": ProjectPreferences(root: root, favouriteSessions: starred, favouritesOnly: true)
         case "nofavourites": ProjectPreferences(root: root, favouritesOnly: true)
+        case "onlysdk": ProjectPreferences(root: root, sdkSessions: .only)
+        case "withoutsdk": ProjectPreferences(root: root, sdkSessions: .without)
         default: nil
         }
     }
@@ -196,13 +197,13 @@ final class SessionsHarness {
             if controls.contains(where: { $0.accessibilityLabel() == "View" }) { break }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        // Selects "Daemon: one pty per session", the fourth row without sdk sessions.
         if state != "live", !isReal {
             // The list takes the arrows only while it has the keyboard, which a window in the background never gave it.
             // Loading: the list got the keyboard as the mode came on screen and keeps it while the rows come.
             let list = views(of: NSView.self, in: window.contentView).first { $0.accessibilityRole() == .list }
             if let list, state != "loading" { window.makeFirstResponder(list) }
-            for _ in 0..<3 { send(key: "", modifiers: [], keyCode: Self.downArrow, in: window) }
+            let rowsAboveDaemonSession = 4
+            for _ in 0..<rowsAboveDaemonSession { send(key: "", modifiers: [], keyCode: Self.downArrow, in: window) }
         }
         // The row's buttons appear on the next turn of the run loop.
         try? await Task.sleep(for: .milliseconds(200))
@@ -214,8 +215,8 @@ final class SessionsHarness {
         case "rename": press("Rename", in: window)
         case "continue": press("Continue", in: window)
         case "query": type("ghostty", in: window)
-        case "branches": openFilterMenu("Branch", in: window)
-        case "agents": openFilterMenu("Agent", in: window)
+        case "branches", "agents", "sdkmenu":
+            openFilterMenu(["branches": "Branch", "agents": "Agent"][state] ?? "Sessions", in: window)
         case "branch":
             openFilterMenu("Branch", in: window)
             type("main", inMenuOf: window)

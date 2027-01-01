@@ -100,10 +100,13 @@ package protocol HostPlatform: Sendable {
     var sleepHold: (any SleepHold)? { get }
     /// Tells what closing the machine's lid does, `nil` for a machine that does not tell, such as a server.
     var lid: (any LidState)? { get }
+    /// Tells what powers the machine, `nil` for a machine that does not tell, such as a server.
+    var power: (any PowerSource)? { get }
     /// Tells which background shells of an agent serve, `nil` for a machine that cannot tell: an agent there waits for
     /// a shell that serves until it wakes or the user prompts it.
     var serverProbe: (any ServerProbe)? { get }
     var loopbackPeers: any LoopbackPeers { get }
+    var relay: any RelayNetwork { get }
     /// Whether the commands of the machine's automations can run in Claude Code's sandbox, looked at now; `nil` for a
     /// machine whose sandbox needs nothing it may lack, as a Mac.
     func sandboxCheck() async -> SandboxCheck?
@@ -159,9 +162,11 @@ extension HostPlatform {
     package var sleepHold: (any SleepHold)? { nil }
     /// Tells nothing of a lid.
     package var lid: (any LidState)? { nil }
+    package var power: (any PowerSource)? { nil }
     /// Cannot tell which shells serve.
     package var serverProbe: (any ServerProbe)? { nil }
     package var loopbackPeers: any LoopbackPeers { UnknownLoopbackPeers() }
+    package var relay: any RelayNetwork { NoRelayNetwork() }
     /// A Mac's sandbox is the system's own.
     package func sandboxCheck() async -> SandboxCheck? { nil }
 
@@ -177,6 +182,13 @@ package protocol LidState: Sendable {
     var current: MachineLid? { get }
 
     /// Yields each time a display or a power source comes or goes, which can change ``current``.
+    func changes() -> AsyncStream<Void>
+}
+
+package protocol PowerSource: Sendable {
+    var current: MachinePower? { get }
+
+    /// Yields each time ``current`` changed, as the charger comes or goes.
     func changes() -> AsyncStream<Void>
 }
 

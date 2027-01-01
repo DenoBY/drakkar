@@ -298,7 +298,7 @@ private struct Machine {
         mover = SessionMover(
             agents: [(.codex, codex)],
             folders: moves,
-            gates: MoveGates(),
+            gates: TurnGates<UUID>(),
             platform: DarwinPlatform(
                 processes: SystemProcessRunner(),
                 trash: { try FileManager.default.moveItem(at: $0, to: trash.appending(path: $0.lastPathComponent)) },

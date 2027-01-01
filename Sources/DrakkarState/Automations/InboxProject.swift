@@ -63,7 +63,7 @@ protocol InboxProjectTabs: AnyObject {
     func untilOpened() async
     func tab(for workspace: WorkspaceModel) -> TabModel?
     func activate(_ tab: TabModel)
-    func addTab(in path: URL, kind: AgentKind, start: AgentStart?, activating: Bool) -> TabModel
+    func addTab(in path: URL, kind: AgentKind, start: AgentStart?, activating: Bool, model: String?) -> TabModel
     func removePane(_ pane: PaneModel, from tab: TabModel)
     func close(_ tab: TabModel, answer: CloseAnswer, canReopen: Bool)
     func keepsRetiredPane(_ id: UUID) -> Bool
@@ -88,7 +88,8 @@ protocol InboxProjectCreations: AnyObject {
     func newChildWorkspacesOfInbox(
         parent: WorkspaceModel,
         requests: [ChildWorkspaceRequest],
-        checksAgentSetting: Bool
+        checksAgentSetting: Bool,
+        observer: ChildCreationObserver?
     ) async -> [ChildWorkspaceResult]
 }
 
@@ -96,13 +97,15 @@ extension WorkspaceCreation: InboxProjectCreations {
     func newChildWorkspacesOfInbox(
         parent: WorkspaceModel,
         requests: [ChildWorkspaceRequest],
-        checksAgentSetting: Bool
+        checksAgentSetting: Bool,
+        observer: ChildCreationObserver?
     ) async -> [ChildWorkspaceResult] {
         await newChildWorkspaces(
             parent: parent,
             requests: requests,
             checksAgentSetting: checksAgentSetting,
-            notifies: false
+            notifies: false,
+            observer: observer
         )
     }
 }

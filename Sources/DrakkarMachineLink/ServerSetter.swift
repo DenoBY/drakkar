@@ -113,6 +113,10 @@ package final class ServerSetter: MachineSetting {
     private var installItems: [InstallItem] = [] {
         didSet { model?.installItems = installItems }
     }
+    private var isLookingAtSignIns = false {
+        didSet { model?.isLookingAtSignIns = isLookingAtSignIns }
+    }
+    var signInLookLimit: Duration = .seconds(15)
     private var agents: [AgentKind] = []
     private var logins: [AgentKind: (id: UUID, task: Task<Void, Never>)] = [:]
     /// What of this Mac's settings of each agent stayed on the Mac at the last sync, by key, with why.
@@ -175,6 +179,7 @@ package final class ServerSetter: MachineSetting {
         model.commitEmail = mac.commitEmail
         model.projects = mac.projects
         model.installItems = installItems
+        model.isLookingAtSignIns = isLookingAtSignIns
         self.model = model
         return model
     }
@@ -307,6 +312,8 @@ package final class ServerSetter: MachineSetting {
     /// Gives the server its proxy, installs `agents` through it one after another, and goes on to the sign-ins and git
     /// once one is in.
     private func installAndGoOn(_ agents: [AgentKind]) async {
+        isLookingAtSignIns = true
+        defer { isLookingAtSignIns = false }
         // The downloads and the sign-ins go through the server's proxy.
         await giveProxy()
         var isAnyIn = false
@@ -411,7 +418,13 @@ package final class ServerSetter: MachineSetting {
 
     /// Shows the sign-ins the server has; without one, asks the account's page of the first ahead.
     private func lookAtSignIns() async {
+        let limit = Task { [weak self, signInLookLimit] in
+            guard (try? await Task.sleep(for: signInLookLimit)) != nil else { return }
+            self?.isLookingAtSignIns = false
+        }
         for agent in agents { await lookAtSignIn(of: agent) }
+        limit.cancel()
+        isLookingAtSignIns = false
         guard let first = model?.steps.lazy.compactMap(\.signInAgent).first, let signIn = model?.signIn(of: first),
             signIn.choosesWay,
             signIn.way?.paste != nil

@@ -15,11 +15,11 @@ package struct MacConnectionReads: Sendable {
     }
 
     /// The plain secrets the agents of `target` start with, by variable, as ``MacConnectionsBook`` gives them.
-    package func agentEnvironment(for target: ConnectionTarget, in snapshot: ConnectionsSnapshot) async
-        -> [String: String]
-    {
-        await MacConnectionsBook.environment(for: target, in: snapshot, secrets: config.secrets)
+    package func agentEnvironment(for target: ConnectionTarget) async -> [String: String] {
+        await MacConnectionsBook.environment(for: target, in: config.snapshot(), secrets: config.secrets)
     }
+
+    package func snapshot() async -> ConnectionsSnapshot { await config.snapshot() }
 
     /// The values of the secrets of `connection`, by their names.
     ///

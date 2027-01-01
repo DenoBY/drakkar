@@ -33,6 +33,8 @@ package protocol AgentDefinition: Sendable {
     /// Whether a text typed at its prompt is always a message: a letter answers the question of an agent that says no,
     /// so Drakkar's own texts go to it through its adapter's courier.
     var takesTypedText: Bool { get }
+    /// Whether Esc in the middle of its turn has it take the messages that wait at once; one that says no keeps them.
+    var sendsQueueOnceInterrupted: Bool { get }
     /// What of Drakkar it works with beyond a tab of this Mac; screens offer it nowhere else.
     var abilities: Set<AgentAbility> { get }
     /// What a server needs for it and how it signs in there; `nil` for an agent that runs on no server.

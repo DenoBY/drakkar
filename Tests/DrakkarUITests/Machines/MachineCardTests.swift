@@ -71,6 +71,7 @@ struct MachineCardTests {
         model.confirm()
         model.confirm()
         model.signedIn(.claude, AgentSignedIn(account: "me@example.com", method: .account))
+        model.confirm()
         for index in 1...8 { model.accessChecked("git\(index).example.org", .denied("Permission denied (publickey).")) }
         #expect(model.step == .git)
         let natural = NSHostingView(rootView: MachineSetupView(model: model)).fittingSize.height

@@ -156,6 +156,7 @@ extension WorkspaceCreation {
                 branchType: ChildWorkspaceNaming.branchType(request.type, offered: app?.settings.branchTypes ?? []),
                 branchName: ChildWorkspaceNaming.name(request.name, task: request.task),
                 agent: request.agent,
+                model: request.model,
                 projects: projects,
                 task: request.task,
                 parent: parent.isMain ? nil : parent.path,
@@ -163,7 +164,8 @@ extension WorkspaceCreation {
                 createdBy: .agent,
                 requester: requester,
                 startsWithTask: true,
-                backlogTask: request.backlogTask
+                backlogTask: request.backlogTask,
+                device: request.device
             )
         )
     }
@@ -192,7 +194,8 @@ extension WorkspaceCreation {
                         name: name,
                         branch: branch,
                         path: folder,
-                        waitsForApproval: setups.groupSetupNeedsApproval(request)
+                        waitsForApproval: setups.groupSetupNeedsApproval(request),
+                        groupID: pending.first { $0.addedFolder == folder }?.workspaceID
                     )
                 )
             }

@@ -51,8 +51,6 @@ struct WindowCall: Sendable {
 /// its lifetime or once its client went, gets `callForgotten`. A trial reports that it still runs, and again once it is
 /// made: its apply is kept until then (`SettingsTools+Trials`), and so are the children of `create_workspaces` until
 /// the window tells how each got on (`WorkspaceCreations+Window`).
-///
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class ToolApplies {
     /// How long an apply waits for its window's report, and an answer is kept for a repeat of the report.
     var lifetime: Duration = .seconds(600)
@@ -128,12 +126,12 @@ final class ToolApplies {
         engine.trialsClientGone(origin)
     }
 
-    /// Forgets the applies and answers past their lifetime; a trial's apply waits for its window however long the trial
-    /// runs, and the children of `create_workspaces` however long their creations take.
     func forgetLost(_ apply: UUID) {
         pending[apply] = nil
     }
 
+    /// Forgets the applies and answers past their lifetime; a trial's apply waits for its window however long the trial
+    /// runs, and the children of `create_workspaces` however long their creations take.
     private func forgetOld() {
         let now = ContinuousClock.now
         let kept = lifetime

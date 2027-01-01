@@ -32,6 +32,8 @@ extension HostDeletes {
         case .purged(let purge):
             // A purge the server ran by itself ends the Undo of its Deletes here too.
             workspaceTrash.trash.took(purge)
+        case .restored(let restored):
+            await delegate?.takeRestored(restored, on: host)
         case .delete(.ended(let ended)):
             // Only the place whose Review asked takes it.
             for place in placeStores where place.services.server?.id == host {

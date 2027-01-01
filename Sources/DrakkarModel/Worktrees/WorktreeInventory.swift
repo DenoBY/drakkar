@@ -29,6 +29,14 @@ package struct Inventory: Sendable, Hashable, Codable {
         self.gitdirs = gitdirs
         self.madeAt = madeAt
     }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        entries = try container.decodeEach(ClassifiedWorktree.self, forKey: .entries)
+        nestedByCopy = try container.decode([URL: [String]].self, forKey: .nestedByCopy)
+        gitdirs = try container.decode([URL: URL].self, forKey: .gitdirs)
+        madeAt = try container.decode([URL: Date].self, forKey: .madeAt)
+    }
 }
 
 /// Lists and classifies the worktrees of a repository on its machine, and forgets one whose folder is gone.

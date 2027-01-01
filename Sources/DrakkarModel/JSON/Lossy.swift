@@ -16,6 +16,15 @@ package struct Lossy<Value: Decodable>: Decodable {
     }
 }
 
+extension Lossy: Sendable where Value: Sendable {}
+
+extension Lossy: Encodable where Value: Encodable {
+    package func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(value)
+    }
+}
+
 extension KeyedDecodingContainer {
     /// The list under `key` without the entries that cannot be read.
     package func decodeEach<Value: Decodable>(_ type: Value.Type, forKey key: Key) throws -> [Value] {

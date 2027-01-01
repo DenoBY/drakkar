@@ -1,4 +1,5 @@
 import DrakkarHost
+import Synchronization
 
 package struct CodexSocketDialer: CodexServerDialing {
     package init() {}
@@ -8,8 +9,17 @@ package struct CodexSocketDialer: CodexServerDialing {
     }
 }
 
-private struct CodexSocketLink: CodexByteLink {
-    let transport: SocketTransport
+private final class CodexSocketLink: CodexByteLink {
+    private let transport: SocketTransport
+    private let isClosed = Atomic(false)
+
+    init(transport: SocketTransport) {
+        self.transport = transport
+    }
+
+    deinit {
+        close()
+    }
 
     func write(_ bytes: [UInt8]) async throws { try await transport.send(bytes) }
 
@@ -19,6 +29,7 @@ private struct CodexSocketLink: CodexByteLink {
     }
 
     func close() {
-        Task { await transport.close() }
+        guard !isClosed.exchange(true, ordering: .acquiringAndReleasing) else { return }
+        Task { [transport] in await transport.close() }
     }
 }

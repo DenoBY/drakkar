@@ -77,8 +77,7 @@ extension AgentRuns {
         // Read the panes after the await: one may have started or exited meanwhile.
         let panes = appWindows.projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
         let inPane = panes.contains { other in
-            other !== pane && other.kind.isAgent && other.sessionID == session && other.exit == nil
-                && (other.command != nil || other.isStarting)
+            other !== pane && other.kind.isAgent && other.sessionID == session && other.hasProgram
         }
         // The agent of a pane Drakkar just closed may still be on its way out.
         let elsewhere = live.contains { $0.sessionID == session && stoppedAgents[$0.pid] != session }
@@ -127,7 +126,8 @@ extension AgentRuns {
                         directory: pane.directory,
                         profile: .clean(permissionMode: self.settings.scratch[permissionModeOf: pane.kind]),
                         asksTrust: true,
-                        secrets: secrets
+                        secrets: secrets,
+                        model: pane.launch.model
                     )
                 )
             }
@@ -159,7 +159,8 @@ extension AgentRuns {
                     additionalDirectories: project.worktrees.additionalDirectories(of: tab),
                     flowFolders: flowFolders,
                     asksTrust: project.workspace(of: tab).record.createdBy == .user,
-                    secrets: secrets
+                    secrets: secrets,
+                    model: pane.launch.model
                 ),
                 environment: project.worktrees.workspaceEnvironment(of: tab)
             )
@@ -229,6 +230,8 @@ extension AgentRuns {
                     in: startPlace.place
                 )
             else {
+                // Restart must not fail on a model the agent refuses.
+                pane.launch.model = nil
                 cannotLaunchAgent(in: pane, start: start)
                 return
             }
@@ -240,7 +243,7 @@ extension AgentRuns {
             }
             pane.launch.unlaunched = nil
             pane.launch.unready = nil
-            await openTerminal(of: launch, in: pane, start: start, environment: startPlace.environment)
+            await openTerminal(of: launch, in: pane, start: start, at: startPlace)
         }
         scheduleSave()
     }
@@ -251,12 +254,12 @@ extension AgentRuns {
     ///   - launch: The agent's program as its launcher made it.
     ///   - pane: The pane.
     ///   - start: What it runs, for a Restart when the host cannot start it.
-    ///   - environment: What the pane's place adds to the launcher's variables.
+    ///   - place: Where it runs, which adds to the launcher's variables.
     private func openTerminal(
         of launch: AgentLaunch,
         in pane: PaneModel,
         start: AgentStart,
-        environment: [String: String]
+        at place: AgentStartPlace
     ) async {
         // A start begun meanwhile, such as a Restart, takes the pane: this one's answer is dropped then.
         let attempt = UUID()
@@ -273,11 +276,12 @@ extension AgentRuns {
                     cwd: launch.workingDirectory.path(percentEncoded: false),
                     command: [launch.executable.path(percentEncoded: false)] + launch.arguments,
                     commandLine: launch.commandLine,
-                    environment: launch.environment.merging(environment) { _, own in own },
+                    environment: launch.environment.merging(place.environment) { _, own in own },
                     size: TerminalSize(grid: pane.terminalGrid),
                     placement: placement,
                     withPrompt: pane.startsWithPrompt,
-                    liveSourceAddress: launch.liveSourceAddress
+                    liveSourceAddress: launch.liveSourceAddress,
+                    endsWhenIdle: place.place.profile.endsWhenIdle
                 )
             )
         } catch {
@@ -308,6 +312,7 @@ extension AgentRuns {
             directory: direct.cwd.map { URL(filePath: $0, directoryHint: .isDirectory) } ?? launch.workingDirectory,
             environment: direct.environment
         )
+        pane.launch.model = nil
         pane.generation += 1
     }
 

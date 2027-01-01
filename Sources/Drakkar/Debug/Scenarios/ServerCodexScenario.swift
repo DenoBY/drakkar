@@ -31,6 +31,7 @@ enum ServerCodexScenario {
             "Sources/DrakkarState/Project/Places/ProjectMachineAgents.swift",
             "Sources/Drakkar/MacAgentPrograms.swift",
             "Scripts/fake-codex.py",
+            "Tests/DrakkarHostTests/Fixtures/linux-host/scenario.Dockerfile",
         ),
         summary:
             "Codex and Claude on a Docker server: Requirements offers both, each has its sign-in; OpenAI refuses the "
@@ -188,6 +189,7 @@ enum ServerCodexScenario {
             store.knownProjects.addPlace(place, toProjectAt: repo)
         }
         let project = try s.ui.project(at: repo)
+        try await CodexTabScenario.waitUntilFound(.codex, s: s)
         try await s.step("Click + of the tab strip", within: .seconds(30)) {
             try s.user.press(try s.ui.tabStrip(in: window).newTab)
         } expect: {

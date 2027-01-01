@@ -56,13 +56,16 @@ struct SSHIntegrationTests {
         _ host: String,
         port: Int? = nil,
         command: RemoteCommand = DockerSSHServer.command,
+        aliveInterval: Int? = nil,
         answer: @escaping @Sendable (AskpassPrompt) -> AskpassAnswer = { _ in .cancel }
     ) throws -> SSHConnection {
         let prompts = prompts
+        var options = server.options
+        if let aliveInterval { options.serverAliveInterval = aliveInterval }
         return SSHConnection(
             target: try SSHTarget(host: host, port: port),
             command: command,
-            options: server.options,
+            options: options,
             directory: folder.directory,
             askpass: askpass,
             prompts: { prompt in
@@ -340,6 +343,24 @@ struct SSHIntegrationTests {
         }
         silence.cancel()
         #expect(try await remote.client.call(.echo, Echo(text: "alive")) == Echo(text: "alive"))
+        await remote.stop()
+    }
+
+    @Test func controlConnectionOfADeadNetworkIsNotWaitedForAfterAChangeOfNetwork() async throws {
+        let longerThanTheTest = 3600
+        let link = try connection(DockerSSHServer.keyHost, aliveInterval: longerThanTheTest)
+        let events = TestSystemEvents()
+        let remote = RemoteHostClient(client: Self.client(), link: link, systemEvents: events)
+        await remote.start()
+        #expect(await eventually { if case .online = await remote.status { true } else { false } })
+        let socket = try controlSocket(of: DockerSSHServer.keyHost)
+        let control = try #require(await SSHConnection.controlProcess(at: socket, ssh: server.options.executable))
+        try await server.goSilent()
+        events.send(.networkChanged)
+        let hasGone = await eventually { kill(control, 0) != 0 }
+        try await server.answerAgain()
+        #expect(hasGone)
+        #expect(await eventually { if case .online = await remote.status { true } else { false } })
         await remote.stop()
     }
 

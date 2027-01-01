@@ -45,6 +45,10 @@ package protocol SessionStore: Sendable {
     /// writes it on the first prompt), and ends when the file is deleted or the iteration ends.
     func followTranscript(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<[TranscriptItem], any Error>
 
+    /// Streams the transcript of a live session as ``followTranscript(at:of:)`` does, but a long one by its end first
+    /// and whole once it is read.
+    func followFromEnd(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<TranscriptReading, any Error>
+
     /// Running agent processes; those that are gone are left out.
     func liveSessions() async -> [AgentPresence]
 
@@ -78,6 +82,21 @@ package protocol SessionStore: Sendable {
 }
 
 extension SessionStore {
+    package func followFromEnd(at file: URL, of agent: AgentKind) -> AsyncThrowingStream<TranscriptReading, any Error> {
+        let transcripts = followTranscript(at: file, of: agent)
+        return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let follow = Task {
+                do {
+                    for try await items in transcripts { continuation.yield(TranscriptReading(items: items)) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in follow.cancel() }
+        }
+    }
+
     package func saveIndex() async {}
 
     package func title(of session: AgentSession, in directory: URL) async -> SessionTitle? { nil }

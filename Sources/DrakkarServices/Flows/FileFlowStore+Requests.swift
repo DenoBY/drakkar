@@ -14,6 +14,7 @@ extension FileFlowStore {
         case v2
 
         static let kind = DataFileKind.userData
+        static let readsOldCopies = true
 
         /// Drops the requests: a change of a line of the format before says nothing of today's line.
         ///

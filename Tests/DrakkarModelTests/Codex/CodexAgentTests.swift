@@ -111,6 +111,17 @@ struct CodexAgentTests {
         )
     }
 
+    @Test(arguments: [("gpt-6-luna", true), ("-c", false), ("", false)])
+    func aChosenModelIsTheServersAndNeverAnOption(_ model: String, isTaken: Bool) throws {
+        var request = request(.request(prompt: "Hi"), .clean(permissionMode: .manual))
+        let plain = try CodexAgent().command(for: request).arguments
+        request.model = model
+        let words = try CodexAgent().command(for: request).arguments
+        let end = try #require(words.firstIndex(of: "--"))
+        #expect(words[..<end].contains(#"model="\#(model)""#) == isTaken)
+        #expect((words == plain) == !isTaken)
+    }
+
     private func request(
         _ start: AgentStart,
         _ profile: AgentLaunchProfile,

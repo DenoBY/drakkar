@@ -14,14 +14,18 @@ import DrakkarProtocol
 // workspace of several repositories is merged and deleted as one.
 extension WorkspaceTools {
     /// The Delete of `workspace` as the engine tells it with no client: its name, the project's preferences.
-    private func deleteRequest(
+    func deleteRequest(
         of workspace: ToolWorkspace,
         in project: ToolProject,
         caller: String,
         on engine: isolated some WorkspaceToolsEngine
     ) async -> WorkspaceDeleteRequest? {
         guard let layout = project.layout else { return nil }
-        var told = Self.told(name: workspace.name, preferences: await engine.preferences.entry(for: project.root))
+        var told = Self.told(
+            name: workspace.name,
+            preferences: await engine.preferences.entry(for: project.root),
+            by: engine.macSettings
+        )
         // The setups the engine and its clients run count as the window's would: the Delete refuses, naming them.
         let running = engine.runningSetups()
         told.runningSetups = running.mapValues(\.command)
@@ -36,7 +40,7 @@ extension WorkspaceTools {
     }
 
     /// Why a workspace the engine cannot place in its project's layout stays.
-    private static func notLaidOut(_ project: ToolProject) -> String {
+    static func notLaidOut(_ project: ToolProject) -> String {
         "Drakkar has not read the workspaces of \(project.name) since its host started. Try again in a moment."
     }
 
@@ -242,7 +246,8 @@ extension WorkspaceTools {
         agentID: String,
         on engine: isolated some WorkspaceToolsEngine
     ) async -> String {
-        let told = await engine.groupDeleteTold(of: record).group
+        var told = await engine.groupDeleteTold(of: record).group
+        told.branchChoice = .ifMerged
         let request = GroupDeleteRequest(group: record.id, caller: agentID, told: told)
         let params = GroupDeleteParams(request: request, id: UUID())
         let done = await engine.groupDelete(params, origin: "")
@@ -275,10 +280,11 @@ extension WorkspaceTools {
         agentID: String,
         on engine: isolated some WorkspaceToolsEngine
     ) async -> String {
-        guard let request = await deleteRequest(of: trial, in: project, caller: agentID, on: engine) else {
+        guard var request = await deleteRequest(of: trial, in: project, caller: agentID, on: engine) else {
             let report = AgentDelete(outcome: .refused(Self.notLaidOut(project)), workspace: trial.name)
             return report.answer(undo: EngineTrash.undoWindow)
         }
+        request.told.branchChoice = .ifMerged
         let params = WorkspaceDeleteParams(request: request, id: UUID())
         let done = await engine.deleteNow(params, origin: "")
         return Self.trialDeleted(done, named: trial.name)

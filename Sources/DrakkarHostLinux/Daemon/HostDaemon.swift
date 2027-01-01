@@ -31,6 +31,7 @@ package actor HostDaemon: HostDaemonControl {
     private let lockPath: String
     private let log: DrakkarLog
     private let sessions: SessionSupervisor
+    private let pastes: PastedFiles?
     private var server: UnixSocketServer?
     private var socketIdentity: FileIdentity?
     private var hooks: HookListener?
@@ -53,14 +54,13 @@ package actor HostDaemon: HostDaemonControl {
         lockPath = run + "/daemon.lock"
         self.log = log
         self.endProcess = endProcess
-        let files: String?
         do {
-            files = try folder.sessionFilesFolder()
+            pastes = PastedFiles(folder: URL(filePath: try folder.givenFilesFolder(), directoryHint: .isDirectory))
         } catch {
-            log.error("The sessions' files cannot be kept, a paste is refused", error: error)
-            files = nil
+            log.error("Files for agents cannot be kept, a paste is refused", error: error)
+            pastes = nil
         }
-        sessions = SessionSupervisor(folder: run + "/sessions", files: files, log: log)
+        sessions = SessionSupervisor(folder: run + "/sessions", oldFiles: folder.oldSessionFilesFolder, log: log)
     }
 
     /// How long the daemon waits for the one it took over from to end, before it looks at what still runs.
@@ -148,7 +148,7 @@ package actor HostDaemon: HostDaemonControl {
             POSIX.closeDescriptor(lock)
             return 1
         }
-        let terminals = SessionTerminals(folder: folder, sessions: daemon.sessions, log: log)
+        let terminals = SessionTerminals(folder: folder, sessions: daemon.sessions, pastes: daemon.pastes, log: log)
         // The projects' preferences, backlogs and Review's notes, in the host's state shared by the home's machines.
         let storage = HostStorage.inFolder(URL(filePath: state, directoryHint: .isDirectory), log: platform.log)
         let served = makeEngine(hostId, platform.with(terminals: terminals), storage, daemon)
@@ -159,7 +159,7 @@ package actor HostDaemon: HostDaemonControl {
         Signals.handle([SIGTERM, SIGINT]) { _ in Task { await daemon.terminate() } }
         log.notice("The daemon of build \(build) serves.")
         for await transport in server.connections {
-            await engine.accept(transport)
+            await engine.accept(transport, from: .socket)
         }
         // The socket closed: the daemon gives way or stops, and ends its process once the caller has its answer.
         await daemon.serverClosed()
@@ -244,7 +244,9 @@ package actor HostDaemon: HostDaemonControl {
         let folder = folder
         let log = log
         await sessions.onEnd { _ = VersionCleanup.run(in: folder, log: log) }
+        await sessions.onNews { engine.queueTerminalNews($0) }
         await sessions.refresh()
+        await engine.waitForQueued()
         VersionCleanup.mark(in: folder, log: log)
         VersionCleanup.run(in: folder, log: log)
         // Marks the versions in use again while the daemon lives, and removes those other machines let go.

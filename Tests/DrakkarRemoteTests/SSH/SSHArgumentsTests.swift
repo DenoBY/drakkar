@@ -141,6 +141,9 @@ struct RemoteCommandTests {
         for build in ["", "../x", "a b", "1;rm", "$(id)", ".hidden"] {
             #expect(throws: RemoteCommandError(build: build)) { try RemoteCommand.hostProxy(build: build) }
             #expect(throws: RemoteCommandError(build: build)) { try RemoteCommand.hostRestart(build: build) }
+            #expect(throws: RemoteCommandError(build: build)) {
+                try RemoteCommand.hostDevices(build: build, owner: "1a")
+            }
         }
     }
 
@@ -152,6 +155,7 @@ struct RemoteCommandTests {
         let home = try TempFolder()
         for command in [
             try RemoteCommand.hostProxy(build: "1.4.0-42"), try RemoteCommand.hostRestart(build: "1.4.0-42"),
+            try RemoteCommand.hostDevices(build: "1.4.0-42", owner: "1a"),
         ] {
             let run = try await runToEnd(shell, ["-c", command.line], environment: Self.environment(home))
             #expect(run.status == 127, "\(command.line)")
@@ -175,6 +179,11 @@ struct RemoteCommandTests {
             environment: Self.environment(home)
         )
         #expect(restart.status == 0 && restart.output == "daemon --replace --detach\n")
+        for forgetting in [false, true] {
+            let command = try RemoteCommand.hostDevices(build: "1.4.0-42", owner: "1a", forgetting: forgetting)
+            let devices = try await runToEnd(shell, ["-c", command.line], environment: Self.environment(home))
+            #expect(devices.output == "devices \(forgetting ? "--forget" : "--owner") 1a\n")
+        }
     }
 
     static func environment(_ home: TempFolder) -> [String: String] {

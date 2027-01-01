@@ -23,8 +23,41 @@ package struct Capability: RawRepresentable, Codable, Hashable, Sendable {
         self.rawValue = rawValue
     }
 
-    /// The capabilities of this build: version 1 needs none.
+    /// The capabilities of a client of this build: version 1 needs none.
     package static let current: Set<Capability> = []
+    /// The capabilities of a host of this build.
+    ///
+    /// What only a host can do a client reads in its handshake, not in ``Compatibility``, which keeps what both
+    /// announce.
+    package static let ofHost: Set<Capability> = [
+        .pendingAsks, .terminalControl, .projects, .conversations, .changes, .agentActions, .limits,
+        .pastedFiles, .inboxRows, .workspaceMenu, .agentWorktrees, .openTabs, .workspaceSetups, .push,
+        .terminalTail, .firstFiles, .queueSend, .keptFiles,
+    ]
+
+    /// The host tells what its agents ask on the topic `pendingAsks` and takes answers.
+    ///
+    /// No client announces it: whose answers a host takes goes by the connection, never by a client's word.
+    package static let pendingAsks = Capability(rawValue: "pendingAsks")
+    package static let terminalControl = Capability(rawValue: "terminalControl")
+    package static let projects = Capability(rawValue: "projects")
+    package static let conversations = Capability(rawValue: "conversations")
+    package static let changes = Capability(rawValue: "changes")
+    package static let agentActions = Capability(rawValue: "agentActions")
+    package static let limits = Capability(rawValue: "limits")
+    /// `terminal.paste.upload` works on every machine, not only on a server.
+    package static let pastedFiles = Capability(rawValue: "pastedFiles")
+    package static let inboxRows = Capability(rawValue: "inboxRows")
+    package static let workspaceMenu = Capability(rawValue: "workspaceMenu")
+    package static let agentWorktrees = Capability(rawValue: "agentWorktrees")
+    package static let openTabs = Capability(rawValue: "openTabs")
+    package static let workspaceSetups = Capability(rawValue: "workspaceSetups")
+    /// The host sends notifications to paired devices, once they say of what (`push.settings`).
+    package static let push = Capability(rawValue: "push")
+    package static let terminalTail = Capability(rawValue: "terminalTail")
+    package static let firstFiles = Capability(rawValue: "firstFiles")
+    package static let queueSend = Capability(rawValue: "queueSend")
+    package static let keptFiles = Capability(rawValue: "keptFiles")
 }
 
 /// Wall-clock time on the wire: whole milliseconds since 1970, the same on every platform.
@@ -35,9 +68,10 @@ package struct Timestamp: RawRepresentable, Codable, Hashable, Comparable, Senda
         self.rawValue = rawValue
     }
 
-    /// The time of `date`, to the millisecond.
+    /// The time of `date`, to the millisecond; the first or last there is for one past them.
     package init(_ date: Date) {
-        rawValue = Int64((date.timeIntervalSince1970 * 1000).rounded())
+        let milliseconds = (date.timeIntervalSince1970 * 1000).rounded()
+        rawValue = Int64(exactly: milliseconds) ?? (milliseconds < 0 ? .min : .max)
     }
 
     /// The time as a `Date`.

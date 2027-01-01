@@ -28,6 +28,7 @@ struct LaunchEnvironment {
     /// False keeps the speakers out of it, notices going on as ever: no notification sound and no terminal bell.
     var playsSounds = true
     var sinceLastInput: @Sendable () -> Duration = MacInput.sinceLast
+    var nextInput: @Sendable () async -> Void = MacInput.next
     /// Variables set on the app's process before the shell environment is read, so the resolving shell
     /// and every pane's shell inherit them; empty for the user's launch.
     var processVariables: [String: String] = [:]
@@ -41,8 +42,12 @@ struct LaunchEnvironment {
     var connectionsKeychain: any KeychainStore = SystemKeychain.connections(interaction: .allowed)
     /// Where the passwords of the agents' proxies go: the user's Keychain, or a scenario's memory.
     var proxyKeychain: any KeychainStore = SystemKeychain.proxies(interaction: .allowed)
+    var devicesKeychain: any KeychainStore = SystemKeychain.devices(interaction: .allowed)
+    /// Where paired devices reach this Mac: `nil` for the real relay, a scenario's own rooms in memory.
+    var relay: (any RelayNetwork)?
     /// How long a dialog that reads what it shows, such as Push, waits for it before it opens still reading.
     var dialogGrace = DialogOpening.grace
+    var turnTimings = AgentTurnTimings()
     #if DEBUG
         /// The official build's version, updater and data folder as the website's pictures show them; `nil` shows the
         /// build it is.
@@ -51,6 +56,8 @@ struct LaunchEnvironment {
         var playedUpdates: (updater: any AppUpdater, version: String)?
         /// The browser that takes the pages Drakkar opens, a sign-in's among them; `nil` for the user's browser.
         var browser: ScenarioBrowser?
+        var idleLimit: ScenarioIdleLimit?
+        var scenarioRelay: ScenarioRelay?
     #endif
 
     /// The user's launch on the data folder `folder`.
@@ -70,6 +77,8 @@ struct LaunchEnvironment {
             // Without a trailing slash, as a shell spells HOME.
             let homePath = root.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
             let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
+            let idleLimit = ScenarioIdleLimit()
+            let relay = ScenarioRelay()
             return LaunchEnvironment(
                 folder: scenarioFolder(root: root),
                 homes: SandboxHomes(root: home),
@@ -79,6 +88,7 @@ struct LaunchEnvironment {
                 activatesApp: false,
                 playsSounds: false,
                 sinceLastInput: { .zero },
+                nextInput: {},
                 // zsh reads its startup files and history from `ZDOTDIR`, the rest of the shell from `HOME`:
                 // neither the user's rc files nor their history are touched. Panes run zsh whatever the developer's
                 // login shell is: only zsh's startup file puts the scenario's `HOME` back after `login(1)` set the
@@ -94,9 +104,14 @@ struct LaunchEnvironment {
                 gitTrash: { _ = try trash($0) },
                 connectionsKeychain: ThrowawayKeychain(),
                 proxyKeychain: ThrowawayKeychain(),
+                devicesKeychain: ThrowawayKeychain(),
+                relay: relay.network,
                 // A dialog opens once read even on a Mac under load, as a scenario checks it never grows; the grace
                 // itself is a unit test's.
-                dialogGrace: .seconds(10)
+                dialogGrace: .seconds(10),
+                turnTimings: idleLimit.timings,
+                idleLimit: idleLimit,
+                scenarioRelay: relay
             )
         }
     #endif

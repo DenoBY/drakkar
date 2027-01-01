@@ -223,6 +223,10 @@ package final class ProjectStore: Identifiable {
             unstarred: Set(preferences.unstarredBranches)
         )
         if gitState.branchFavourites != favourites { gitState.branchFavourites = favourites }
+        for workspace in model.workspaces where !workspace.isMain {
+            let name = preferences.workspaceNames[PathKey.normalized(workspace.path)]
+            if workspace.displayName != name { workspace.rename(name) }
+        }
     }
 
     /// Changes what is kept about the project, starting from the saved entry.
@@ -307,6 +311,12 @@ package final class ProjectStore: Identifiable {
         return copies.first { $0.path == path } ?? groups.groupWorkspace(withMemberAt: path)
     }
 
+    /// The workspace at `path` as its machine spells it, which may be other than the lists do (`/private/var/…`).
+    func workspace(spelledAnyWay path: URL) -> WorkspaceModel? {
+        let key = PathKey.normalized(path)
+        return workspace(at: path) ?? copies.first { PathKey.normalized($0.path) == key }
+    }
+
     /// See ``ProjectModel/copies``.
     var copies: [WorkspaceModel] { model.copies }
 
@@ -368,9 +378,15 @@ package final class ProjectStore: Identifiable {
         rowLine(for: workspace).tip
     }
 
-    private func rowLine(for workspace: WorkspaceModel) -> WorkspaceNote {
+    /// ``rowNote(for:)`` as its row reads once a setup ended there, without the command of one that runs: for clients
+    /// that are told no commands.
+    func noteWithoutCommands(for workspace: WorkspaceModel) -> String {
+        setups.status(at: workspace.path)?.rowNote ?? rowLine(for: workspace, namesCommand: false).text
+    }
+
+    private func rowLine(for workspace: WorkspaceModel, namesCommand: Bool = true) -> WorkspaceNote {
         guard setupNote(for: workspace) == nil, let stopped = workspace.stoppedOperation else {
-            return noteNamingAgent(for: workspace, inRow: true)
+            return noteNamingAgent(for: workspace, inRow: true, namesCommand: namesCommand)
         }
         return WorkspaceNote(agent: nil, text: Self.operationNote(stopped))
     }
@@ -381,9 +397,11 @@ package final class ProjectStore: Identifiable {
         noteNamingAgent(for: workspace, inRow: false)
     }
 
-    private func noteNamingAgent(for workspace: WorkspaceModel, inRow: Bool) -> WorkspaceNote {
+    private func noteNamingAgent(for workspace: WorkspaceModel, inRow: Bool, namesCommand: Bool = true)
+        -> WorkspaceNote
+    {
         let plain = { (text: String) in WorkspaceNote(agent: nil, text: text) }
-        if let note = setupNote(for: workspace) { return plain(note) }
+        if let note = setupNote(for: workspace, namesCommand: namesCommand) { return plain(note) }
         let own = tabs(for: workspace)
         if own.count > 1 { return note(forTabs: own, of: workspace, inRow: inRow) }
         let noTab = plain(workspace.isMerged ? "No tab open · merged" : "No tab open · click to open")
@@ -423,15 +441,18 @@ package final class ProjectStore: Identifiable {
 
     /// The second line of a workspace row while it is made, set up or brought to the full setup: `creating…`,
     /// `setting up · uv sync`, `full setup…`; `nil` otherwise.
-    private func setupNote(for workspace: WorkspaceModel) -> String? {
+    private func setupNote(for workspace: WorkspaceModel, namesCommand: Bool = true) -> String? {
+        let settingUp = { (command: String) in
+            command.isEmpty || !namesCommand ? "setting up" : "setting up · \(command)"
+        }
         if let creating = creations.pending.first(where: { $0.name == workspace.folderName }) { return creating.note }
         if let command = setups.running[PathKey.normalized(workspace.path)] {
-            return command.isEmpty ? "setting up" : "setting up · \(command)"
+            return settingUp(command)
         }
         // A setup its server runs itself, for an agent there: the same words as the window's own.
         if let server = setups.serverSetup(at: workspace.path) {
             if server.isFull { return "full setup…" }
-            return server.command.isEmpty ? "setting up" : "setting up · \(server.command)"
+            return settingUp(server.command)
         }
         if let group = setups.groupSetupNote(at: workspace.path) { return group }
         // The agent runs on during a full setup: its "needs you" comes first.
@@ -475,6 +496,10 @@ package final class ProjectStore: Identifiable {
         model.status(of: workspace)
     }
 
+    package var mainRowName: String { multiRepoRootRow == nil ? mainName : project.name }
+
+    package var mainRowNote: String { multiRepoRootRow?.note ?? mainNote }
+
     /// The second line of the main row: `uncommitted · 2 tabs`; untracked files alone do not count.
     ///
     /// A single tab is folded into the row, which then says the state alone: `uncommitted`, or nothing.
@@ -498,6 +523,7 @@ package final class ProjectStore: Identifiable {
     func layout() -> ProjectLayout {
         if let saved = tabState.layoutToRestore { return saved }
         let diffs = tabState.diffLayouts
+        let awaited = creations.awaitedAgents
         return ProjectLayout(
             root: project.root,
             workspaces: tabState.workspaceLayouts(),
@@ -509,7 +535,8 @@ package final class ProjectStore: Identifiable {
             places: places.savedLayouts(),
             shownPlace: places.savedShown?.rawValue,
             diffs: diffs.tabs.isEmpty ? nil : diffs.tabs,
-            selectedDiff: diffs.selected
+            selectedDiff: diffs.selected,
+            awaitedAgents: awaited.isEmpty ? nil : awaited
         )
     }
 
@@ -524,6 +551,7 @@ package final class ProjectStore: Identifiable {
         tabState.layoutToRestore = nil
         places.restore(layout)
         tabState.restoreTabs(layout, startingPanes: startingPanes)
+        creations.restore(layout.awaitedAgents ?? [])
         viewState.reviewPosition = layout.review
         let isServerPlaceOfATab = places.home != nil
         if !isServerPlaceOfATab { viewState.restoreRightPanels(layout.rightPanels) }

@@ -16,6 +16,7 @@ protocol WorkspaceCreationApp: AnyObject {
     var preferencesApp: any SavedPreferencesApp { get }
     /// Deleted workspaces waiting in this Mac's trash.
     var trash: TrashKeeper { get }
+    func scheduleSave()
 }
 
 extension AppStore: WorkspaceCreationApp {}
@@ -26,6 +27,7 @@ extension AppStore: WorkspaceCreationApp {}
 protocol WorkspaceCreationDelegate: AnyObject {
     var dialog: ProjectDialog? { get set }
     var notice: ProjectNotice? { get set }
+    var isPlaceLive: Bool { get }
     func workspace(at path: URL) -> WorkspaceModel?
     func toolName(of workspace: WorkspaceModel) -> String
     func countBase(of parentPath: URL) -> String
@@ -92,7 +94,11 @@ package final class WorkspaceCreation {
     @ObservationIgnored var reservedChildNames: Set<String> = []
     /// The first prompt of the agent each new child workspace starts, by normalized path; taken when
     /// the agent starts, after the setup.
-    @ObservationIgnored var agentTasks: [String: AgentTask] = [:]
+    @ObservationIgnored var agentTasks: [String: AgentTask] = [:] {
+        didSet { app?.scheduleSave() }
+    }
+    @ObservationIgnored var awaitedToRestore: [AwaitedAgentRecord] = []
+    @ObservationIgnored var holdingRestored: Task<Void, Never>?
     /// The project the workspaces are made in.
     @ObservationIgnored weak var delegate: (any WorkspaceCreationDelegate)?
     /// The project's copies, tabs and services.
@@ -232,8 +238,11 @@ package final class WorkspaceCreation {
         guard request.startsWithTask, request.agent.isAgent, let task = request.task else { return }
         // The name the creator chose, which a fresh workspace's row also shows once its branch is read.
         agentTasks[PathKey.normalized(model.path)] = AgentTask(
+            agent: request.agent,
             prompt: task,
+            model: request.model,
             title: request.branchName ?? model.name,
+            device: request.device,
             workspace: model
         )
     }

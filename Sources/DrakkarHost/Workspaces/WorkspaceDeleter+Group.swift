@@ -294,21 +294,19 @@ extension WorkspaceDeleter {
             }
         }
         let result = await removeGroupPart(root, steps: plan, choice: choice, of: delete, batch: batch, undo)
-        if result.failedToRemove { await linkRootFilesAgain(of: delete) }
+        if result.failedToRemove { await linkRootFilesAgain(of: group, told: delete.told) }
         let part = GroupRemoval.Part(projectRoot: root.projectRoot, base: root.base, result: result, isRoot: true)
         return (.root, part)
     }
 
-    /// Puts back the links to the root's files in the folder of the workspace, which stayed.
-    private func linkRootFilesAgain(of delete: GroupDelete) async {
-        let group = delete.group
+    func linkRootFilesAgain(of group: WorkspaceGroup, told: GroupDeleteTold) async {
         let location = group.folder.deletingLastPathComponent().deletingLastPathComponent()
         do {
             _ = try await ownFolders.linkRootFiles(
                 group.root,
                 into: group.folder,
-                leaving: delete.told.rootProjects + [location],
-                preferences: delete.told.rootPreferences
+                leaving: told.rootProjects + [location],
+                preferences: told.rootPreferences
             )
         } catch {
             log.error("Linking the root's files again failed", error: error)

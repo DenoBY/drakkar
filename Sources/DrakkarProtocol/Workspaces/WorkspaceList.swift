@@ -13,18 +13,36 @@ package struct WorkspaceList: Codable, Hashable, Sendable {
     /// How far the work of each workspace an agent created in the project is, as the host's last count of what holds
     /// its agents found it; `nil` from a host that does not count them.
     package var work: [WorkspaceWorkStatus]?
+    /// The workspaces the user renamed; `nil` from a host that does not tell them.
+    package var renamed: [RenamedWorkspace]?
 
-    package init(inventory: Inventory, work: [WorkspaceWorkStatus]? = nil) {
+    package init(
+        inventory: Inventory,
+        work: [WorkspaceWorkStatus]? = nil,
+        renamed: [RenamedWorkspace]? = nil
+    ) {
         self.inventory = inventory
         self.work = work
+        self.renamed = renamed
     }
 
-    /// Work a newer host words in a way this client does not know, such as another phase, reads as none: the list
-    /// stays readable.
+    /// A worktree or work of a newer host this client cannot read, such as work in another phase, is left out.
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         inventory = try container.decode(Inventory.self, forKey: .inventory)
-        work = try? container.decodeIfPresent([WorkspaceWorkStatus].self, forKey: .work)
+        work = try container.decodeEachIfPresent(WorkspaceWorkStatus.self, forKey: .work)
+        renamed = try container.decodeEachIfPresent(RenamedWorkspace.self, forKey: .renamed)
+    }
+}
+
+package struct RenamedWorkspace: Codable, Hashable, Sendable {
+    /// Its folder as the inventory lists it.
+    package var workspace: URL
+    package var name: String
+
+    package init(workspace: URL, name: String) {
+        self.workspace = workspace
+        self.name = name
     }
 }
 

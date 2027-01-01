@@ -22,7 +22,7 @@ changed=$({
 } | sort -u) || exit 2
 integration=$(grep -rlE "$starts_programs" Tests --include='*Tests.swift' | sort)
 
-helper_types=$(printf '%s\n' "$changed" | grep -E '^Tests/(DrakkarTestSupport/|[^/]+/(.*/)?Support/).*\.swift$' |
+helper_types=$(printf '%s\n' "$changed" | grep -E '^Tests/(DrakkarTestSupport/|DrakkarRelayStandIns/|[^/]+/(.*/)?Support/).*\.swift$' |
     while IFS= read -r helper; do
         git show "$base:$helper" 2>/dev/null
         cat "$helper" 2>/dev/null

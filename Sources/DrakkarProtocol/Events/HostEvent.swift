@@ -44,6 +44,19 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     /// The agents a host started itself in the workspaces its agents created, and the setups that wait before it does;
     /// its state is `{"started": [HostStartedAgent], "waiting": [HostSetupWait], "running": [HostRunningSetup]}`.
     package static let agentStarts = EventTopic(rawValue: "agentStarts")
+    /// What the machine's agents wait for an answer to, away from their terminals too; its state is a list of
+    /// ``PendingAsk``, each as ``PendingAsk/listed(within:)``.
+    package static let pendingAsks = EventTopic(rawValue: "pendingAsks")
+    /// The devices paired with the user's Mac (``DevicesState``), for its window alone.
+    package static let devices = EventTopic(rawValue: "devices")
+    /// The servers of the user's Mac, for its devices: a list of ``ServerOfMac``; `null` on a server.
+    package static let servers = EventTopic(rawValue: "servers")
+    package static let terminals = EventTopic(rawValue: "terminals")
+    package static let limits = EventTopic(rawValue: "limits")
+    /// The tabs of agents the Mac's window has open on the machine (``OpenTabs``); `null` while no window tells them.
+    package static let openTabs = EventTopic(rawValue: "openTabs")
+    /// How the setups of workspaces go and end; its state is a list of ``SetupOfWorkspace``.
+    package static let setups = EventTopic(rawValue: "setups")
 }
 
 /// One entry of a host's event journal.

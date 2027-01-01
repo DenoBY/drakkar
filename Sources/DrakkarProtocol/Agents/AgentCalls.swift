@@ -45,10 +45,13 @@ package struct AgentPlacement: Codable, Hashable, Sendable {
     package var agentID: String
     /// The workspace, `nil` for a pane outside every project, such as Scratch's.
     package var workspace: AgentWorkspace?
+    /// The Inbox item whose session goes on in the pane; a pane with neither is Scratch's.
+    package var inboxItem: UUID?
 
-    package init(agentID: String, workspace: AgentWorkspace?) {
+    package init(agentID: String, workspace: AgentWorkspace?, inboxItem: UUID? = nil) {
         self.agentID = agentID
         self.workspace = workspace
+        self.inboxItem = inboxItem
     }
 }
 
@@ -145,6 +148,7 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
     /// client that does not tell.
     package var withPrompt: Bool?
     package var liveSourceAddress: String?
+    package var endsWhenIdle: Bool?
 
     package init(
         agent: AgentKind,
@@ -156,9 +160,11 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
         size: TerminalSize,
         placement: AgentPlacement? = nil,
         withPrompt: Bool? = nil,
-        liveSourceAddress: String? = nil
+        liveSourceAddress: String? = nil,
+        endsWhenIdle: Bool? = nil
     ) {
         self.liveSourceAddress = liveSourceAddress
+        self.endsWhenIdle = endsWhenIdle
         self.agent = agent
         self.sessionID = sessionID
         self.cwd = cwd
@@ -225,6 +231,7 @@ package struct AgentRunParams: Codable, Hashable, Sendable {
     /// Whether a person is there to answer the agent's question about trusting the folder; `nil`, from a client that
     /// does not tell, is no.
     package var asksTrust: Bool?
+    package var model: String?
 
     package init(
         agent: AgentKind,
@@ -234,8 +241,10 @@ package struct AgentRunParams: Codable, Hashable, Sendable {
         size: TerminalSize,
         placement: AgentPlacement,
         profile: AgentRunProfile? = nil,
-        asksTrust: Bool? = nil
+        asksTrust: Bool? = nil,
+        model: String? = nil
     ) {
+        self.model = model
         self.agent = agent
         self.session = session
         self.cwd = cwd

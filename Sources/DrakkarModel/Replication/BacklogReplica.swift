@@ -72,7 +72,9 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
         var live: [Live] = []
         var highest = 0
         for (record, fields) in replica.records where record != Self.backlogRecord {
-            if let number = fields[Field.number]?.value.intValue { highest = max(highest, number) }
+            if let number = fields[Field.number]?.value.intValue, NumberBounds.task.contains(number) {
+                highest = max(highest, number)
+            }
             guard fields[Field.removed]?.value != .bool(true),
                 let task = Self.task(of: fields),
                 let numbered = fields[Field.number]?.time
@@ -181,7 +183,8 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
     /// The highest next number any replica kept: one replica's lower number never takes back another's.
     private var keptNextNumber: Int {
         let fields = replica.records[Self.backlogRecord] ?? [:]
-        return fields.filter { $0.key.hasPrefix(Field.nextNumber) }.compactMap(\.value.value.intValue).max() ?? 1
+        return fields.filter { $0.key.hasPrefix(Field.nextNumber) }.compactMap(\.value.value.intValue)
+            .filter(NumberBounds.nextTask.contains).max() ?? 1
     }
 
     /// Keeps `number` as this replica's next number, in a field of its own, when it is higher than its last.

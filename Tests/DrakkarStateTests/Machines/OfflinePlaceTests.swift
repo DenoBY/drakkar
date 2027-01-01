@@ -135,6 +135,8 @@ struct OfflinePlaceTests {
         let held = try #require(review.notebook.heldNotes)
         #expect(held.base[key]?.notes.map(\.note.text) == ["Seen online"])
         #expect(held.notes[key]?.notes.map(\.note.text) == ["Seen online", "Written offline"])
+        let places = opened.harness.store.serverPlaces
+        #expect(places.unsentNoteCount(onServer: opened.server.name) == 1)
         await review.notebook.sendNotes()
         #expect(typed.texts.isEmpty)
         #expect(review.notebook.notes(of: agent.workspace).isEmpty)
@@ -145,6 +147,7 @@ struct OfflinePlaceTests {
         await review.notebook.sendNotes()
         #expect(review.notebook.waitingNoteCount(of: agent.pane) == 3)
         #expect(opened.place.places.waitingNoteCount(in: agent.pane) == 3)
+        #expect(places.unsentNoteCount(onServer: opened.server.name) == 3)
         // The cache of the server holds them for a relaunch.
         let cached = await eventually {
             let held = await opened.server.cache.saved[opened.result.hostId]?.places.first?.heldNotes
@@ -266,6 +269,40 @@ struct OfflinePlaceTests {
                 .flatMap(\.notes).map(\.note.text) == ["Closed at once"]
         }
         #expect(kept)
+        await opened.server.client.disconnect()
+    }
+
+    @Test func aServerRemovedWhileAwayLosesWhatThisMacKeptOfItAndItsNeighbourKeepsAll() async throws {
+        let opened = try await opened()
+        let (store, host) = (opened.harness.store, opened.result.hostId)
+        let neighbour = HostID(rawValue: "neighbour")
+        var saved = SavedServer(name: "dev-2", address: "dev@dev-2")
+        saved.hostId = neighbour.rawValue
+        // A client of its own, never connected: notices read through a live one would move the place kept below.
+        let away = PlaceStoresTests.Server(workspaces: []).client
+        store.machines.add(saved, link: PlaceStoresTests.Link(client: away))
+        store.machines.caches[neighbour] = MachineCache(notices: NoticePlace(journal: UUID(), seq: 7))
+        store.keepCacheSoon(of: neighbour)
+        let review = Self.review(of: opened.place, in: store)
+        await review.notebook.notesReady()
+        review.review(opened.place.workspaces[0])
+        store.machines.noteUnreached(opened.server.name)
+        review.notebook.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Never sent")
+        let kept = await eventually {
+            let saved = await opened.server.cache.saved
+            return saved[host]?.places.first?.heldNotes != nil && saved[neighbour]?.notices?.seq == 7
+        }
+        #expect(kept, "A server that only does not answer keeps all")
+
+        store.serverPlaces.keepCache(of: host)
+        await store.machines.remove(opened.server.name)
+        #expect(store.machines.caches[host] == nil)
+        review.notebook.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "two", text: "After")
+        await store.serverPlaces.keepPlaceCaches()
+        let left = await opened.server.cache.saved
+        #expect(left[host] == nil)
+        #expect(left[neighbour]?.notices?.seq == 7)
+        #expect(Set(left.keys).isSubset(of: [neighbour, store.services.thisMacId]))
         await opened.server.client.disconnect()
     }
 

@@ -42,8 +42,6 @@ struct EngineConnectionStagings {
 
 /// What the engine keeps of the machine's connections between their changes, and what it does with them: the deletes
 /// whose Undo works, the values forms wrote before their save and what the clients were last told.
-///
-/// It lives on its engine's actor: what reads or changes it takes that engine.
 final class EngineConnections {
     /// The deleted connections whose Undo works.
     var deletes: EngineConnectionDeletes

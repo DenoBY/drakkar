@@ -11,6 +11,9 @@ Libraries
   swift-cmark 0.9.0 .................... swift-cmark-COPYING.txt
   Sparkle 2.10.1 ....................... Sparkle-LICENSE.txt (MIT; with bsdiff, sais-lite, Ed25519
                                          and SUSignatureVerifier inside it)
+  swift-crypto 5.4.0 ................... drakkar-host/swift-crypto-Apache-2.0.txt,
+                                         drakkar-host/swift-crypto-NOTICE.txt (its layer over the
+                                         system's CryptoKit; the BoringSSL in it is not linked here)
   tree-sitter, SwiftTreeSitter and
   the language grammars ................ tree-sitter/
 

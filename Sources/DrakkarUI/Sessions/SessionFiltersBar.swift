@@ -1,9 +1,8 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
-/// The filters row above the Sessions list: text ⌘F, branch, Favourites, Live only, sdk sessions,
-/// and the count.
 final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     /// Keys typed in the text field that move in the list: ↑ ↓ and ↵.
     var onListKey: ((ListKey) -> Void)?
@@ -43,12 +42,10 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     /// The last listing shown, whose branches and counts the Branch menu lists; `nil` before the first one.
     private var listing: SessionListing?
     private var currentBranch = ""
+    private let sdk = FilterChip(name: "Sessions")
+    private var sdkMenu: PopupMenu?
     private let favourites = FilterToggle("Favourites", mark: .star)
     private let liveOnly = FilterToggle("Live only")
-    private let sdk = FilterToggle(
-        "sdk sessions",
-        hint: "Sessions that tools started through the SDK, such as commit messages and titles"
-    )
     private let shown = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
 
     init(store: SessionsStore) {
@@ -69,11 +66,13 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         machine.isHidden = true
         machine.onClick = { [weak self] in self?.toggleMachineMenu() }
         machine.onClear = { [weak self] in self?.machines?.setFilter(.sessions, to: nil) }
+        sdk.emptyValue = SDKSessionsFilter.all.chipTitle
+        sdk.onClick = { [weak self] in self?.toggleSDKMenu() }
+        sdk.onClear = { [weak store] in store?.filter.sdk = .all }
         favourites.onFlip = { [weak store] in store?.filter.favouritesOnly.toggle() }
         liveOnly.onFlip = { [weak store] in store?.filter.liveOnly.toggle() }
-        sdk.onFlip = { [weak store] in store?.filter.showsSDK.toggle() }
         shown.alignment = .right
-        [queryBox, branch, agent, machine, favourites, liveOnly, sdk, shown].forEach(addSubview)
+        [queryBox, branch, agent, machine, sdk, favourites, liveOnly, shown].forEach(addSubview)
     }
 
     /// Puts the cursor in the text filter (⌘F).
@@ -94,9 +93,9 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         currentBranch = mainName
         showBranch()
         showAgent()
+        showSDK()
         favourites.show(isOn: filter.favouritesOnly, count: listing?.favourites)
         liveOnly.show(isOn: filter.liveOnly, count: listing?.live)
-        sdk.show(isOn: filter.showsSDK, count: listing?.sdk)
         shown.stringValue = listing.map { "\($0.rows.count) of \($0.searched)" } ?? ""
         needsLayout = true
     }
@@ -198,7 +197,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         let inWorkspace = Set(branches.filter(\.inWorkspace).map(\.name))
         var counts = Dictionary(branches.map { ($0.name, $0.sessions) }, uniquingKeysWith: { first, _ in first })
         var names = branches.map(\.name).filter { $0 != currentBranch }
-        // A branch picked before its sessions were hidden, by the sdk toggle, stays to be picked off.
+        // A branch picked before its sessions were hidden, by Without sdk, stays to be picked off.
         if case .branch(let name) = selected, counts[name] == nil, name != currentBranch {
             names.insert(name, at: 0)
             counts[name] = 0
@@ -277,6 +276,55 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         return [.item(all), .divider] + agents
     }
 
+    // MARK: - Sessions
+
+    private func showSDK() {
+        let picked = store.filter.sdk
+        sdk.isHidden = picked == .all && (listing?.sdk ?? 0) == 0
+        sdk.show(value: picked == .all ? nil : picked.chipTitle, isOpen: sdkMenu != nil)
+        needsLayout = true
+    }
+
+    private func toggleSDKMenu() {
+        if let sdkMenu {
+            sdkMenu.close()
+            return
+        }
+        guard let window else { return }
+        let menu = PopupMenu(sdkEntries(), width: SessionListMetrics.sdkMenuWidth)
+        sdkMenu = menu
+        let anchor = sdk.convert(sdk.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self, weak menu] in
+            guard let self, self.sdkMenu === menu else { return }
+            self.sdkMenu = nil
+            self.showSDK()
+        }
+        showSDK()
+    }
+
+    private func sdkEntries() -> [MenuEntry] {
+        func choice(_ title: String, _ filter: SDKSessionsFilter, count: Int, hint: String? = nil) -> MenuEntry {
+            var item = MenuItem(title) { [weak store] in store?.filter.sdk = filter }
+            item.note = "\(count)"
+            item.tick = store.filter.sdk == filter
+            item.hint = hint
+            return .item(item)
+        }
+        let sdk = listing?.sdk ?? 0
+        let others = listing?.withoutSDK ?? 0
+        return [
+            choice("All sessions", .all, count: others + sdk),
+            .divider,
+            choice(SDKSessionsFilter.without.chipTitle, .without, count: others),
+            choice(
+                SDKSessionsFilter.only.chipTitle,
+                .only,
+                count: sdk,
+                hint: "Sessions that tools started through the SDK, such as commit messages and titles"
+            ),
+        ]
+    }
+
     // MARK: - Text field
 
     func controlTextDidChange(_ notification: Notification) {
@@ -318,7 +366,8 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         var controls: [NSView] = branch.isHidden ? [] : [branch]
         if !agent.isHidden { controls.append(agent) }
         if !machine.isHidden { controls.append(machine) }
-        controls += [favourites, liveOnly, sdk]
+        if !sdk.isHidden { controls.append(sdk) }
+        controls += [favourites, liveOnly]
         for control in controls {
             let size = control.fittingSize
             control.frame = NSRect(x: x, y: (height - size.height) / 2, width: size.width, height: size.height)
@@ -384,11 +433,10 @@ private final class FilterToggle: Panel {
     private var isOn = false
     private var count: Int?
 
-    init(_ title: String, mark: Mark = .checkbox, hint: String? = nil) {
+    init(_ title: String, mark: Mark = .checkbox) {
         self.title = title
         self.mark = mark
         super.init(border: Theme.Color.borderControl, radius: DesignTokens.Radius.sm)
-        toolTip = hint
     }
 
     func show(isOn: Bool, count: Int?) {
@@ -458,4 +506,14 @@ private final class FilterToggle: Panel {
     override func accessibilityLabel() -> String? { title }
 
     override func accessibilityValue() -> Any? { isOn }
+}
+
+extension SDKSessionsFilter {
+    fileprivate var chipTitle: String {
+        switch self {
+        case .all: "All"
+        case .without: "Without sdk"
+        case .only: "Only sdk"
+        }
+    }
 }

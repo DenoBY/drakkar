@@ -186,6 +186,7 @@ package final class ReviewCompareSwitch: SegmentTrack {
             note.stringValue = text ?? ""
             note.isHidden = text == nil
             chevron?.isHidden = !opensList
+            needsLayout = true
         }
 
         private var noteWidth: CGFloat {

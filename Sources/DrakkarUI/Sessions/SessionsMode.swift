@@ -171,7 +171,7 @@ private final class SessionsStatusBar: SessionsBarView {
                 show(left: branch + loading, right: [])
                 return
             }
-            let sessions = plural(listed.total, "session")
+            let sessions = plural(listed.searched, "session")
             show(
                 left: branch + [StatusText.make("\(sessions) · \(listed.live) live")],
                 right: [

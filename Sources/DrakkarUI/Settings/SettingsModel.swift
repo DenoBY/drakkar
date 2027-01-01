@@ -10,7 +10,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
     case terminal, scratch, files, languages
     case agents, flows, automations, connections
     case git
-    case machines, proxy
+    case machines, devices, proxy
 
     /// The pages in the list's groups, drawn apart by a gap; together, every page in the order of `allCases`.
     static let groups: [[SettingsPage]] = [
@@ -18,7 +18,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         [.terminal, .scratch, .files, .languages],
         [.agents, .flows, .automations, .connections],
         [.git],
-        [.machines, .proxy],
+        [.machines, .devices, .proxy],
     ]
 
     package var id: String { rawValue }
@@ -36,6 +36,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .automations: "Automations"
         case .connections: "Connections"
         case .machines: "Machines"
+        case .devices: "Devices"
         case .proxy: "Proxy"
         case .git: "Workspaces & Git"
         case .files: "Files"
@@ -56,6 +57,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .automations: .schedule
         case .connections: .plug
         case .machines: .server
+        case .devices: .phone
         case .proxy: .globe
         case .git: .branch
         case .files: .folder
@@ -98,6 +100,7 @@ package final class SettingsModel {
     package var machines: MachinesModel?
     /// The agents' proxy, for Settings › Proxy and the Proxy row of Machines; without it the page is not listed.
     package var agentProxy: (any AgentProxyEditing)?
+    package var devices: DevicesStore
     /// What Settings › Proxy shows: the machine picked, the fields typed.
     package let proxyPage = ProxyPageState()
     /// Why this Mac is kept awake now, for the line under Keep this Mac awake; `nil` until this Mac's host told.
@@ -192,6 +195,7 @@ package final class SettingsModel {
         self.app = app
         self.actions = actions
         agentProxy = app.agentProxy
+        devices = app.devices
         flowsPage = FlowsPageState(reservedNames: app.flows.reservedNames)
         catalog = SettingsCatalog.entries(flowAgents: app.flows.agents)
         results = catalog
@@ -282,12 +286,6 @@ package final class SettingsModel {
 
     // MARK: - Search
 
-    /// Pages in the list: all of them, or the ones with a match while searching.
-    var visiblePages: [SettingsPage] {
-        visibleGroups.flatMap(\.self)
-    }
-
-    /// The list's groups of ``visiblePages``; a group with no page shown is left out.
     var visibleGroups: [[SettingsPage]] {
         SettingsPage.groups.map { $0.filter(isVisible) }.filter { !$0.isEmpty }
     }
@@ -344,7 +342,9 @@ package final class SettingsModel {
     /// Switches the page and closes what was open on the old one.
     func show(_ page: SettingsPage) {
         if self.page == .proxy, page != .proxy { proxyPage.left() }
+        if self.page == .devices, page != .devices { devices.leave() }
         self.page = page
+        if page == .devices { devices.open() }
         openMenu = nil
         stopKeyRecording()
         languages.installing = nil
@@ -407,6 +407,7 @@ package final class SettingsModel {
             case .flows: flowsFooterPath
             case .connections: (settingsPath as NSString).deletingLastPathComponent + "/connections.json"
             case .machines: (settingsPath as NSString).deletingLastPathComponent + "/machines.json"
+            case .devices: (settingsPath as NSString).deletingLastPathComponent + "/devices.json"
             case .automations: automationsFooterPath
             default: settingsPath
             }

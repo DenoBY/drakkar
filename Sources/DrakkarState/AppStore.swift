@@ -49,6 +49,8 @@ package final class AppStore {
     package let connectionsSync: ConnectionsSyncRunner?
     /// The proxy each machine's agents start with, Settings › Proxy; `nil` without its services.
     package let agentProxy: AgentProxyStore?
+    package let serverDevices: ServerDevicesRunner
+    package let devices: DevicesStore
     /// Keeps the files every machine of a project shares the same on each.
     package let sharedFiles = SharedFilesRunner()
     /// The stores of the projects' places on servers and of the projects that live only there, and what follows the
@@ -100,12 +102,14 @@ package final class AppStore {
     ///   - thisMac: This Mac's host, which only ``machines`` connects to.
     ///   - screenHold: Keeps this Mac's screen on; `nil` leaves ``screenAwake`` off.
     ///   - sinceLastInput: How long ago the user last touched a key or the mouse.
+    ///   - nextInput: Returns once the user touches a key or the mouse, or its task is cancelled.
     ///   - commandShortcut: The shortcut a keymap gives a command a text names.
     package init(
         services: StoreServices,
         thisMac: LocalHost,
         screenHold: (any SleepHold)? = nil,
         sinceLastInput: @escaping @Sendable () -> Duration = { .zero },
+        nextInput: @escaping @Sendable () async -> Void = {},
         commandShortcut: @escaping CommandShortcut
     ) {
         let parts = AppStoreParts(
@@ -132,6 +136,8 @@ package final class AppStore {
         knownProjects = parts.knownProjects
         appWindows = parts.appWindows
         agentProxy = parts.agentProxy
+        serverDevices = parts.serverDevices
+        devices = DevicesStore(host: HostDevices(client: machines.thisMac.client))
         appSettings = parts.appSettings
         agentPrograms = parts.agentPrograms
         agentModels = parts.agentModels
@@ -143,7 +149,7 @@ package final class AppStore {
         placeRemovals = parts.placeRemovals
         workspaceGroups = parts.workspaceGroups
         let agentPlacements = AgentPlacements(client: machines.thisMac.client)
-        let hostNotices = HostNoticeRelay()
+        let hostNotices = HostNoticeRelay(asks: PendingAsksStore(nextInput: nextInput))
         deletes = HostDeletes(
             machines: machines,
             agentPlacements: agentPlacements,
@@ -165,6 +171,7 @@ package final class AppStore {
             connections: connections,
             connectionsSync: connectionsSync,
             agentProxy: agentProxy,
+            serverDevices: serverDevices,
             sharedFiles: sharedFiles,
             appWindows: appWindows
         )
@@ -283,6 +290,11 @@ package final class AppStore {
         let ranBeforeThereWasAChoice = !knownProjects.all.isEmpty
         if ranBeforeThereWasAChoice { await agentPrograms.keepDefaultMainAgent() }
         tasks.append(Task { [weak self] in await self?.agentPrograms.refresh(.start) })
+        // Before the clients elsewhere hear of the open projects: what they begin there comes to this following.
+        tasks.append(WindowApplies(client: machines.thisMac.client, app: self).start())
+        tasks.append(stateKeeper.tellProjects(agents: agentPrograms))
+        tasks.append(OpenTabsTelling(app: self).start())
+        tasks += SetupsTelling(client: machines.thisMac.client, app: self).start()
         serverPlaces.syncAllPlaces()
         serverPlaces.replicas.start()
         if appWindows.windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
@@ -310,6 +322,8 @@ package final class AppStore {
         await connections.start()
         // After the connections took their folders into their names: the servers get the names that stay.
         connectionsSync?.start()
+        serverDevices.start()
+        devices.start()
         serverPlaces.serverCalls.start()
         await automations.startProgram()
         await inbox.start()
@@ -330,6 +344,8 @@ package final class AppStore {
         connections.stop()
         connectionsSync?.stop()
         agentProxy?.stop()
+        serverDevices.stop()
+        devices.stop()
         serverPlaces.serverCalls.stop()
         serverPlaces.replicas.stop()
         inbox.stop()
@@ -494,6 +510,8 @@ package final class AppStore {
             tab.markSeen()
             appNotices.forgetNotifications(ofTab: tab.id)
         }
+        // Observation does not tell of another desktop.
+        appNotices.hostNotices.asks.look()
     }
 
     /// Brings a tab forward, as after a click on its notification.
@@ -576,6 +594,7 @@ extension AppStore {
         serverPlaces.hostLogs.app = self
         serverPlaces.hostShells.app = self
         appNotices.hostNotices.app = self
+        appNotices.hostNotices.asks.viewer = appNotices
         agentProxy?.delegate = hookListening
         serverPlaces.serverCalls.app = self
         workspaceTrash.trash.delegate = self
@@ -618,6 +637,7 @@ private struct AppStoreParts {
     let knownProjects: KnownProjects
     let appWindows: AppWindows
     let agentProxy: AgentProxyStore?
+    let serverDevices: ServerDevicesRunner
     let appSettings: AppSettings
     let agentPrograms: AgentPrograms
     let hookListening: HookListening
@@ -683,6 +703,7 @@ private struct AppStoreParts {
         agentProxy = services.agentProxy.map {
             AgentProxyStore(machines: machines, services: $0, watcher: services.fileWatcher)
         }
+        serverDevices = ServerDevicesRunner(machines: machines)
         appSettings = AppSettings(
             storage: services.settings,
             fetcher: services.fetcher,

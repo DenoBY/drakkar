@@ -146,7 +146,8 @@ extension ReviewFinish {
                 result: result,
                 batch: batch,
                 folders: done.folders,
-                target: done.target ?? facts.target
+                target: done.target ?? facts.target,
+                byAgent: false
             )
             _ = await take(removed, of: workspace, retired: retired != nil)
             if target != nil { reload() }

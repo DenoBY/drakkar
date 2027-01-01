@@ -12,32 +12,52 @@ import DrakkarModel
 struct CodexCourier: Sendable {
     private static let timeout = Duration.seconds(20)
 
-    let processes: any ProcessRunner
-    let sockets: CodexSockets
+    let reach: CodexTabReach
     let pane: String
     let session: String
-    var log: DrakkarLog?
+    let isTurnBeingInterrupted: @Sendable () -> Bool
 
     func hand(_ text: String) async -> Bool {
+        guard await put(text) else { return false }
+        await startWhatAnInterruptedTurnHolds()
+        return true
+    }
+
+    private func startWhatAnInterruptedTurnHolds() async {
+        do throws(CodexQuestionError) {
+            let link = try await reach.link(toPane: pane)
+            defer { link.close() }
+            guard try await queue.start(over: link) == .refused, isTurnBeingInterrupted() else { return }
+            await queue.rest(over: link)
+            _ = try await queue.start(over: link)
+        } catch {
+            reach.log?.error("Codex was not told to go on with its queue", error: error)
+        }
+    }
+
+    private var queue: CodexHeldMessages { CodexHeldMessages(reach: reach, pane: pane, session: session) }
+
+    private func put(_ text: String) async -> Bool {
         guard
             let program = try? String(
-                contentsOf: URL(filePath: sockets.path(of: .program, ofPane: pane)),
+                contentsOf: URL(filePath: reach.sockets.path(of: .program, ofPane: pane)),
                 encoding: .utf8
             )
         else { return false }
         let request = ProcessRequest(
             executable: program,
             arguments: [
-                "queue", "--remote", "unix://\(sockets.path(forPane: pane))", "--thread", session, "--message=\(text)",
+                "queue", "--remote", "unix://\(reach.sockets.path(forPane: pane))", "--thread", session,
+                "--message=\(text)",
             ],
             timeout: Self.timeout
         )
         do {
-            let result = try await processes.run(request)
-            if !result.succeeded { log?.error("Codex took no message", detail: result.stderrText) }
+            let result = try await reach.processes.run(request)
+            if !result.succeeded { reach.log?.error("Codex took no message", detail: result.stderrText) }
             return result.succeeded
         } catch {
-            log?.error("Codex took no message", error: error)
+            reach.log?.error("Codex took no message", error: error)
             return false
         }
     }

@@ -59,6 +59,8 @@ struct Simulation {
     var snapshotSize = 4096
     var pingInterval: Duration = .seconds(5)
     var creditInterval: Duration = .milliseconds(25)
+    var clientCreditInterval: Duration?
+    var spinsWithoutFloodUntil: Duration = .zero
     /// A terminal stream drops for snapshots; a reliable one keeps its whole backlog.
     var policy = OutboundQueue.StreamPolicy.dropsWhenLagging
     /// When the path's bandwidth changes, and to what.
@@ -79,11 +81,17 @@ struct Simulation {
         return configuration
     }
 
+    private var clientConfiguration: FrameConnection.Configuration {
+        var configuration = configuration
+        configuration.creditInterval = clientCreditInterval ?? creditInterval
+        return configuration
+    }
+
     // swiftlint:disable:next cyclomatic_complexity function_body_length
     func run() -> SimulationReport {
         var report = SimulationReport()
         var host = HostSide(core: ConnectionCore(role: .host, configuration: configuration), policy: policy)
-        var client = ClientSide(core: ConnectionCore(role: .client, configuration: configuration))
+        var client = ClientSide(core: ConnectionCore(role: .client, configuration: clientConfiguration))
         client.unconfirmedChunks = unconfirmedChunks
         var down = Link(bandwidth: path.bandwidth, delay: path.rtt / 2)
         var up = Link(bandwidth: .infinity, delay: path.rtt / 2)
@@ -91,6 +99,8 @@ struct Simulation {
         var nextPing = Duration.zero
         var nextRPC = Duration.zero
         var nextSample = Duration.zero
+        var nextSpin = Duration.zero
+        let clientCreditInterval = clientConfiguration.creditInterval
         var processedAtWarmup: (at: Duration, total: Int)?
         var now = Duration.zero
         while now <= end {
@@ -110,7 +120,12 @@ struct Simulation {
                     break
                 }
             }
-            if host.childAlive {
+            if host.childAlive, now < spinsWithoutFloodUntil {
+                if now >= nextSpin {
+                    host.write(64, at: now, recording: measuresDeliveries)
+                    nextSpin += .milliseconds(100)
+                }
+            } else if host.childAlive {
                 producerDebt += producerRate * step.seconds
                 while producerDebt >= Double(chunkSize) {
                     producerDebt -= Double(chunkSize)
@@ -123,7 +138,7 @@ struct Simulation {
                 nextPing += pingInterval
             }
             host.timer.fire(&host.core, at: now, interval: creditInterval)
-            client.timer.fire(&client.core, at: now, interval: creditInterval)
+            client.timer.fire(&client.core, at: now, interval: clientCreditInterval)
             for _ in host.core.prepare(at: now) {
                 host.epoch += 1
                 host.core.enqueue(.data(host.chunk(snapshotSize, flags: .snapshot)), at: now)
@@ -147,7 +162,7 @@ struct Simulation {
                 }
             }
             client.parse(budget: path.terminalRate * step.seconds, at: now)
-            client.timer.schedule(client.core, at: now, interval: creditInterval)
+            client.timer.schedule(client.core, at: now, interval: clientCreditInterval)
             if client.parsedThisStep, now >= ctrlCAt { report.screenStopped = now - ctrlCAt }
             if now >= nextRPC, now < ctrlCAt {
                 client.core.enqueue(.rpc(Array(String(now.nanosecondsValue).utf8)), at: now)
@@ -165,7 +180,7 @@ struct Simulation {
             while let frame = client.core.next(at: now) {
                 up.send(frame, at: now)
             }
-            client.timer.schedule(client.core, at: now, interval: creditInterval)
+            client.timer.schedule(client.core, at: now, interval: clientCreditInterval)
             if processedAtWarmup == nil, now >= ctrlCAt - .seconds(1) { processedAtWarmup = (now, client.parsedTotal) }
             if now >= nextSample {
                 report.windowSizes[now] = host.core.window.size

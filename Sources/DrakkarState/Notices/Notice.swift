@@ -137,6 +137,8 @@ package enum NoticeEffect: Sendable, Hashable {
 package protocol NoticeDomain: AnyObject {
     /// The problems unsolved now, read from the app's state, so they go once solved.
     var noticeProblems: [NoticeProblem] { get }
+    /// Whether devices paired with this Mac may tell the user in its place.
+    var hasDevices: Bool { get }
     /// Returns false once the actions of `content` have nothing left to act on, such as a deleted
     /// workspace purged from the trash.
     func canAct(on content: NoticeContent) -> Bool

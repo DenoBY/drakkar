@@ -38,6 +38,7 @@ package final class NoticePresenter {
     /// Returns what `notice` shows: in a window's stack, or as a row of the history.
     package func face(of notice: Notice, inHistory: Bool = false) -> NoticeFace {
         var face = content(of: notice, inHistory: inHistory)
+        if notice.content.isRemovalByUser { face.mark = .dot(.quiet) }
         face.count = notice.count
         if face.project == nil { face.project = notice.source.projectName }
         if face.tab == nil { face.tab = notice.source.tabTitle }
@@ -166,7 +167,7 @@ package final class NoticePresenter {
             action = undo(deletion.name, of: notice) { [store] in try await store.automations.undoDelete(deletion) }
         case .filesDeleted(let deletion):
             action = undo(deletion.name, of: notice) { [store] in try await store.automations.undoDelete(deletion) }
-        case .connectionDeleted(let name, _):
+        case .connectionDeleted(let name, _, _):
             action = undo(name, of: notice) { [store] in try await store.connections.undoDelete(name) }
         case .bound(let change):
             action = undo(change.shownName, of: notice) { [store] in try await store.connections.undoBinding(change) }
@@ -713,16 +714,9 @@ package final class NoticePresenter {
                 continue
             }
             guard live else { continue }
-            let left = inHistory && action.role == .undo ? center.actionTimeLeft(notice).map(Self.clock) : nil
+            let left = inHistory && action.role == .undo ? center.actionTimeLeft(notice).map(MomentWords.clock) : nil
             items.append(.link(action, timeLeft: left))
         }
         return items
-    }
-
-    /// `1:52`: minutes and seconds, rounded up.
-    static func clock(_ left: Duration) -> String {
-        let (seconds, attoseconds) = left.components
-        let whole = max(0, Int(seconds) + (attoseconds > 0 ? 1 : 0))
-        return "\(whole / 60):" + String(format: "%02d", whole % 60)
     }
 }

@@ -215,66 +215,6 @@ extension AutomationService {
     }
 }
 
-/// The `inbox.*` group: the machine's Inbox, one file per item, changed under the folder's lock as the scheduler
-/// changes it.
-struct InboxService: CallService {
-    let parts: AutomationRunnerParts
-    /// What this host moved to the trash, which only a restore may bring back.
-    let trashed: TrashedFiles
-
-    var group: String { "inbox" }
-
-    // swiftlint:disable cyclomatic_complexity
-    func answer(_ call: HostCall) async throws -> CallReply {
-        let request = try call.params(InboxCall.self)
-        guard request.method == call.method else {
-            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
-        }
-        let inbox = InboxFolder(places: parts.places)
-        do throws(AutomationStoreError) {
-            switch request {
-            case .list: return .streamed(inbox.all())
-            case .get(let id): return .streamed(inbox.item(id))
-            case .add(let item):
-                // A new item only: one there already carries what the scheduler or a client changed since.
-                guard inbox.item(item.id) == nil else {
-                    throw AutomationStoreError.refused(reason: "That item is there.")
-                }
-                try inbox.write(item)
-            case .replace(let expected, let item):
-                // A file that changed meanwhile is not written again: the client changes what it holds now.
-                guard let current = inbox.item(item.id), current == expected else {
-                    return .streamed(InboxReplacement(replaced: false, current: inbox.item(item.id)))
-                }
-                let written = try await inbox.update(item.id) { if $0 == expected { $0 = item } }
-                return .streamed(InboxReplacement(replaced: written == item, current: written))
-            case .delete(let id):
-                let file = try await inbox.trash(id, with: parts.trash)
-                if let file { trashed.keep(file, as: "inbox/\(id.uuidString)") }
-                return .value(InboxTrashedItem(trashed: file?.path(percentEncoded: false)))
-            case .restore(let id, let path):
-                // The path is the client's word: only one this host gave for the item comes back.
-                let file = URL(filePath: path)
-                let key = "inbox/\(id.uuidString)"
-                guard trashed.take(file, as: key) else {
-                    throw AutomationStoreError.refused(reason: "The Trash no longer holds the item.")
-                }
-                do throws(AutomationStoreError) {
-                    try await inbox.restore(id, from: file)
-                } catch {
-                    // Still in the trash: a later Undo may bring it back.
-                    trashed.keep(file, as: key)
-                    throw error
-                }
-            }
-        } catch {
-            throw HostError.automation(error)
-        }
-        return .value(Empty())
-    }
-    // swiftlint:enable cyclomatic_complexity
-}
-
 /// The files a host moved to the machine's trash, by what they were, until a restore takes one back.
 ///
 /// A restore moves a file from where the trash holds it: a path a client names is taken only when the host gave it.

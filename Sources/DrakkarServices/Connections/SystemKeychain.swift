@@ -80,6 +80,14 @@ package struct SystemKeychain: KeychainStore {
         )
     }
 
+    package static func devices(interaction: KeychainInteraction) -> SystemKeychain {
+        SystemKeychain(
+            service: "\(Bundle.main.bundleIdentifier ?? "dev.drakkar").devices",
+            label: "Drakkar device",
+            interaction: interaction
+        )
+    }
+
     init(
         service: String,
         label: String = "Drakkar connection",

@@ -101,7 +101,7 @@ extension FileFlowStore {
     }
 
     func versionedManifest(_ file: URL) -> VersionedFile<JSONValue> {
-        VersionedFile(url: file, versions: ManifestVersions.self, stamp: .implied)
+        VersionedFile(url: file, versions: ManifestVersions.self, stamp: .implied, mode: nil)
     }
 
     func createFirstFlowIfNeeded() {

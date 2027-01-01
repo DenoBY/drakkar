@@ -650,7 +650,8 @@ struct AskStoreTests {
                 transcript: URL(filePath: "/t/\(id).jsonl")
             )
         }
-        harness.sessions.summaries.withLock { $0 = [summary("older", updated: 100), summary(asked, updated: 200)] }
-        #expect(await project.panePrograms.latestSession(in: main)?.id == "older")
+        let older = UUID().uuidString.lowercased()
+        harness.sessions.summaries.withLock { $0 = [summary(older, updated: 100), summary(asked, updated: 200)] }
+        #expect(await project.panePrograms.latestSession(in: main)?.id == older)
     }
 }

@@ -10,7 +10,7 @@ import Synchronization
 #endif
 
 /// What starting the agent of a workspace one of the engine's agents created needs, once its setup lets it.
-final class ChildStart: Sendable, Codable {
+struct ChildStart: Sendable, Codable {
     /// The root of the project's main checkout.
     let project: URL
     /// The project's name, as the client that placed the creator named it.
@@ -26,11 +26,13 @@ final class ChildStart: Sendable, Codable {
     /// The agent's first prompt.
     let task: String
     let agent: AgentKind
-    /// The pane of the agent that created it.
-    let requester: String
+    let requester: String?
+    let model: String?
     /// The projects of a workspace of several repositories, whose setups run before its agent starts; `nil` for a
     /// workspace of one.
     let group: ChildGroup?
+    /// The paired device that last set it going: once that is removed, its agent waits for the user.
+    var device: HostEngine.DeviceID?
 
     init(
         project: URL,
@@ -42,10 +44,13 @@ final class ChildStart: Sendable, Codable {
         markerID: UUID?,
         task: String,
         agent: AgentKind,
-        requester: String,
-        group: ChildGroup? = nil
+        requester: String?,
+        model: String? = nil,
+        group: ChildGroup? = nil,
+        device: HostEngine.DeviceID?
     ) {
         self.group = group
+        self.device = device
         self.project = project
         self.projectName = projectName
         self.layout = layout
@@ -56,7 +61,10 @@ final class ChildStart: Sendable, Codable {
         self.task = task
         self.agent = agent
         self.requester = requester
+        self.model = model
     }
+
+    var workspaceID: UUID? { group?.id ?? markerID }
 }
 
 /// The projects of a workspace of several repositories one of the engine's agents created.
@@ -78,6 +86,7 @@ struct ChildGroup: Sendable, Codable, Hashable {
     var members: [Member]
     /// `$DRAKKAR_PROJECTS`: every project it holds, in the folder's order.
     var projects: [String]
+    var leftOut: [URL]?
 }
 
 /// What makes two `create_workspaces` calls the same: the agent that asks, from the same workspace, the same tasks.
@@ -146,9 +155,10 @@ struct WaitingChild: Sendable, Codable {
 /// The workspaces the engine's agents create and the agents the engine starts in them (`WorkspaceCreations`).
 ///
 /// A server keeps the agents started and the setups waiting in `agent-starts.json` of its data folder, 0600:
-/// `{"version": 1, "started": [HostStartedAgent], "waiting": [{"wait": HostSetupWait, "start": ChildStart}]}`, so a
-/// Mac that connects after the daemon restarted still shows each agent and asks about each setup, and the answer still
-/// starts the agent. This Mac's host keeps them in memory: its window starts its agents' children itself.
+/// `{"version": 1, "started": [HostStartedAgent], "waiting": [{"wait": HostSetupWait, "start": ChildStart}], "setups":
+/// [{"start": ChildStart, "setup": WorkspaceSetup}]}`, so a Mac that connects after the daemon restarted still shows each
+/// agent and asks about each setup, and the answer still starts the agent; an agent whose setup failed or was cut short
+/// keeps its task. This Mac's host keeps them in memory: its window starts its agents' children itself.
 struct EngineChildStarts {
     static let fileName = "agent-starts.json"
 
@@ -158,6 +168,11 @@ struct EngineChildStarts {
     }
     /// The children whose setup waits for the user, by the normalized path of the workspace.
     var waiting: [String: WaitingChild] = [:] {
+        didSet { save() }
+    }
+    /// The children made since the engine started, by the normalized path of the workspace, and those of before whose
+    /// agent still waits.
+    var setups: [String: ChildSetup] = [:] {
         didSet { save() }
     }
     /// The lowercased tools' names and the branches of the children being created, each after the normalized root of
@@ -196,11 +211,12 @@ struct EngineChildStarts {
     struct File: StateFileContent {
         var started: [HostStartedAgent]
         var waiting: [WaitingChild]
+        var setups: [ChildSetup]?
 
         enum Versions: Int, DataFileVersions {
             case v1 = 1
 
-            static let kind = DataFileKind.cache
+            static let kind = DataFileKind.userData
 
             func upgraded(_ file: JSONValue) -> JSONValue? {
                 switch self {
@@ -221,6 +237,17 @@ struct EngineChildStarts {
         self.started = Dictionary(started.map { ($0.agentID, $0) }) { _, last in last }
         let byFolder = waiting.map { (PathKey.normalized($0.wait.workspace), $0) }
         self.waiting = Dictionary(byFolder) { _, last in last }
+        let asked = Dictionary(
+            waiting.map { child in
+                let setup = ChildSetup(start: child.start, setup: WorkspaceSetup(.waitsForApproval, agent: .comes))
+                return (setup.key, setup)
+            }
+        ) { first, _ in first }
+        let begun = Set(started.map { PathKey.normalized($0.workspace.folder) })
+        let kept = (file.setups ?? []).filter { child in
+            isThere(child.start.workspace.path.path(percentEncoded: false)) && !begun.contains(child.key)
+        }
+        self.setups = asked.merging(kept.map { ($0.key, $0.afterRestart(isWaiting: asked[$0.key] != nil)) }) { $1 }
         if started.count < file.started.count || waiting.count < file.waiting.count { save() }
     }
 
@@ -235,10 +262,12 @@ struct EngineChildStarts {
     }
 
     private func save() {
+        let awaited = setups.values.filter { $0.setup.agent != nil }
         files.write(
             File(
                 started: started.values.sorted { $0.agentID < $1.agentID },
-                waiting: waiting.values.sorted { $0.wait.workspace < $1.wait.workspace }
+                waiting: waiting.values.sorted { $0.wait.workspace < $1.wait.workspace },
+                setups: awaited.isEmpty ? nil : awaited.sorted { $0.key < $1.key }
             ),
             to: Self.fileName
         )

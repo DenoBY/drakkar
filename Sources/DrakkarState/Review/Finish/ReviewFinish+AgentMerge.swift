@@ -170,7 +170,7 @@ extension ReviewFinish {
         facts.merge = WorkspaceChangeFacts.Merge(request: .workspace(request), delete: call.id, undoSeconds: undo)
         if call.deleteAfter {
             askedInHost.insert(call.id)
-            deletingInHost[call.id] = DeletingInHost(workspace: workspace, byUser: false)
+            deletingInHost[call.id] = DeletingInHost(workspace: workspace, byAgent: true)
         }
         return facts
     }
@@ -230,12 +230,12 @@ extension ReviewFinish {
         notice = nil
         // The Delete's notice is rewritten once it ends: only the last take is shown.
         await holdingNotices {
-            let result = await takeDelete(went.deleted, delete: delete, of: facts)
+            let result = await takeDelete(went.deleted, delete: delete, of: facts, byAgent: true)
             if case .deleted = result, notice == nil {
                 notice = .deleted(
                     title: "\(workspace.name) deleted",
                     detail: "",
-                    teardownFailed: false,
+                    kind: .byAgent,
                     output: nil,
                     undo: nil
                 )

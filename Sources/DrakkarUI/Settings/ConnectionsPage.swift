@@ -244,11 +244,7 @@ package enum ConnectionsPage {
 
     /// `just now`, `5 min ago`, `today 14:02`: when something was, in the middle of a line.
     static func ago(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
-        let seconds = now.timeIntervalSince(date)
-        if seconds < 60 { return "just now" }
-        if seconds < 3600 { return "\(Int(seconds / 60)) min ago" }
-        let day = GitFormat.date(date, now: now, calendar: calendar)
-        return day.prefix(1).lowercased() + day.dropFirst()
+        MomentWords.ago(date, now: now, calendar: calendar) { GitFormat.date(date, now: now, calendar: calendar) }
     }
 
     /// The red box of a failed call: who called and when, what happened; what to do, and that it stays.

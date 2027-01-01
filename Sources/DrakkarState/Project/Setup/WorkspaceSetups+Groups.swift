@@ -104,6 +104,7 @@ extension WorkspaceSetups {
         let waiter =
             waiter ?? failure.map { .agent($0.agent, runs: $0.agentRuns) }
             ?? .agent(nextAgent(of: delegate?.workspace(at: folder)), runs: true)
+        if case .agent(let agent, runs: false) = waiter, agent.isAgent { agentsToStart.insert(key) }
         // Unstructured: the setups must outlive the MCP request when they take longer than the answer may wait.
         let task = Task {
             var runs: [GroupSetupRun] = []
@@ -219,11 +220,12 @@ extension WorkspaceSetups {
     /// a new workspace's.
     private func finishGroupSetup(at folder: URL, runs: [GroupSetupRun], waiter: GroupSetupWaiter) {
         let key = PathKey.normalized(folder)
+        agentsToStart.remove(key)
         // A workspace deleted meanwhile keeps nothing.
         guard let state = groups[key] else { return }
         let failed = runs.filter { entry in
             guard let run = entry.run else { return false }
-            return !run.succeeded && run.result != .notApproved
+            return run.result.holdsAgent
         }
         let order = model.repository.projects.map(\.name)
         let failures = (state.failures + failed).sorted {
@@ -244,7 +246,7 @@ extension WorkspaceSetups {
             guard !asked else { return }
             let held = currentFailure(at: folder)
             if held != nil { setStatus(nil, at: folder) }
-            if !runs { agentTabs?.startAgent(at: folder, agent: agent, replacing: held?.shellPaneID) }
+            if !runs { startAgent(agent, at: folder, held: held) }
             return
         }
         let codes = failures.map { entry -> Int32? in

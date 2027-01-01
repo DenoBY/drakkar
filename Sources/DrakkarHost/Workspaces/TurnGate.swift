@@ -30,3 +30,20 @@ actor TurnGate {
         waiting.removeFirst().resume()
     }
 }
+
+actor TurnGates<Key: Hashable & Sendable> {
+    private var gates: [Key: (gate: TurnGate, users: Int)] = [:]
+
+    func run<T: Sendable, Failure: Error>(
+        _ key: Key,
+        _ body: @Sendable () async throws(Failure) -> T
+    ) async throws(Failure) -> T {
+        let gate = gates[key]?.gate ?? TurnGate()
+        gates[key] = (gate, (gates[key]?.users ?? 0) + 1)
+        defer {
+            let left = (gates[key]?.users ?? 1) - 1
+            gates[key] = left > 0 ? (gate, left) : nil
+        }
+        return try await gate.run(body)
+    }
+}

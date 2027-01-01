@@ -236,10 +236,18 @@ package actor ClaudeAuth: HostAgentSignIn {
     }
 
     private nonisolated var keptToken: VersionedFile<KeptToken> {
-        folders.agent.stored(folders.token, versions: KeptTokenVersions.self)
+        Self.storedToken(in: folders)
     }
 
-    enum KeptTokenVersions: Int, DataFileVersions {
+    static func storedToken(in folders: ClaudeSetupFolders) -> VersionedFile<KeptToken> {
+        folders.agent.stored(
+            folders.token,
+            versions: KeptTokenVersions.self,
+            coding: .readable.dates(.secondsSince2001)
+        )
+    }
+
+    private enum KeptTokenVersions: Int, DataFileVersions {
         case v1 = 1
 
         static let kind = DataFileKind.userData

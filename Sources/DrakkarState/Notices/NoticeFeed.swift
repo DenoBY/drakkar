@@ -24,6 +24,7 @@ final class NoticeFeed {
         var missed: [HostNotice] = []
         /// The notices this Mac knew of that stand no more.
         var dismissed: [HostNotice] = []
+        var seenElsewhere: Set<String> = []
         /// True when the listing told every notice standing: nothing is known to be missed since this Mac last looked.
         var complete = false
     }
@@ -32,12 +33,14 @@ final class NoticeFeed {
     let client: HostClient
     /// Gets each listing's change.
     private let onDelivery: (Delivery) -> Void
+    private let onShown: (NoticeShown) -> Void
     /// Gets the place listed up to after each listing that moved it.
     private let onPosition: (NoticePosition) -> Void
     private var ledger: NoticeLedger
     private var tasks: [Task<Void, Never>] = []
     private var listing: Task<Void, Never>?
     private var listsAgain = false
+    private var dismissedHere: Set<UUID> = []
     /// How long each drop of the connection lasted, as this Mac saw it.
     private var drops = DropWatch()
     /// The current moment.
@@ -49,6 +52,7 @@ final class NoticeFeed {
     ///   - position: The place listed up to in an earlier run; `nil` takes what stands as known.
     ///   - now: The current moment.
     ///   - onDelivery: Gets each listing's change.
+    ///   - onShown: Gets what a device put before the user, maybe before the listing with its notice.
     ///   - onPosition: Gets the place listed up to after each listing that moved it.
     init(
         host: HostID,
@@ -56,6 +60,7 @@ final class NoticeFeed {
         position: NoticePosition?,
         now: @escaping () -> Date = Date.init,
         onDelivery: @escaping (Delivery) -> Void,
+        onShown: @escaping (NoticeShown) -> Void,
         onPosition: @escaping (NoticePosition) -> Void
     ) {
         self.host = host
@@ -63,6 +68,7 @@ final class NoticeFeed {
         ledger = NoticeLedger(position: position)
         self.now = now
         self.onDelivery = onDelivery
+        self.onShown = onShown
         self.onPosition = onPosition
     }
 
@@ -84,7 +90,17 @@ final class NoticeFeed {
                 }
             }
         )
-        tasks.append(Task { [weak self] in for await _ in deliveries { self?.list() } })
+        tasks.append(
+            Task { [weak self] in
+                for await delivery in deliveries {
+                    if case .event(let event) = delivery, case .noticeShown(let shown) = event.body {
+                        self?.onShown(shown)
+                    } else {
+                        self?.list()
+                    }
+                }
+            }
+        )
         tasks.append(
             Task { [weak self] in
                 while !Task.isCancelled {
@@ -119,10 +135,12 @@ final class NoticeFeed {
     func dismiss(_ ids: [UUID]) {
         guard !ids.isEmpty else { return }
         let notices = HostNotices(client: client)
+        dismissedHere.formUnion(ids)
         Task {
             do {
                 try await notices.dismiss(ids)
             } catch {
+                dismissedHere.subtract(ids)
                 Self.log.error("Dismissing notices on the host failed", error: error)
             }
         }
@@ -162,7 +180,10 @@ final class NoticeFeed {
         if ledger.position != position, let moved = ledger.position { onPosition(moved) }
         guard !change.isEmpty else { return }
         let afterShortDrop = drops.isAfterShortDrop(result.hostTime)
-        onDelivery(Self.delivery(of: change, connectedAt: result.hostTime, afterShortDrop: afterShortDrop))
+        var delivery = Self.delivery(of: change, connectedAt: result.hostTime, afterShortDrop: afterShortDrop)
+        delivery.seenElsewhere.formUnion(change.seen.filter { dismissedHere.remove($0.id) == nil }.map(\.agentID))
+        delivery.seenElsewhere.subtract(change.posted.compactMap(\.agentID))
+        onDelivery(delivery)
     }
 
     /// The change of a listing as this Mac takes it: what the host posted before the connection's handshake was

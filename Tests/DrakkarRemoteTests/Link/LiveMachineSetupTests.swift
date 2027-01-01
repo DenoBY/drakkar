@@ -57,6 +57,9 @@ struct LiveMachineSetupTests {
 
         func ended(_ transport: any HostTransport) async -> SSHFailure? { await ssh.ended(transport) }
         func isHealthy() async -> Bool { await ssh.isHealthy() }
+        func giveUpSilentControl(unless answers: @Sendable () async -> Bool) async -> Bool {
+            await ssh.giveUpSilentControl(unless: answers)
+        }
         func close() async { await ssh.close() }
     }
 

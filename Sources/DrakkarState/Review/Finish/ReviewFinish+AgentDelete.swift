@@ -103,7 +103,7 @@ extension ReviewFinish {
         let undo = HostWorkspaceDeletes.seconds(of: app.trash.undo)
         facts.delete = .workspace(WorkspaceDeleteParams(request: request, id: id, undoSeconds: undo))
         askedInHost.insert(id)
-        deletingInHost[id] = DeletingInHost(workspace: workspace)
+        deletingInHost[id] = DeletingInHost(workspace: workspace, byAgent: true)
         // Its notice is read as the reason it stopped: an older one must not pass for it.
         if !own { notice = nil }
         return facts
@@ -142,7 +142,13 @@ extension ReviewFinish {
             // Gone from the list meanwhile: no notice of its own, as nothing of it is shown any more.
             if isCurrent(workspace) { showKept(workspace.name, refusal) }
         case .removed(let result, let batch):
-            let removed = HostRemoval(result: result, batch: batch, folders: done.folders, target: done.target ?? into)
+            let removed = HostRemoval(
+                result: result,
+                batch: batch,
+                folders: done.folders,
+                target: done.target ?? into,
+                byAgent: true
+            )
             if await take(removed, of: workspace, retired: retired != nil) == nil {
                 await project.refreshGit()
                 if target != nil { reload() }
@@ -263,7 +269,13 @@ extension ReviewFinish {
         case .removed(let result, let batch):
             let target = ended.target ?? mergeTarget(of: workspace).branch
             let folders = late.retired?.folders ?? ended.folders
-            let removed = HostRemoval(result: result, batch: batch, folders: folders, target: target)
+            let removed = HostRemoval(
+                result: result,
+                batch: batch,
+                folders: folders,
+                target: target,
+                byAgent: late.byAgent
+            )
             let reason = await take(removed, of: workspace, retired: late.retired != nil)
             if self.target != nil { reload() }
             return reason
@@ -281,7 +293,13 @@ extension ReviewFinish {
         if late.copy {
             await delegate?.groupFinish.showCopy(removal, of: late.workspace, folder: folder, retired: retired)
         } else {
-            await delegate?.groupFinish.show(removal, of: late.workspace, group: group, retired: retired)
+            await delegate?.groupFinish.show(
+                removal,
+                of: late.workspace,
+                group: group,
+                retired: retired,
+                byAgent: late.byAgent
+            )
         }
         guard removal.folderStays else { return nil }
         if case .failure(_, let detail)? = notice { return detail }
@@ -296,6 +314,7 @@ extension ReviewFinish {
         var folders: [URL]
         /// The branch the work was measured against.
         var target: String
+        var byAgent: Bool
     }
 
     /// Shows what the host removed of `workspace` as the window's own Delete did: the notice with Undo, the trash
@@ -327,6 +346,7 @@ extension ReviewFinish {
             result,
             name: workspace.name,
             target: removed.target,
+            byAgent: removed.byAgent,
             undo: result.trashed.isEmpty ? nil : DeleteUndo(batch: batch, name: workspace.name)
         )
         if gone {

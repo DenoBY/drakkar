@@ -47,6 +47,15 @@ final class AgentNoticeLog: Sendable {
         turnFacts.filter { $0.origin == nil }.map(\.fact)
     }
 
+    var earlierFacts: [AgentTurnFact] {
+        told.withLock { told in
+            told.compactMap { delivery in
+                guard case .earlier(.turn(_, let fact, nil)) = delivery else { return nil }
+                return fact
+            }
+        }
+    }
+
     /// The events told so far.
     var events: [AgentEvent] {
         told.withLock { told in
@@ -128,6 +137,28 @@ struct AgentTurnsTests {
         #expect(record.hold?.names == ["ws-1"])
     }
 
+    @Test("The snapshot tells the background work of an agent that works, and an event tells of its end")
+    func snapshotTellsBackgroundWork() async throws {
+        let host = InProcessHost()
+        let client = try await client(of: host)
+        let log = AgentNoticeLog(client, host: host.identity.hostId)
+        let shell = #"{"id":"b1","type":"shell","status":"running","command":"make"}"#
+        let helper = #"{"id":"a1","type":"subagent","status":"running"}"#
+        await hook("UserPromptSubmit", #","prompt":"build it""#, on: host)
+        await hook("SubagentStart", #","agent_id":"a1""#, on: host)
+        await hook("Stop", #","background_tasks":[\#(helper),\#(shell)]"#, on: host)
+        await hook("UserPromptSubmit", #","prompt":"go on""#, on: host)
+        let working = try #require(try await snapshotRecord(of: host))
+        #expect(working.status == .working)
+        #expect(working.background?.agents == ["a1"])
+        #expect(working.background?.tasks == ["b1": RunningTask(kind: .shell)])
+
+        await hook("SubagentStop", #","agent_id":"a1","background_tasks":[\#(shell)]"#, on: host)
+        #expect(try await snapshotRecord(of: host)?.background?.agents == [])
+        #expect(await eventually { log.events.contains { $0.subagentID == "a1" && $0.work?.agents == [] } })
+        await client.disconnect()
+    }
+
     @Test("An agent that does not wake once its background work ended is done, and the host tells why")
     func wakeLapses() async throws {
         let host = InProcessHost(turnTimings: AgentTurnTimings(wakeGrace: .milliseconds(50)))
@@ -161,6 +192,7 @@ struct AgentTurnsTests {
         #expect(log.turnFacts.first?.origin != nil)
         #expect(try await snapshotStatus(of: host) == .idle)
         _ = try await client.call(.agentTurn, AgentTurnParams(agentID: "pane-1", fact: .exited(code: 2)))
+        #expect(await eventually { log.turnFacts.last?.fact == .exited(code: 2) })
         #expect(try await snapshotStatus(of: host) == .exited(code: 2))
         // A hook of the gone process does not bring the agent back.
         await hook(.prompt("late"), of: agent, on: host)

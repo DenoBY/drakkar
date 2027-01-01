@@ -1,3 +1,9 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 /// How an agent starts in a pane, as Drakkar asks for it.
 ///
 /// A new conversation's id is `nil` until its agent gives one (``givingID(_:)``); an agent that picks ids itself tells
@@ -27,6 +33,9 @@ package enum AgentStart: Codable, Hashable, Sendable {
         case .fork(let id, let newID): [id, newID].compactMap(\.self)
         }
     }
+
+    /// An id read from a file an agent can write may be an option of its program.
+    package var namesOnlyUUIDs: Bool { sessionIDs.allSatisfy { UUID(uuidString: $0) != nil } }
 
     package var earlierSession: String? {
         switch self {

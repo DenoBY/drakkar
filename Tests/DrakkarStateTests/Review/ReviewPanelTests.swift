@@ -130,6 +130,43 @@ struct ReviewPanelTests {
         #expect(review.target === opened.noon)
     }
 
+    @Test("A click on the chat in front returns the panel from a worktree of its agent to the chat's own copy")
+    func returnsToTheCopyInFront() async throws {
+        let opened = try await opened()
+        let (project, review) = (opened.project, opened.review)
+        project.viewState.showChangesPanel()
+        project.tabState.activate(opened.mainTab)
+        review.pick(opened.noon)
+        project.tabState.activate(opened.mainTab)
+        #expect(review.target === opened.noon)
+        review.returnToShownCopy()
+        #expect(review.target === project.main)
+        project.viewState.toggleChangesPanel()
+        review.pick(opened.noon)
+        review.returnToShownCopy()
+        #expect(review.target === opened.noon)
+    }
+
+    @Test("A click on the tab of a diff keeps the panel on the copy picked; one on a chat returns it")
+    func diffTabKeepsThePickedCopy() async throws {
+        let opened = try await opened()
+        let (project, review) = (opened.project, opened.review)
+        review.review(opened.fix)
+        review.pick(opened.noon)
+        #expect(await review.showsFirstFile())
+        let diff = try #require(project.activeTab)
+        #expect(project.diffInFront != nil)
+        project.tabState.activate(diff)
+        project.returnReviewToChatInFront()
+        #expect(review.target === opened.noon)
+        project.returnReviewToShownCopy()
+        #expect(review.target === opened.fix)
+        review.pick(opened.noon)
+        project.tabState.activate(opened.fixTab)
+        project.returnReviewToChatInFront()
+        #expect(review.target === opened.fix)
+    }
+
     @Test("A file opened from the target picked keeps the panel on it")
     func fileOfPickedTarget() async throws {
         let opened = try await opened()

@@ -227,8 +227,27 @@ struct WorkspaceRunLogTests {
         for change in changes { await log.change(change) }
         #expect(try text(of: file) == RunLogSamples.original)
 
-        try Data(RunLogSamples.original.utf8).write(to: file)
+        try await relaunches(on: RunLogSamples.original)
+
+        try Data("not json".utf8).write(to: file)
+        let fresh = WorkspaceRunFile(folder: folder, log: DrakkarLog.silent)
+        await fresh.change(.record(Self.sample(.succeeded, 11, output: "fresh"), as: .fullSetup, workspace: "/tmp"))
+        #expect(try text(of: file) == RunLogSamples.afterUnreadable)
+    }
+
+    @Test("A workspace-runs.json of version 1 reads to the fraction of a second and is written as version 2")
+    func versionOne() async throws {
+        #expect(RunLogSamples.originalOfVersionOne.contains(#""started" : 800000008.25"#))
+        try await relaunches(on: RunLogSamples.originalOfVersionOne)
+        #expect(
+            try FileManager.default.contentsOfDirectory(atPath: other).sorted() == [file.lastPathComponent, "ws-1"]
+        )
+    }
+
+    private func relaunches(on original: String) async throws {
+        try Data(original.utf8).write(to: file)
         let relaunched = WorkspaceRunFile(folder: folder, log: DrakkarLog.silent)
+        #expect(await relaunched.load().workspaces["/usr"]?.setup?.started == RunLogSamples.started + 1)
         #expect(await relaunched.load().workspaces["/drakkar-sample-gone"] == nil)
         await relaunched.change(
             .record(Self.sample(.failed(status: 3), 9, output: "again"), as: .setup, workspace: "/bin")
@@ -238,10 +257,5 @@ struct WorkspaceRunLogTests {
         )
         await relaunched.change(.forget(workspace: "/usr"))
         #expect(try text(of: file) == RunLogSamples.changed)
-
-        try Data("not json".utf8).write(to: file)
-        let fresh = WorkspaceRunFile(folder: folder, log: DrakkarLog.silent)
-        await fresh.change(.record(Self.sample(.succeeded, 11, output: "fresh"), as: .fullSetup, workspace: "/tmp"))
-        #expect(try text(of: file) == RunLogSamples.afterUnreadable)
     }
 }

@@ -56,7 +56,8 @@ package struct HostNotice: Codable, Hashable, Sendable {
     package var folder: String?
     /// The headline, such as an automation's name; `nil` where the client makes its own.
     package var title: String?
-    /// What the agent said, or the detail of a failure: the start of it, ``bodyLimit`` characters at most.
+    /// What the agent said, without its Markdown, or the detail of a failure: the start of it, ``bodyLimit`` characters
+    /// at most.
     package var body: String?
     /// What an agent that waits for the user asks.
     package var ask: AgentAsk.Draft?
@@ -171,6 +172,17 @@ package enum NoticeChange: Codable, Hashable, Sendable {
     }
 }
 
+/// A device put a notice before the user: a Mac they are away from need not ring for it.
+package struct NoticeShown: Codable, Hashable, Sendable {
+    package var id: UUID
+    package var inboxItem: UUID?
+
+    package init(id: UUID, inboxItem: UUID? = nil) {
+        self.id = id
+        self.inboxItem = inboxItem
+    }
+}
+
 /// What a client tells the user of the notices it was away for: one summary, not a banner each.
 package struct NoticeSummary: Codable, Hashable, Sendable {
     /// How many notices.
@@ -202,6 +214,16 @@ package struct NoticePosition: Codable, Hashable, Sendable {
     }
 }
 
+package struct SeenNotice: Codable, Hashable, Sendable {
+    package var id: UUID
+    package var agentID: String
+
+    package init(id: UUID, agentID: String) {
+        self.id = id
+        self.agentID = agentID
+    }
+}
+
 /// The notices a client did not know of, the answer of `notices.list`, a page at a time.
 package struct NoticesPage: Codable, Hashable, Sendable {
     /// The place the client lists after next: the page's last, the journal's head once nothing is left.
@@ -215,6 +237,7 @@ package struct NoticesPage: Codable, Hashable, Sendable {
     package var notices: [HostNotice]
     /// The notices dismissed after the position up to the page's end; empty when ``complete``.
     package var dismissed: [UUID]
+    package var seen: [SeenNotice]
     /// The summary of all the notices standing after the position asked for, this page's and the pages that follow.
     package var summary: NoticeSummary
 
@@ -224,14 +247,27 @@ package struct NoticesPage: Codable, Hashable, Sendable {
         more: Bool,
         notices: [HostNotice],
         dismissed: [UUID],
+        seen: [SeenNotice] = [],
         summary: NoticeSummary
     ) {
         self.position = position
+        self.seen = seen
         self.complete = complete
         self.more = more
         self.notices = notices
         self.dismissed = dismissed
         self.summary = summary
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        position = try container.decode(NoticePosition.self, forKey: .position)
+        complete = try container.decode(Bool.self, forKey: .complete)
+        more = try container.decode(Bool.self, forKey: .more)
+        notices = try container.decodeEach(HostNotice.self, forKey: .notices)
+        dismissed = try container.decode([UUID].self, forKey: .dismissed)
+        seen = try container.decodeIfPresent([SeenNotice].self, forKey: .seen) ?? []
+        summary = try container.decode(NoticeSummary.self, forKey: .summary)
     }
 }
 

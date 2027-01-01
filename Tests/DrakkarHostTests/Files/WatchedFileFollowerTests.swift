@@ -44,6 +44,23 @@ struct WatchedFileFollowerTests {
         #expect(try await appends.next() == nil)
     }
 
+    @Test("What a program appends to a file it keeps open comes as it is written")
+    func followsAFileKeptOpen() async throws {
+        let folder = try folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "s.jsonl")
+        try Data("prompt\n".utf8).write(to: file)
+        let kept = try FileHandle(forWritingTo: file)
+        defer { try? kept.close() }
+        try kept.seekToEnd()
+        var appends = InProcessHost.systemPlatform.follower.appends(to: file, from: 0).makeAsyncIterator()
+        #expect(try await appends.next() == .appended(Data("prompt\n".utf8), offset: 0))
+        try kept.write(contentsOf: Data("answer\n".utf8))
+        #expect(try await appends.next() == .appended(Data("answer\n".utf8), offset: 7))
+        try kept.write(contentsOf: Data("more\n".utf8))
+        #expect(try await appends.next() == .appended(Data("more\n".utf8), offset: 14))
+    }
+
     @Test("What is appended while the folder's watch starts is read with what was there, though no change comes")
     func appendWhileTheWatchStarts() async throws {
         let folder = try folder()

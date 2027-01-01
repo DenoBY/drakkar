@@ -21,6 +21,8 @@ package final class PaneLaunch {
     /// The start that never ran because the agent could not be launched, such as a request with its
     /// prompt; Restart and choosing the agent's program run it instead of a blank session.
     @ObservationIgnored var unlaunched: AgentStart?
+    package internal(set) var startsUnseen = false
+    @ObservationIgnored var model: String?
     @ObservationIgnored var awaitedSession: AwaitedSession?
     /// The saved state of a pane brought back while its server does not answer: it starts as that once the server
     /// answers, and is saved as that until then.

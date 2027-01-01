@@ -7,6 +7,8 @@ package protocol PaneTerminalsApp: TerminalPastesApp {
     var inboxTerminals: any InboxTerminals { get }
     var hostTerminals: any HostLogTerminals { get }
     var terminalNotices: any TerminalNotices { get }
+    var agentTyping: any AgentTyping { get }
+    var terminalCovers: TerminalCovers { get }
 }
 
 extension AppStore: PaneTerminalsApp {
@@ -14,6 +16,8 @@ extension AppStore: PaneTerminalsApp {
     package var inboxTerminals: any InboxTerminals { inboxPanes }
     package var hostTerminals: any HostLogTerminals { serverPlaces }
     package var terminalNotices: any TerminalNotices { appNotices }
+    package var agentTyping: any AgentTyping { agentRuns }
+    package var terminalCovers: TerminalCovers { appNotices.hostNotices.terminalCovers }
 }
 
 extension PaneTerminalsApp {

@@ -21,17 +21,21 @@ final class AgentPlacements {
         case start(AgentStartParams, CheckedContinuation<TerminalLaunch, any Error>)
         case childSetup(AgentChildSetupParams)
         case workspaces(WorkspaceDialogsParams)
+        case view(AgentViewParams)
         case sent(SentMark)
     }
 
     /// The panes the host was told of, by agent id, with their workspaces.
-    private var told: [String: AgentWorkspace?] = [:]
+    private var told: [String: AgentPlacement] = [:]
     /// The setups of the workspaces agents created the host was told of, by folder.
     private var toldSetups: [String: ChildSetupState] = [:]
     /// The workspaces whose setup the host did not take: told again, ready included.
     private var untoldSetups: Set<String> = []
     /// The dialogs and what runs in the workspaces the host was told of, `nil` before the first telling.
     private var toldWorkspaces: WorkspaceDialogsParams?
+    private var toldViews: [String: AgentViewParams] = [:]
+    /// The host forgets what is in sight with each connection.
+    private var viewsFollowing: Task<Void, Never>?
     /// What the window last gave to tell: a call the host did not take is told again from it.
     private var latest = Latest()
     /// The next telling again of what the host did not take, while one waits.
@@ -89,11 +93,13 @@ final class AgentPlacements {
         case .childSetup(let told): _ = try await client.call(.agentChildSetup, told)
         case .workspaces(let told):
             try await HostWorkspaceDeletes(client: client).tell(dialogs: told.dialogs, running: told.running ?? [:])
+        case .view(let told): _ = try await client.call(.agentView, told)
         case .start, .sent: break
         }
     }
 
     isolated deinit {
+        viewsFollowing?.cancel()
         calls.finish()
         sender?.cancel()
         retry?.cancel()
@@ -102,15 +108,27 @@ final class AgentPlacements {
     /// Tells the host of the panes in `placements` whose workspace it does not know yet, and forgets the panes it
     /// was told of that are no longer among them.
     func update(_ placements: [AgentPlacement]) {
-        var current: [String: AgentWorkspace?] = [:]
-        for placement in placements { current[placement.agentID] = .some(placement.workspace) }
-        for (agentID, workspace) in current where told[agentID] != .some(workspace) {
-            calls.yield(.place(AgentPlacement(agentID: agentID, workspace: workspace)))
-        }
+        let current = Dictionary(placements.map { ($0.agentID, $0) }) { _, later in later }
+        for (agentID, placement) in current where told[agentID] != placement { calls.yield(.place(placement)) }
         for agentID in told.keys where current[agentID] == nil {
             calls.yield(.forget(agentID))
+            toldViews[agentID] = nil
         }
         told = current
+    }
+
+    func tell(_ view: AgentViewParams, again: Bool = false) {
+        guard again || (toldViews[view.agentID] ?? AgentViewParams(agentID: view.agentID)) != view else { return }
+        toldViews[view.agentID] = view
+        calls.yield(.view(view))
+        guard viewsFollowing == nil else { return }
+        viewsFollowing = Task { [weak self, client] in
+            for await _ in await client.connections() { self?.tellViewsAgain() }
+        }
+    }
+
+    private func tellViewsAgain() {
+        for view in toldViews.values { calls.yield(.view(view)) }
     }
 
     /// Tells the host a fact about the turn of the agent in the pane `agentID` that only the window knows, such as
@@ -180,7 +198,7 @@ final class AgentPlacements {
 
     /// Notes a placement an agent's start carried to the host.
     func started(_ placement: AgentPlacement) {
-        told[placement.agentID] = .some(placement.workspace)
+        told[placement.agentID] = placement
     }
 
     /// Forgets the pane `agentID` once more, after a start that may have reached the host after its forget did.
@@ -238,7 +256,7 @@ final class AgentPlacements {
         case .workspaces:
             toldWorkspaces = nil
             return
-        case .forget, .turn, .start, .sent: return
+        case .forget, .turn, .start, .view, .sent: return
         }
         guard retry == nil else { return }
         retry = Task { [weak self, retryDelay] in

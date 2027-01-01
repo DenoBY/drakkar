@@ -84,6 +84,7 @@ extension PaneModel {
         prepareForStart()
         isStarting = false
         status = .idle
+        launch.model = nil
     }
 
     func runShell(_ shell: String?, environment: [String: String]) {
@@ -294,6 +295,7 @@ package final class PanePrograms {
     package func open(_ agent: AgentKind, inPlaceOfUnready pane: PaneModel) {
         let prompt = pane.launch.unlaunched?.prompt
         pane.launch.unlaunched = nil
+        pane.launch.model = nil
         pane.kind = agent
         launch(pane, start: prompt.map { .request(prompt: $0) } ?? .new())
     }

@@ -9,7 +9,7 @@ nonisolated enum TranscriptSyntax {
         guard let language else {
             return code.map { [TranscriptRun(text: $0, ink: .terminal)] }
         }
-        let tokens = SyntaxHighlighter.tokens(in: code.joined(separator: "\n"), language: language)
+        let tokens = SyntaxHighlighter.tokens(inExcerpt: code.joined(separator: "\n"), language: language)
         var result: [[TranscriptRun]] = []
         var lineStart = 0
         var next = 0

@@ -85,7 +85,7 @@ struct AutomationPlaces: Sendable {
     }
 
     var changeRequests: AgentRequestsFile<AutomationChange> {
-        AgentRequestsFile(url: file("automation-change-requests.json"), log: DrakkarLog(.automations), isPrivate: true)
+        AgentRequestsFile(url: file("automation-change-requests.json"), log: DrakkarLog(.automations))
     }
 
     /// Where the trash holds what the host deleted, for an Undo after it starts again.
@@ -215,7 +215,7 @@ enum AutomationRecordFile {
     static func at<Content, Versions: DataFileVersions>(
         _ url: URL,
         versions: Versions.Type,
-        coding: VersionedFileCoding = VersionedFileCoding.readable.dates(.iso8601),
+        coding: VersionedFileCoding = .readable,
         inElementFolder: Bool = false
     ) -> VersionedFile<Content> {
         VersionedFile(

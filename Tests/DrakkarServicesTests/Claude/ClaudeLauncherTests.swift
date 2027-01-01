@@ -1,5 +1,7 @@
 import DrakkarCore
+import DrakkarHost
 import DrakkarModel
+import DrakkarTestSupport
 import Foundation
 import Synchronization
 import Testing
@@ -21,6 +23,25 @@ struct ClaudeLauncherTests {
             files: ClaudeLaunchFiles(settings: settingsFile, mcpConfig: mcpConfigFile),
             environment: environment
         )
+    }
+
+    @Test("Only a file the user's device gave is read without asking, whatever paths the task names")
+    func firstFiles() throws {
+        let folder = try TempFolder()
+        let pastes = PastedFiles(folder: folder.url)
+        let photo = try #require(pastes.pathOfFirst(try pastes.keepFirst([1], named: "a),Bash(*).jpg")))
+        let launcher = ClaudeLauncher(
+            endpoint: HookEndpoint(url: try #require(URL(string: "http://127.0.0.1:50000/hook")), token: "t0k"),
+            files: ClaudeLaunchFiles(settings: settingsFile, mcpConfig: nil),
+            firstFiles: pastes.first,
+            environment: [:]
+        )
+        let task = "/a),Bash(*),Read(/first_files/\(UUID().uuidString)/x\n\(photo)"
+        let place = AgentLaunchPlace(directory: directory)
+        let start = AgentStart.request(sessionID: sessionID, prompt: task)
+        let arguments = try launcher.launch(start, program: claude, agentID: "p", in: place).arguments
+        let rules = arguments.indices.filter { arguments[$0] == "--allowedTools" }.map { arguments[$0 + 1] }
+        #expect(rules == ["Read(/\(photo))"])
     }
 
     @Test("A clean start has the MCP config with its tools allowed but no plugins, and its settings file comes last")
@@ -431,36 +452,39 @@ struct ClaudeLauncherTests {
     #if DEBUG
         @Test("In a folder two agents worked in, an agent goes on with its own session, not the other's newer one")
         func latestResumableOfTheAgent() {
-            var newer = summary("other", cwd: "/Users/dev/Projects/sundial", updated: 300)
+            let (own, other) = (UUID().uuidString, UUID().uuidString)
+            var newer = summary(other, cwd: "/Users/dev/Projects/sundial", updated: 300)
             newer.agent = .fake
-            let sessions = [summary("own", cwd: "/Users/dev/Projects/sundial", updated: 200), newer]
+            let sessions = [summary(own, cwd: "/Users/dev/Projects/sundial", updated: 200), newer]
             let latest = { (agent: AgentKind?) in
                 AgentSession.latestResumable(in: directory, sessions: sessions, live: [], open: [], of: agent)
             }
-            #expect(latest(.claude) == AgentSession(agent: .claude, id: "own"))
-            #expect(latest(nil) == AgentSession(agent: .fake, id: "other"))
+            #expect(latest(.claude) == AgentSession(agent: .claude, id: own))
+            #expect(latest(nil) == AgentSession(agent: .fake, id: other))
         }
     #endif
 
     @Test("Continue resumes the newest session of the folder that runs nowhere")
     func latestResumable() {
+        let (old, live, open, newer) = (UUID().uuidString, UUID().uuidString, UUID().uuidString, UUID().uuidString)
         let sessions = [
-            summary("old", cwd: "/Users/dev/Projects/sundial", updated: 100),
-            summary("live", cwd: "/Users/dev/Projects/sundial", updated: 400),
-            summary("open", cwd: "/Users/dev/Projects/sundial", updated: 300),
-            summary("sdk", cwd: "/Users/dev/Projects/sundial", updated: 500, isHeadless: true),
-            summary("newer", cwd: "/Users/dev/Projects/sundial", updated: 200),
-            summary("elsewhere", cwd: "/Users/dev/Projects/other", updated: 900),
+            summary(old, cwd: "/Users/dev/Projects/sundial", updated: 100),
+            summary(live, cwd: "/Users/dev/Projects/sundial", updated: 400),
+            summary(open, cwd: "/Users/dev/Projects/sundial", updated: 300),
+            summary(UUID().uuidString, cwd: "/Users/dev/Projects/sundial", updated: 500, isHeadless: true),
+            summary(newer, cwd: "/Users/dev/Projects/sundial", updated: 200),
+            summary(UUID().uuidString, cwd: "/Users/dev/Projects/other", updated: 900),
+            summary("--continue", cwd: "/Users/dev/Projects/sundial", updated: 600),
         ]
-        let live = [AgentPresence(pid: 10, sessionID: "live")]
-        let start = AgentSession.latestResumable(in: directory, sessions: sessions, live: live, open: ["open"])
-        #expect(start == AgentSession(agent: .claude, id: "newer"))
+        let running = [AgentPresence(pid: 10, sessionID: live)]
+        let start = AgentSession.latestResumable(in: directory, sessions: sessions, live: running, open: [open])
+        #expect(start == AgentSession(agent: .claude, id: newer))
         #expect(
             AgentSession.latestResumable(
                 in: directory,
                 sessions: Array(sessions.prefix(4)),
-                live: live,
-                open: ["open", "old"]
+                live: running,
+                open: [open, old]
             )
                 == nil
         )

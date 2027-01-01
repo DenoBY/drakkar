@@ -22,7 +22,7 @@ package final class SessionsStore {
     private var liveByPlace: [HostID: [AgentPresence]] = [:]
     /// False until the first list arrived.
     package private(set) var isLoaded = false
-    /// True while the filters give way to a session asked for: the user's choice of Favourites stays saved.
+    /// True while the filters give way to a session asked for: the user's saved choices stay.
     private var isShowingAskedSession = false
     package var filter = SessionFilter() {
         didSet {
@@ -30,6 +30,10 @@ package final class SessionsStore {
             if filter.favouritesOnly != oldValue.favouritesOnly, !isShowingAskedSession {
                 let isOn = filter.favouritesOnly
                 project.updatePreferences { $0.favouritesOnly = isOn }
+            }
+            if filter.sdk != oldValue.sdk, !isShowingAskedSession {
+                let kept = filter.sdk == .all ? nil : filter.sdk
+                project.updatePreferences { $0.sdkSessions = kept }
             }
         }
     }
@@ -66,13 +70,14 @@ package final class SessionsStore {
 
     private static let log = DrakkarLog(.sessions)
 
-    /// Creates the store of `project` with its saved favourites; nothing is read until ``resume()``.
+    /// Creates the store of `project` with its saved favourites and filters; nothing is read until ``resume()``.
     package init(project: ProjectStore, loadingDelay: Duration = .milliseconds(300)) {
         self.project = project
         self.loadingDelay = loadingDelay
         if let saved = project.app?.preferencesApp.preferences(for: project.project.root) {
             favourites = Set(saved.favouriteSessions)
             filter.favouritesOnly = saved.favouritesOnly
+            filter.sdk = saved.sdkSessions ?? .all
         }
     }
 
@@ -379,9 +384,8 @@ package final class SessionsStore {
         select(rows[min(max(index + offset, 0), rows.count - 1)].id)
     }
 
-    /// Resets the text, branch, Live only and Favourites filters; the sdk toggle stays.
     package func clearFilters() {
-        filter = SessionFilter(showsSDK: filter.showsSDK)
+        filter = filter.cleared
     }
 
     // MARK: - Favourites

@@ -14,6 +14,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     package var base: String?
     /// What starts in the new tab.
     package var agent: AgentKind
+    package var model: String?
     /// The projects of a folder of several repositories the workspace takes, each with its base; empty in
     /// a project of one repository.
     package var projects: [GroupProject]
@@ -36,12 +37,14 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
     /// The number of the backlog task the workspace is made for; the task goes in progress there once it
     /// is made, also after "Set up workspaces?" answered.
     package var backlogTask: Int?
+    package var device: String?
 
     package init(
         branchType: String? = nil,
         branchName: String? = nil,
         base: String? = nil,
         agent: AgentKind,
+        model: String? = nil,
         projects: [GroupProject] = [],
         task: String? = nil,
         parent: URL? = nil,
@@ -49,12 +52,14 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         createdBy: WorkspaceCreator = .user,
         requester: AgentRequester = AgentRequester(),
         startsWithTask: Bool = false,
-        backlogTask: Int? = nil
+        backlogTask: Int? = nil,
+        device: String? = nil
     ) {
         self.branchType = branchType
         self.branchName = branchName
         self.base = base
         self.agent = agent
+        self.model = model
         self.projects = projects
         self.task = task
         self.parent = parent
@@ -63,6 +68,7 @@ package struct NewWorkspaceRequest: Sendable, Hashable {
         self.requester = requester
         self.startsWithTask = startsWithTask
         self.backlogTask = backlogTask
+        self.device = device
     }
 }
 

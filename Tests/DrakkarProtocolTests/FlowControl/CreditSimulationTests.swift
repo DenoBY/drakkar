@@ -180,6 +180,58 @@ struct CreditSimulationTests {
         #expect(measured == true, "minRTT \(String(describing: report.minRTT))")
     }
 
+    static let phonePaths: [Path] = [.wan, .slow, .far]
+
+    static func ofAPhone(_ path: Path) -> Simulation {
+        var simulation = Simulation(path: path)
+        simulation.clientCreditInterval = .milliseconds(250)
+        return simulation
+    }
+
+    @Test(arguments: phonePaths)
+    func rareCreditsDoNotSlowAFlood(path: Path) {
+        var simulation = Self.ofAPhone(path)
+        let pastAProbeOfTheRoundTrip: Duration = .seconds(13)
+        simulation.ctrlCAt = pastAProbeOfTheRoundTrip
+        simulation.end = pastAProbeOfTheRoundTrip + .seconds(1)
+        let report = simulation.run()
+        let rate = min(path.bandwidth, path.terminalRate)
+        let parsed = Double((9..<13).reduce(0) { $0 + (report.parsedAfter[$1] ?? 0) })
+        #expect(parsed >= 0.9 * 4 * rate, "parsed \(parsed / 4 / rate) of the path")
+        let expected = Self.expectedWindow(path)
+        #expect(abs(Double(report.windowAtCtrlC) - expected) <= expected * 0.15, "window \(report.windowAtCtrlC)")
+    }
+
+    @Test(arguments: phonePaths)
+    func rareCreditsDoNotHoldASpinner(path: Path) {
+        var simulation = Self.ofAPhone(path)
+        simulation.spinsWithoutFloodUntil = .seconds(14)
+        simulation.measuresDeliveries = true
+        simulation.ctrlCAt = .seconds(13)
+        simulation.end = .seconds(13)
+        let report = simulation.run()
+        #expect(report.deliveries.count >= 120)
+        let bound = path.rtt / 2 + .milliseconds(1)
+        #expect(report.deliveries.allSatisfy { $0 <= bound }, "slowest \(report.deliveries.max() ?? .zero)")
+    }
+
+    @Test(arguments: phonePaths)
+    func rareCreditsSlowAFloodAfterAQuietTimeForASecondAtMost(path: Path) {
+        var rare = Self.ofAPhone(path)
+        rare.spinsWithoutFloodUntil = .seconds(12)
+        rare.ctrlCAt = .seconds(15)
+        rare.end = .seconds(15)
+        var usual = rare
+        usual.clientCreditInterval = nil
+        let (phone, mac) = (rare.run(), usual.run())
+        for second in 12..<15 {
+            let isFilling = second == 12
+            let share = isFilling ? 0.6 : 0.95
+            let (parsed, usualParsed) = (phone.parsedAfter[second] ?? 0, mac.parsedAfter[second] ?? 0)
+            #expect(Double(parsed) >= share * Double(usualParsed), "second \(second): \(parsed) of \(usualParsed)")
+        }
+    }
+
     static func fixedWindow(_ size: Int) -> AdaptiveWindow.Configuration {
         var configuration = AdaptiveWindow.Configuration()
         configuration.minimum = size

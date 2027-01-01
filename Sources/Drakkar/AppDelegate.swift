@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var filesProvider: FilesWorkAreaProvider?
     /// The copies of servers' videos the Files players play.
     private let videoCopies = TemporaryVideos()
-    private var screens: AppScreens?
+    private(set) var screens: AppScreens?
     private var updates: AppUpdates?
     /// Sparkle, for a build with a version outside a harness: a build from source is never updated.
     private var sparkle: SparkleUpdater?
@@ -130,7 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             launch(
                 terminalApp: terminalApp,
                 settingsStore: settingsStore,
-                keepAwake: settings.keepAwakeWhileWorking,
+                keepAwake: settings.keepAwake,
                 environment: environment
             )
         }
@@ -205,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let app = launch(
                     terminalApp: terminalApp,
                     settingsStore: settingsStore,
-                    keepAwake: saved.keepAwakeWhileWorking,
+                    keepAwake: saved.keepAwake,
                     environment: environment
                 )
                 let played = environment.playedUpdates?.updater as? PlayedUpdater
@@ -215,7 +215,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         launched: app,
                         playedUpdater: played,
                         browser: environment.browser,
-                        keychain: environment.connectionsKeychain
+                        keychain: environment.connectionsKeychain,
+                        idleLimit: environment.idleLimit,
+                        relay: environment.scenarioRelay
                     )
                 )
             }
@@ -241,7 +243,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func launch(
         terminalApp: TerminalApp,
         settingsStore: FileSettingsStore,
-        keepAwake: Bool,
+        keepAwake: KeepAwake,
         environment: LaunchEnvironment
     ) -> LaunchedApp {
         let folder = environment.folder
@@ -265,6 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         self.git = git
         let pool = TerminalPool(app: terminalApp, store: store, files: LocalMacFiles())
+        mac.paneTerminals.panes = pool
         let sessions = SessionsMode()
         let welcome = StoreAssembly.projectList(of: mac, environment: environment)
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)

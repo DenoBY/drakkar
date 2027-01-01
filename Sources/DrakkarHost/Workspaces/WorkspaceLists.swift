@@ -94,14 +94,17 @@ actor WorkspaceLists {
     }
 
     /// Keeps where the workspaces of `project` live, for its list.
-    func laidOut(_ project: URL, as layout: WorktreeLayout) {
+    ///
+    /// - Returns: True when the list was refused until now or is of other folders.
+    @discardableResult
+    func laidOut(_ project: URL, as layout: WorktreeLayout) -> Bool {
         let key = PathKey.normalized(project)
-        if projects[key] == nil {
-            projects[key] = Project(url: project, layout: layout)
-        } else {
-            projects[key]?.layout = layout
-        }
+        let known = projects[key]?.layout
+        projects[key, default: Project(url: project, layout: layout)].layout = layout
+        return known != layout
     }
+
+    var laidOutProjects: [URL] { projects.values.map(\.url) }
 
     /// Reads the workspaces of `project` from the disk and follows them from then on.
     ///
@@ -124,9 +127,8 @@ actor WorkspaceLists {
         stopIfUnfollowed(key)
     }
 
-    /// Whether a connection other than `besides` follows the list of `project`: a client that has it open.
-    func isFollowed(_ project: URL, besides: String) -> Bool {
-        projects[PathKey.normalized(project)]?.followers.contains { $0 != besides } ?? false
+    func followers(of project: URL) -> Set<String> {
+        projects[PathKey.normalized(project)]?.followers ?? []
     }
 
     /// Stops following every project for the client of `origin`, whose connection ended.
@@ -171,6 +173,19 @@ actor WorkspaceLists {
             of: known.url,
             inRepositoryFolder: known.layout.inRepositoryFolder,
             drakkarRoot: known.layout.root
+        )
+    }
+
+    /// The list of a project no client laid out since the host started: Drakkar's marks tell its workspaces wherever they
+    /// are.
+    func marked(of project: URL) async -> Inventory? {
+        guard projects[PathKey.normalized(project)] == nil, NestedRepositories.holdsRepository(project) else {
+            return nil
+        }
+        return try? await inventory.inventory(
+            of: project,
+            inRepositoryFolder: WorktreeLocation.inRepositoryDefaultFolder,
+            drakkarRoot: nil
         )
     }
 
@@ -271,12 +286,9 @@ actor WorkspaceLists {
     /// its root was given.
     private static func folders(commonDir: URL, workspaces: URL, linked: [URL]) -> [String: WatchDepth] {
         let worktrees = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
-        var wanted: [String: WatchDepth] = [:]
-        if isFolder(worktrees) {
-            wanted[PathKey.real(standardizing: worktrees)] = .levels(2)
-        } else {
-            wanted[PathKey.real(standardizing: commonDir)] = .levels(1)
-        }
+        // The main checkout's `HEAD`, and git's folder of worktrees as it comes.
+        var wanted: [String: WatchDepth] = [PathKey.real(standardizing: commonDir): .levels(1)]
+        if isFolder(worktrees) { wanted[PathKey.real(standardizing: worktrees)] = .levels(2) }
         let folder = PathKey.real(standardizing: workspaces)
         let followsFolder = isFolder(workspaces)
         if followsFolder { wanted[folder] = .levels(2) }
@@ -370,7 +382,8 @@ struct ListEventFilter: Sendable {
             let path = Self.plain(event.path)
             if let inside = PathKey.relative(path, to: commonDir) {
                 let parts = inside.split(separator: "/").map(String.init)
-                guard parts.first == "worktrees" else { return false }
+                let tellsMainBranch = parts == ["HEAD"]
+                guard parts.first == "worktrees" else { return tellsMainBranch }
                 // The folder, a worktree's gitdir, or one of the gitdir's records.
                 return parts.count <= 2 || (parts.count == 3 && records.contains(parts[2]))
             }

@@ -13,7 +13,8 @@ struct HookServerRelistenTests {
         let server = LocalHookServer(
             receiver: RecordingHookReceiver(),
             token: "t0k",
-            relistenDelays: [.milliseconds(20)]
+            // The system lets go of the port some time after the cancel.
+            relistenDelays: Array(repeating: .milliseconds(20), count: 200)
         )
         let endpoint = try await server.start()
         let failed = try #require(await server.listenerID)

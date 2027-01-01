@@ -25,12 +25,12 @@ enum RunLogSamples {
                     "status" : 1
                   }
                 },
-                "started" : 800000008.25
+                "started" : "2026-05-09T06:13:28.250Z"
               },
               "workspace" : "login-form"
             }
           },
-          "version" : 1,
+          "version" : 2,
           "workspaces" : {
             "/bin" : {
               "setup" : {
@@ -42,7 +42,7 @@ enum RunLogSamples {
                     "reason" : "zsh was not found."
                   }
                 },
-                "started" : 800000004.25
+                "started" : "2026-05-09T06:13:24.250Z"
               },
               "teardown" : {
                 "command" : "make setup && ./x \"q\"",
@@ -53,7 +53,7 @@ enum RunLogSamples {
                     "path" : ".drakkar/workspace/setup.sh"
                   }
                 },
-                "started" : 800000005.25
+                "started" : "2026-05-09T06:13:25.250Z"
               }
             },
             "/drakkar-sample-gone" : {
@@ -67,7 +67,7 @@ enum RunLogSamples {
 
                   }
                 },
-                "started" : 800000007.25
+                "started" : "2026-05-09T06:13:27.250Z"
               }
             },
             "/tmp" : {
@@ -80,7 +80,7 @@ enum RunLogSamples {
 
                   }
                 },
-                "started" : 800000006.25
+                "started" : "2026-05-09T06:13:26.250Z"
               }
             },
             "/usr" : {
@@ -94,7 +94,7 @@ enum RunLogSamples {
 
                   }
                 },
-                "started" : 800000003.25
+                "started" : "2026-05-09T06:13:23.250Z"
               },
               "setup" : {
                 "command" : "make setup && ./x \"q\"",
@@ -106,7 +106,7 @@ enum RunLogSamples {
 
                   }
                 },
-                "started" : 800000001.25
+                "started" : "2026-05-09T06:13:21.250Z"
               },
               "teardown" : {
                 "command" : "make setup && ./x \"q\"",
@@ -118,12 +118,18 @@ enum RunLogSamples {
                     "status" : 2
                   }
                 },
-                "started" : 800000002.25
+                "started" : "2026-05-09T06:13:22.250Z"
               }
             }
           }
         }
         """#
+
+    static var originalOfVersionOne: String {
+        (1...8).reduce(original.replacing(#""version" : 2"#, with: #""version" : 1"#)) { text, second in
+            text.replacing("\"2026-05-09T06:13:\(20 + second).250Z\"", with: "80000000\(second).25")
+        }
+    }
 
     static let changed = #"""
         {
@@ -139,7 +145,7 @@ enum RunLogSamples {
 
                   }
                 },
-                "started" : 800000010.25
+                "started" : "2026-05-09T06:13:30.250Z"
               },
               "workspace" : "ws-2"
             },
@@ -154,12 +160,12 @@ enum RunLogSamples {
                     "status" : 1
                   }
                 },
-                "started" : 800000008.25
+                "started" : "2026-05-09T06:13:28.250Z"
               },
               "workspace" : "login-form"
             }
           },
-          "version" : 1,
+          "version" : 2,
           "workspaces" : {
             "/bin" : {
               "setup" : {
@@ -172,7 +178,7 @@ enum RunLogSamples {
                     "status" : 3
                   }
                 },
-                "started" : 800000009.25
+                "started" : "2026-05-09T06:13:29.250Z"
               },
               "teardown" : {
                 "command" : "make setup && ./x \"q\"",
@@ -183,7 +189,7 @@ enum RunLogSamples {
                     "path" : ".drakkar/workspace/setup.sh"
                   }
                 },
-                "started" : 800000005.25
+                "started" : "2026-05-09T06:13:25.250Z"
               }
             },
             "/tmp" : {
@@ -196,7 +202,7 @@ enum RunLogSamples {
 
                   }
                 },
-                "started" : 800000006.25
+                "started" : "2026-05-09T06:13:26.250Z"
               }
             }
           }
@@ -208,7 +214,7 @@ enum RunLogSamples {
           "removed" : {
 
           },
-          "version" : 1,
+          "version" : 2,
           "workspaces" : {
             "/tmp" : {
               "fullSetup" : {
@@ -221,7 +227,7 @@ enum RunLogSamples {
 
                   }
                 },
-                "started" : 800000011.25
+                "started" : "2026-05-09T06:13:31.250Z"
               }
             }
           }

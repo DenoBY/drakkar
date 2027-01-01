@@ -116,7 +116,7 @@ final class SessionListScreen: Panel {
             listLostKeyboard = false
             if window?.firstResponder === window { list.focus() }
         }
-        if isEmpty { showEmpty(filter, searched: listing.searched, machine: picked, loading: loading) }
+        if isEmpty { showEmpty(filter, listing: listing, machine: picked, loading: loading) }
         // Asked for a row the list may not hold yet: its turn comes with the listing that has it.
         let isAsked = store.revealRequests != answeredReveals && selected?.id == store.selectedID
         if isAsked { answeredReveals = store.revealRequests }
@@ -127,11 +127,16 @@ final class SessionListScreen: Panel {
     }
 
     /// Shows why nothing is listed: the sessions of `machine` on their way or none there, or what the filters left.
-    private func showEmpty(_ filter: SessionFilter, searched: Int, machine: String?, loading: Bool) {
+    private func showEmpty(_ filter: SessionFilter, listing: SessionListing, machine: String?, loading: Bool) {
         if let machine, !filter.narrows {
             empty.showMachine(machine, loading: loading)
         } else {
-            empty.show(filter, searched: searched, hasFavourites: !store.favourites.isEmpty)
+            empty.show(
+                filter,
+                searched: listing.searched,
+                hiddenSDK: filter.sdk == .without ? listing.sdk : 0,
+                hasFavourites: !store.favourites.isEmpty
+            )
         }
     }
 
@@ -279,7 +284,7 @@ private final class EmptyResult: NSView {
         show(Shown(icon: .sessions, title: "Loading sessions…", isLoading: true))
     }
 
-    func show(_ filter: SessionFilter, searched: Int, hasFavourites: Bool) {
+    func show(_ filter: SessionFilter, searched: Int, hiddenSDK: Int, hasFavourites: Bool) {
         if filter.favouritesOnly && !hasFavourites {
             show(
                 Shown(
@@ -292,17 +297,8 @@ private final class EmptyResult: NSView {
             )
             return
         }
-        var parts: [String] = []
-        if !filter.query.isEmpty { parts.append("“\(filter.query)”") }
-        switch filter.branch {
-        case .all: break
-        case .workspaces: parts.append("workspaces")
-        case .branch(let name): parts.append(name)
-        }
-        if let agent = filter.agent { parts.append(agent.menuTitle) }
-        if filter.favouritesOnly { parts.append("favourites") }
-        if filter.liveOnly { parts.append("live only") }
-        if parts.isEmpty {
+        let names = Self.filterNames(filter, hiddenSDK: hiddenSDK)
+        if names.isEmpty {
             show(
                 Shown(
                     icon: .sessions,
@@ -316,11 +312,28 @@ private final class EmptyResult: NSView {
         show(
             Shown(
                 icon: .search,
-                title: "No sessions match " + parts.joined(separator: ", "),
-                message: "Searched \(sessions)" + (filter.showsSDK ? "" : ", sdk sessions hidden"),
+                title: "No sessions match " + names.joined(separator: ", "),
+                message: "Searched \(sessions)" + (filter.sdk == .without ? ", sdk sessions hidden" : ""),
                 button: filter.narrows ? .clearFilters : nil
             )
         )
+    }
+
+    private static func filterNames(_ filter: SessionFilter, hiddenSDK: Int) -> [String] {
+        var parts: [String] = []
+        if !filter.query.isEmpty { parts.append("“\(filter.query)”") }
+        switch filter.branch {
+        case .all: break
+        case .workspaces: parts.append("workspaces")
+        case .branch(let name): parts.append(name)
+        }
+        if let agent = filter.agent { parts.append(agent.menuTitle) }
+        if filter.favouritesOnly { parts.append("favourites") }
+        if filter.liveOnly { parts.append("live only") }
+        if filter.sdk == .only { parts.append("only sdk") }
+        let onlySDKHidingLeftNothing = parts.isEmpty && hiddenSDK > 0
+        if onlySDKHidingLeftNothing { parts.append("without sdk") }
+        return parts
     }
 
     private func show(_ next: Shown) {

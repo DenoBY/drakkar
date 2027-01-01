@@ -20,6 +20,8 @@ struct ScenarioApp {
     var browser: ScenarioBrowser?
     /// The Keychain the app keeps connections' values and sign-ins in, in memory for the run.
     var keychain: (any KeychainStore)?
+    var idleLimit: ScenarioIdleLimit?
+    var relay: ScenarioRelay?
 
     /// The app as `launched` built it.
     init(
@@ -27,7 +29,9 @@ struct ScenarioApp {
         launched: LaunchedApp,
         playedUpdater: PlayedUpdater?,
         browser: ScenarioBrowser?,
-        keychain: (any KeychainStore)?
+        keychain: (any KeychainStore)?,
+        idleLimit: ScenarioIdleLimit?,
+        relay: ScenarioRelay?
     ) {
         self.delegate = delegate
         built = launched
@@ -35,6 +39,8 @@ struct ScenarioApp {
         self.playedUpdater = playedUpdater
         self.browser = browser
         self.keychain = keychain
+        self.idleLimit = idleLimit
+        self.relay = relay
     }
 
     /// The app of a launch that stopped at a newer Drakkar's data and shows `updateRequired` alone.
@@ -330,7 +336,10 @@ final class ScenarioRun {
         let relaunches = report.status == .pass && launch < scenario.launches
         ScenarioOutput.line(relaunches ? ScenarioReport.relaunchLine(report.scenario) : report.outcomeLine)
         // A run under way goes on into the next launch, as after the user's quit.
-        if !relaunches { ScenarioChildren.endBackgroundPrograms(under: root.url) }
+        if !relaunches {
+            ScenarioChildren.endBackgroundPrograms(under: root.url)
+            ScenarioChildren.endPrograms(workingIn: root.url)
+        }
         Self.quit(report.status == .pass ? 0 : 1)
     }
 
