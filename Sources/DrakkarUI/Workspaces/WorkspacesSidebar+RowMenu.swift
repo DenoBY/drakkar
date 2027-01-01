@@ -29,6 +29,7 @@ extension WorkspacesSidebar {
             guard let project else { return }
             self?.showRowMenu(for: workspace, project: project, resuming: session)
         }
+        if project.shownCopy === workspace { project.review?.returnToShownCopy() }
     }
 
     /// Opens the menu of a row without tabs as a click on it would; for the harness.

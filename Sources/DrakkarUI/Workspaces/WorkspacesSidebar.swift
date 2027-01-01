@@ -588,6 +588,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             } else {
                 store.tabStore.activate(PlaceTab(store: store, tab: tab))
             }
+            store.review?.returnToShownCopy()
         }
         row.onMenu = { [weak self, weak store, weak tab] point in
             guard let self, let store, let tab else { return }

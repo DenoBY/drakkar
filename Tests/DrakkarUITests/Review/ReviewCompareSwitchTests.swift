@@ -77,6 +77,16 @@ struct ReviewCompareSwitchTests {
         }
     }
 
+    @Test("Another copy gets the room of its own words, not of those shown before")
+    func showsAnother() throws {
+        let control = Self.laidOut(ReviewCompareLabel(branch: "billbee-etsy", base: "dev", opensBaseList: true))
+        control.show(.sinceBase, label: ReviewCompareLabel(branch: "dev", base: "origin/dev", opensBaseList: true))
+        control.layoutSubtreeIfNeeded()
+        let labels = Self.labels(of: control)
+        let (branch, base) = (try #require(labels["dev"]), try #require(labels["origin/dev"]))
+        #expect(branch.frame.width == branch.fittingWidth && base.frame.width == base.fittingWidth)
+    }
+
     @Test("The hint of projects with different bases is the tooltip of the vs side")
     func hint() throws {
         let control = Self.laidOut(
