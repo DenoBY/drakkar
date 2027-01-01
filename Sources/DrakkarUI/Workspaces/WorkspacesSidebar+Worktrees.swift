@@ -101,19 +101,17 @@ package final class CopyGroupStates {
 final class WorktreeRowCache {
     var groups: [CopyGroupKey: WorktreeGroupRow] = [:]
     var copies: [URL: AgentCopyRow] = [:]
-    var actions: [URL: RowActionsView] = [:]
     var external: [URL: WorkspaceRowView] = [:]
 
     /// True when it keeps no row.
     var isEmpty: Bool {
-        groups.isEmpty && copies.isEmpty && actions.isEmpty && external.isEmpty
+        groups.isEmpty && copies.isEmpty && external.isEmpty
     }
 
     /// Drops the rows the last render did not place.
     func prune(keeping shown: Set<ObjectIdentifier>) {
         groups = Self.pruned(groups, keeping: shown)
         copies = Self.pruned(copies, keeping: shown)
-        actions = Self.pruned(actions, keeping: shown)
         external = Self.pruned(external, keeping: shown)
     }
 
@@ -133,13 +131,11 @@ extension WorkspacesSidebar {
     // MARK: - Agents' copies
 
     /// Appends `⑂ N agent worktrees` under `parent`, or under its tab `tab` with the copies that tab's
-    /// agent asked for, and, while it is open, a row per copy, with Review · Send to the agent · Delete…
-    /// under the selected one when it is abandoned.
+    /// agent asked for, and, while it is open, a row per copy.
     ///
     /// Under a tab the rows sit one step in. With tabs listed, the row without one holds the copies
     /// whose tab is closed and stands right under `parent`, before the tabs: after the last tab it read
-    /// as one more tab's copies. The links show on the selected row only: under every abandoned copy
-    /// they nearly doubled each row of a long list, and the right-click menu holds the same actions.
+    /// as one more tab's copies.
     func appendAgentCopies(
         of parent: WorkspaceModel,
         madeBy tab: TabModel?,
@@ -168,23 +164,17 @@ extension WorkspacesSidebar {
             let row = rows.copies[copy.path] ?? makeCopyRow(for: copy, of: project, in: rows)
             row.tabIndent = tabIndent
             let display = CopyStateDisplay(copy, in: project)
-            let mergedHint = "Its changes are already in \(parent.branch ?? parent.name)"
             row.show(
                 copy: copy,
                 in: project,
                 state: display,
                 columns: columns,
                 hint: copy.ownerName.map { "\($0)'s copy" },
-                stateHint: display == .state(.merged) ? mergedHint : nil
+                stateHint: CopyStateDisplay.hint(of: copy, in: project, parent: parent.branch ?? parent.name)
             )
             let isSelected = front?.workspacePath == copy.path
             row.background = isSelected ? Theme.Color.surfaceSelected : nil
             order.append(Slot(row, Metrics.subRowHeight, 0))
-            if isSelected, display == .state(.abandoned) {
-                let actions = abandonedActions(for: copy, parent: parent, project: project, rows: rows)
-                (actions.view as? RowActionsView)?.tabIndent = tabIndent
-                order.append(actions)
-            }
         }
     }
 
@@ -332,87 +322,6 @@ extension WorkspacesSidebar {
         }
     }
 
-    // MARK: - Abandoned copies
-
-    private func abandonedActions(
-        for copy: WorkspaceModel,
-        parent: WorkspaceModel,
-        project: ProjectStore,
-        rows: WorktreeRowCache
-    ) -> Slot {
-        let row = rows.actions[copy.path] ?? makeActions(for: copy.path, in: rows)
-        let hooks = self.hooks
-        let target = agentPane(in: parent, project: project)
-        let kind = target?.1.kind ?? project.agent(of: parent)
-        let agent = kind.displayName
-        let takesTyped = kind.definition?.takesTypedText != false
-        let parentName = parent.isMain ? project.mainName : parent.name
-        let delete: () -> Void = { [weak project, weak copy] in
-            guard let project, let copy else { return }
-            hooks.perform(.deleteWorkspace(project, copy))
-        }
-        row.show([
-            RowAction(title: "Review") { [weak project, weak copy] in
-                guard let project, let copy else { return }
-                hooks.perform(.reviewChanges(project, copy))
-            },
-            RowAction(
-                title: "Send to \(agent)",
-                hint: target == nil
-                    ? "No \(agent) tab in \(parentName): open one there first"
-                    : takesTyped
-                        ? "Types a request to pick up this work in the \(agent) of \(parentName); you press ↵"
-                        : "Asks the \(agent) of \(parentName) to pick up this work",
-                isEnabled: target != nil
-            ) { [weak self, weak copy, weak parent] in
-                guard let self, let copy, let parent else { return }
-                self.sendToAgent(copy, parent: parent)
-            },
-            RowAction(title: "Delete…", run: delete),
-        ])
-        return Slot(row, row.height(forWidth: bounds.width), 0)
-    }
-
-    /// The agent pane of a copy's tabs: the last used tab's first, then any other.
-    private func agentPane(in copy: WorkspaceModel, project: ProjectStore) -> (TabModel, PaneModel)? {
-        let tabs = project.tabs(for: copy)
-        let preferred = project.tabState.tab(for: copy).map { [$0] } ?? []
-        for tab in preferred + tabs {
-            if let pane = tab.agentPane { return (tab, pane) }
-        }
-        return nil
-    }
-
-    /// Brings the parent's agent tab forward and types a request to pick up the copy's work at its prompt, without
-    /// sending it; an agent that takes no typed text gets it as a message.
-    private func sendToAgent(_ copy: WorkspaceModel, parent: WorkspaceModel) {
-        guard let project, let (tab, pane) = agentPane(in: parent, project: project) else { return }
-        project.tabState.activate(tab)
-        tab.focusedPaneID = pane.id
-        let request = Self.pickUpRequest(for: copy, parent: parent, home: project.machineHome)
-        hooks.perform(.typeInAgent(project, pane, text: request))
-    }
-
-    /// The request Send to Claude types: `Pick up the work left in .claude/worktrees/agent-e9b1
-    /// (branch …, 2 commits, 3 files not committed). …`.
-    private static func pickUpRequest(for copy: WorkspaceModel, parent: WorkspaceModel, home: URL?) -> String {
-        let copyPath = PathKey.standard(copy.path)
-        let inner = PathKey.relative(copyPath, to: PathKey.standard(parent.path))
-        let location = inner.flatMap { $0.isEmpty ? nil : $0 } ?? PathKey.tilde(copyPath, home: home)
-        var facts: [String] = []
-        if let branch = copy.branch { facts.append("branch \(branch)") }
-        if let commits = copy.uniqueCommits, commits > 0 {
-            facts.append(plural(commits, "commit"))
-        }
-        if let files = copy.uncommittedCount, files > 0 {
-            facts.append(plural(files, "file") + " not committed")
-        }
-        let details = facts.isEmpty ? "" : " (\(facts.joined(separator: ", ")))"
-        let destination = parent.isMain ? "your branch" : "this workspace"
-        return "Pick up the work left in \(location)\(details). Its agent stopped before it finished. "
-            + "Check it, bring what is useful into \(destination), then say if the copy can be deleted."
-    }
-
     // MARK: - Missing workspaces
 
     /// A workspace whose folder is gone: red ring, `missing · folder not found`, no ± chip and no
@@ -445,12 +354,6 @@ extension WorkspacesSidebar {
                 NSWorkspace.shared.activateFileViewerSelecting([shown])
             },
         ]
-    }
-
-    private func makeActions(for path: URL, in rows: WorktreeRowCache) -> RowActionsView {
-        let row = RowActionsView(indent: WorktreeRowMetrics.copyActionIndent)
-        rows.actions[path] = row
-        return row
     }
 
     // MARK: - External

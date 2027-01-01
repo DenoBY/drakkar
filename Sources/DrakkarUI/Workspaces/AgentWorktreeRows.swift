@@ -19,67 +19,58 @@ enum WorktreeRowMetrics {
     static let actionGapX: CGFloat = DesignTokens.Space.s10
     static let actionGapY: CGFloat = DesignTokens.Space.s2
     static let actionBottom: CGFloat = DesignTokens.Space.s4
-    /// Left edge of the links: under a copy's name, past its label's inset, or under a workspace's name.
-    static let copyActionIndent = SidebarGridMetrics.nameX(level: 2) + ContextMeterMetrics.labelInset
     static let workspaceActionIndent = WorkspaceRowContent.textX
     /// The lock after an external worktree's name.
     static let lockSize: CGFloat = 12
     static let lockGap: CGFloat = DesignTokens.Space.s6
 }
 
-/// What the right end of a copy's row shows: its state, or `missing`.
 enum CopyStateDisplay: Equatable {
-    case state(AgentCopyState)
-    /// `+24 −3 working`: an agent works in a copy that holds lines its parent lacks.
-    case workingWithChanges(additions: Int, deletions: Int)
-    /// `2 synced files` in place of `unmerged`: agent-file edits not carried are all the copy holds.
-    case agentFiles(Int)
+    case working(additions: Int, deletions: Int)
+    case idle(additions: Int, deletions: Int)
     case missing
 
-    /// `working` while its subagent runs, whatever the copy holds, with its counts; once it stopped
-    /// the usual state: `unmerged` (`2 synced files` when they are all it holds), `clean` when nothing is
-    /// left.
     init(_ copy: WorkspaceModel, in project: ProjectStore) {
         guard copy.availability != .missing else {
             self = .missing
             return
         }
         let state = project.agentCopies.copyState(of: copy) ?? .clean
-        if case .unmerged = state, copy.copyWork.holdsOnlyAgentFiles, let count = copy.agentFileEdits.count {
-            self = .agentFiles(count)
-        } else {
-            self = Self(state, additions: copy.additions, deletions: copy.deletions)
-        }
+        self = Self(state, additions: copy.additions, deletions: copy.deletions)
     }
 
-    /// The display of `state` for a copy with `additions` and `deletions` against its parent.
     init(_ state: AgentCopyState, additions: Int, deletions: Int) {
-        if state == .working, additions > 0 || deletions > 0 {
-            self = .workingWithChanges(additions: additions, deletions: deletions)
-        } else {
-            self = .state(state)
+        switch state {
+        case .working: self = .working(additions: additions, deletions: deletions)
+        case .merged, .clean: self = .idle(additions: 0, deletions: 0)
+        case .abandoned, .unmerged, .noAgentRunning: self = .idle(additions: additions, deletions: deletions)
         }
     }
 
-    /// The word in the status column.
     var word: String {
         switch self {
         case .missing: "missing"
-        case .state(.working), .workingWithChanges: "working"
-        case .state(.abandoned): "abandoned"
-        case .state(.unmerged): "unmerged"
-        case .agentFiles(let count): plural(count, "synced file")
-        case .state(.noAgentRunning): "no agent running"
-        case .state(.merged): "merged"
-        case .state(.clean): "clean"
+        case .working: "working"
+        case .idle: "idle"
         }
     }
 
-    /// The word beside the dot: none while an agent works in the copy, its dot tells it.
-    var shownWord: String {
-        switch self {
-        case .state(.working), .workingWithChanges: ""
-        default: word
+    var shownWord: String { self == .missing ? word : "" }
+
+    static func hint(of copy: WorkspaceModel, in project: ProjectStore, parent: String) -> String? {
+        guard copy.availability != .missing else { return nil }
+        return hint(project.agentCopies.copyState(of: copy) ?? .clean, work: copy.copyWork, parent: parent)
+    }
+
+    static func hint(_ state: AgentCopyState, work: CopyWork, parent: String) -> String? {
+        switch state {
+        case .working: nil
+        case .merged: "Its changes are already in \(parent)"
+        case .clean: "Nothing to merge"
+        case .abandoned, .unmerged, .noAgentRunning:
+            work.holdsOnlyAgentFiles
+                ? "\(plural(work.agentFileEdits.count ?? 0, "synced file")) not carried to \(parent)"
+                : "Holds work not merged into \(parent)"
         }
     }
 
@@ -96,9 +87,8 @@ enum CopyStateDisplay: Equatable {
 
     private var counts: (additions: Int, deletions: Int) {
         switch self {
-        case .workingWithChanges(let additions, let deletions), .state(.unmerged(let additions, let deletions)):
-            (additions, deletions)
-        default: (0, 0)
+        case .working(let additions, let deletions), .idle(let additions, let deletions): (additions, deletions)
+        case .missing: (0, 0)
         }
     }
 }
@@ -145,11 +135,6 @@ struct CopyCountColumns: Equatable {
     }
 }
 
-/// A copy's state at the end of its row, in the sidebar's status column: `●` (working), `+24 −3 unmerged`,
-/// `2 synced files`, `abandoned ○`, `no agent running`, `merged ○`, `clean ○`, `missing ○`.
-///
-/// The dot ends the column and the word stands before it; a state without a dot keeps the dot's place
-/// empty, so every word ends on one line. `+N −M` stands before the column, in the columns the group shares.
 final class CopyStateView: FlippedView {
     private let additions = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusDone)
     private let deletions = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.statusError)
@@ -181,14 +166,12 @@ final class CopyStateView: FlippedView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The state in words: `working`, `+1  unmerged`; the counts also while they are hidden.
     var spokenWord: String {
         let counts = display?.countsText ?? ""
         let word = display?.word ?? ""
         return counts.isEmpty ? word : counts + "  " + word
     }
 
-    /// The tooltip of a state that shows its dot alone, `working`; `nil` while the word shows.
     var wordHint: String? {
         guard let display, display.shownWord.isEmpty else { return nil }
         return display.word
@@ -203,7 +186,6 @@ final class CopyStateView: FlippedView {
         guard display != self.display || columns != self.columns else { return }
         self.display = display
         self.columns = columns
-        dot.isHidden = false
         dot.ringColor = Theme.Color.statusIdle
         word.color = Theme.Color.textMuted
         word.stringValue = display.shownWord
@@ -220,15 +202,9 @@ final class CopyStateView: FlippedView {
             dot.style = .idle
             dot.ringColor = Theme.Color.statusError
             word.color = Theme.Color.statusError
-        case .state(.working), .workingWithChanges:
+        case .working:
             dot.style = .working
-        case .state(.abandoned):
-            dot.style = .idle
-            dot.ringColor = Theme.Color.statusWaiting
-            word.color = Theme.Color.statusWaiting
-        case .state(.unmerged), .agentFiles, .state(.noAgentRunning):
-            dot.isHidden = true
-        case .state(.merged), .state(.clean):
+        case .idle:
             dot.style = .idle
         }
     }
@@ -452,8 +428,6 @@ final class AgentCopyRow: Surface, DepthIndented {
         )
     }
 
-    /// Shows the copy named `name` as `shownName`, `name` itself without one; `hint` ends its tooltip,
-    /// `stateHint` is the tooltip of its state, such as where a merged copy's changes are.
     func show(
         name: String,
         shownName: String? = nil,
@@ -470,7 +444,6 @@ final class AgentCopyRow: Surface, DepthIndented {
         needsLayout = true
     }
 
-    /// The state in words, as the row shows it: `working`, `+1  unmerged`.
     var spokenState: String { state.spokenWord }
 
     override func layout() {
@@ -511,6 +484,8 @@ final class AgentCopyRow: Surface, DepthIndented {
     /// The copy's whole name, whatever the row shows of it.
     override func accessibilityLabel() -> String? { fullName }
 
+    override func accessibilityValue() -> Any? { spokenState }
+
     /// Opens the copy in Review, as a click does.
     override func accessibilityPerformPress() -> Bool {
         guard let onOpen else { return false }
@@ -529,7 +504,6 @@ final class AgentCopyRow: Surface, DepthIndented {
     }
 }
 
-/// An action link under a row, such as Review or Forget.
 struct RowAction {
     var title: String
     var hint: String?
@@ -539,16 +513,10 @@ struct RowAction {
     var run: () -> Void
 }
 
-/// Accent links under a row, wrapping onto a second line in a narrow sidebar:
-/// `Review  Send to Claude  Delete…`, `Forget  Show where it was`.
 final class RowActionsView: FlippedView, DepthIndented {
     private let baseIndent: CGFloat
     var depthIndent: CGFloat = 0 {
         didSet { if depthIndent != oldValue { needsLayout = true } }
-    }
-    /// ``SidebarGridMetrics/levelStep`` under a copy listed under a tab's row.
-    var tabIndent: CGFloat = 0 {
-        didSet { if tabIndent != oldValue { needsLayout = true } }
     }
     private var buttons: [ChromeButton] = []
 
@@ -584,7 +552,7 @@ final class RowActionsView: FlippedView, DepthIndented {
     /// The links' frames from the left edge, wrapped at `width`.
     private func frames(forWidth width: CGFloat) -> [NSRect] {
         typealias Dims = WorktreeRowMetrics
-        let indent = depthIndent + tabIndent + baseIndent
+        let indent = depthIndent + baseIndent
         var x = indent
         var y: CGFloat = 0
         return buttons.map { button in

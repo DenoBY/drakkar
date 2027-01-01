@@ -742,7 +742,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     private func measuredHeight(of view: NSView, planned: CGFloat) -> CGFloat {
         if let banner = view as? MachineBannerView { return banner.height(forWidth: bounds.width) }
         if let card = view as? WorkspaceErrorCard { return card.height(forWidth: bounds.width) }
-        if let actions = view as? RowActionsView { return actions.height(forWidth: bounds.width) }
         if let row = view as? WorkspaceRowView { return row.height(forWidth: bounds.width) }
         if let rename = view as? WorkspaceRenameRow { return rename.height(forWidth: bounds.width) }
         if let rename = view as? TabRenameRow { return rename.height(forWidth: bounds.width) }

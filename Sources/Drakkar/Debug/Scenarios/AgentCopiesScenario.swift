@@ -16,7 +16,7 @@ import Foundation
 /// Stop shows its subagent never started, then goes empty. A process a stopped subagent left in its copy keeps
 /// it working until the user kills it; then the clean copy goes by itself. A `claude -w` copy, with no subagent, works
 /// while its claude lives and goes, clean, when the user closes that claude's tab, which sends no
-/// `SessionEnd`. A copy whose branch git merges into main from a terminal reads `clean` once the app sees
+/// `SessionEnd`. A copy whose branch git merges into main from a terminal has nothing to merge once the app sees
 /// main move; one still on the branch the hook made goes by itself then, after its subagent stopped
 /// unmerged, without Clean up, and so does one whose subagent renamed that branch (`git branch -m`), its
 /// row naming the new branch; a clean one on a branch of its own stays until Clean up, which asks first. A
@@ -74,7 +74,7 @@ enum AgentCopiesScenario {
             + "subagent left in its copy keeps it working until killed, then the clean copy goes by itself; "
             + "a claude -w copy works "
             + "while its claude lives and goes when ⌘W closes that claude's tab; a copy whose branch git "
-            + "merges into main from a terminal reads clean, not unmerged, and one on the hook's branch goes by "
+            + "merges into main from a terminal has nothing to merge, and one on the hook's branch goes by "
             + "itself once main fast-forwards to it after its subagent stopped, as does one whose subagent "
             + "renamed that branch, its row naming the new one; Clean up asks Delete 1 clean agent worktree? under "
             + "⌘↵ delete · Esc cancel and ⌘↵ takes the merged copy; a copy made by the real "
@@ -155,7 +155,7 @@ enum AgentCopiesScenario {
         try await s.step("Click ⑂ 1 agent worktree") {
             try s.user.press(try s.ui.sidebarButton("1 agent worktree", in: window))
         } expect: {
-            _ = try s.ui.label("unmerged", in: window, inside: try s.ui.sidebarButton(name, in: window))
+            try requireHint("Holds work not merged into main", on: name, in: window, s: s)
             try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
         await s.shot("copies", of: window)
@@ -180,7 +180,7 @@ enum AgentCopiesScenario {
             let row = s.ui.reviewTargets(in: window).first { $0.accessibilityLabel()?.hasPrefix("\(name), ") == true }
             let copyRow = try s.found(row, "the row of \(name) under main")
             let label = copyRow.accessibilityLabel() ?? ""
-            try s.check(label.hasSuffix("unmerged") && label.contains("+"), "“\(name), +N  unmerged”", got: label)
+            try s.check(label.hasSuffix("idle") && label.contains("+"), "“\(name), +N  idle”", got: label)
             try ScenarioCheckFailure.requireEqual(copyRow.frame.height, Metrics.subRowHeight, "the copy row's height")
         }
         await s.shot("review-targets", of: window)
@@ -243,6 +243,10 @@ enum AgentCopiesScenario {
         try await addedByCommand(repo: repo, window: window, project: project, pane: pane, s: s)
         try await filesFromWorkspace(repo: repo, window: window, project: project, s: s)
         try await beforeItsMarker(repo: repo, project: project, pane: pane, s: s)
+    }
+
+    private static func requireHint(_ hint: String, on name: String, in window: NSWindow, s: ScenarioContext) throws {
+        try s.ui.statusDot(hint, in: window, inside: try s.ui.sidebarButton(name, in: window))
     }
 
     // MARK: - Before its marker
@@ -600,8 +604,6 @@ enum AgentCopiesScenario {
 
     static let mergedName = "agent-a21"
 
-    /// A copy whose branch git merges into main from a terminal: its row reads `unmerged`, then `clean`
-    /// once the app sees main move, without a refresh asked for.
     private static func mergedFromTerminal(
         repo: URL,
         window: NSWindow,
@@ -630,7 +632,7 @@ enum AgentCopiesScenario {
             let group = try s.ui.sidebarButton("1 agent worktree", in: window)
             if !group.isAccessibilityExpanded() { try s.user.press(group) }
         } expect: {
-            _ = try s.ui.label("unmerged", in: window, inside: try s.ui.sidebarButton(branch, in: window))
+            try requireHint("Holds work not merged into main", on: branch, in: window, s: s)
         }
 
         try await s.prepare("git in a terminal merges \(branch) into main") {
@@ -639,10 +641,7 @@ enum AgentCopiesScenario {
 
         try await s.step("Look at \(branch) once main has its commit", within: .seconds(30)) {
         } expect: {
-            let row = try s.ui.sidebarButton(branch, in: window)
-            let unmerged = s.ui.labels("unmerged", in: window).filter { $0.isDescendant(of: row) }
-            try s.check(unmerged.isEmpty, "no “unmerged” on the row", got: "“unmerged”")
-            _ = try s.ui.label("clean", in: window, inside: row)
+            try requireHint("Nothing to merge", on: branch, in: window, s: s)
             try s.check(s.disk.exists(copy), "the copy kept: it is on a branch of its own", got: "removed")
         }
         await s.shot("merged-from-terminal", of: window)
@@ -677,7 +676,7 @@ enum AgentCopiesScenario {
             let group = try s.ui.sidebarButton("2 agent worktrees", in: window)
             if !group.isAccessibilityExpanded() { try s.user.press(group) }
         } expect: {
-            _ = try s.ui.label("unmerged", in: window, inside: try s.ui.sidebarButton(goneName, in: window))
+            try requireHint("Holds work not merged into main", on: goneName, in: window, s: s)
         }
 
         try await s.prepare("git in a terminal fast-forwards main to \(goneName)'s branch") {
@@ -727,7 +726,7 @@ enum AgentCopiesScenario {
             let group = try s.ui.sidebarButton("2 agent worktrees", in: window)
             if !group.isAccessibilityExpanded() { try s.user.press(group) }
         } expect: {
-            _ = try s.ui.label("unmerged", in: window, inside: try s.ui.sidebarButton(renamedBranch, in: window))
+            try requireHint("Holds work not merged into main", on: renamedBranch, in: window, s: s)
         }
 
         try await s.prepare("git in a terminal fast-forwards main to \(renamedBranch)") {
@@ -820,7 +819,7 @@ enum AgentCopiesScenario {
                 )
             )
         }
-        try await s.prepare("The agent adds three worktrees with git worktree add, one with work, and ends its turn") {
+        try await s.prepare("The agent adds three worktrees with git worktree add, two with work, and ends its turn") {
             let adds = all.map { "git worktree add -b \($0) \(folder($0).path(percentEncoded: false))" }
             let add = ClaudeHookEvent.ToolInput(command: adds.joined(separator: " && "))
             tell(.preToolUse, "Bash", add, by: nil)
@@ -831,6 +830,7 @@ enum AgentCopiesScenario {
             tell(.postToolUse, "Bash", add, by: nil)
             let receipt = (1...12).map { "receipt \($0)" }.joined(separator: "\n") + "\n"
             try await s.disk.commit("Add the receipts", writing: ["receipts.txt": receipt], in: folder(leftName))
+            try await s.disk.commit("Start the form", writing: ["refund.txt": "name\nsum\n"], in: copy)
             tell(.stop, by: nil)
         }
         try await s.prepare("Its subagent a24 edits a file in \(commandName) and goes on") {
@@ -856,9 +856,7 @@ enum AgentCopiesScenario {
         try await s.prepare("Subagent a24 stops") { tell(.subagentStop) }
         try await s.step("Look at \(commandName) once its subagent stopped") {
         } expect: {
-            let row = try s.ui.sidebarButton(commandName, in: window)
-            let isWorking = (try? s.ui.statusDot("working", in: window, inside: row)) != nil
-            try s.check(!isWorking, "\(commandName) not working", got: "working")
+            try requireHint("Holds work not merged into main", on: commandName, in: window, s: s)
             try s.check(s.disk.exists(copy), "the copy kept", got: "removed")
         }
         await s.shot("by-command-stopped", of: window)
