@@ -54,7 +54,8 @@ package final class ReviewStore {
     package let finish: ReviewFinish
     /// Merge, Push and Delete of workspaces of several repositories.
     package let groupFinish: ReviewGroupFinish
-    /// The changes read so far that the panel or a tab shows, by the copy and the commit.
+    /// The changes read so far that the panel or a tab shows, by the copy and the commit or the other branch; also an
+    /// ended branch's while it has notes.
     private var kept: [ReviewChangesKey: ReviewChanges] = [:]
     /// The copy in front when the panel last followed it (``followShownCopy()``).
     @ObservationIgnored private weak var followed: WorkspaceModel?
@@ -222,6 +223,9 @@ package final class ReviewStore {
 
     /// Shows `changes` in the panel and reads them again.
     private func show(_ changes: ReviewChanges) {
+        if let left = self.changes, left.branch != nil, left.copy === changes.copy, !changes.comparison.isReadOnly {
+            changes.takeProjects(of: left)
+        }
         if self.changes !== changes { self.changes = changes }
         forgetUnusedChanges()
         rememberPosition()
@@ -245,7 +249,7 @@ package final class ReviewStore {
     }
 
     private func forgetUnusedChanges() {
-        drop(kept.filter { $0.value !== changes && openPaths(of: $0.value).isEmpty })
+        drop(kept.filter { $0.value !== changes && openPaths(of: $0.value).isEmpty && !$0.value.isKeptForItsNotes })
     }
 
     private func drop(_ dropped: [ReviewChangesKey: ReviewChanges]) {
@@ -364,6 +368,11 @@ package final class ReviewStore {
         guard let changes, comparison != changes.comparison, !comparison.isReadOnly,
             comparison == .uncommitted || changes.canCompareWithBase
         else { return }
+        leaveBranch(of: changes, for: comparison)
+    }
+
+    func leaveBranch(of changes: ReviewChanges, for comparison: ReviewComparison) {
+        if let branch = changes.branch, changes.showsProjects { memory.pickedProjects[changes.key] = branch.project }
         compare(changes.copy, comparison)
     }
 
@@ -391,7 +400,7 @@ package final class ReviewStore {
             let key = project.map { Self.branchKey(of: $0, branch: changes.folderBranch) }
             memory.pickedBases[key ?? Self.branchKey(changes.copy)] = nil
         }
-        compare(changes.copy, .sinceBase)
+        leaveBranch(of: changes, for: .sinceBase)
     }
 
     func compare(_ workspace: WorkspaceModel, _ comparison: ReviewComparison) {

@@ -66,7 +66,7 @@ extension ReviewStore {
     }
 
     private var readOnlyLine: ReviewFinishLine {
-        let text = "Read only: the folder is on \(compareLabel?.branch ?? "another branch")"
+        let text = "Read only: the folder is on \(changes?.folderBranchNow ?? compareLabel?.branch ?? "another branch")"
         return ReviewFinishLine(mark: .readOnly, text: text, hint: text, main: nil)
     }
 

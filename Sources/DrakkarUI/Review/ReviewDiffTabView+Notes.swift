@@ -141,7 +141,7 @@ extension ReviewDiffTabView {
             text: text,
             agent: target.isMain && store.agent(of: target) == nil ? nil : ReviewDialogs.agent(of: target, in: store),
             lines: lines,
-            source: (changes.commit.map { GitText.short($0.hash) } ?? changes.branch?.name)
+            source: (changes.commit.map { GitText.short($0.hash) } ?? changes.branch?.shownName)
                 .map { NoteSource(copy: store.name(of: target), name: $0) },
             inset: noteInset,
             right: noteRight

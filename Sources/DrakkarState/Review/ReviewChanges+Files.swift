@@ -33,7 +33,7 @@ extension ReviewChanges {
                 // A file past what the diff shows is read no further.
                 readingAtMost: GitFileText.byteLimit + 1
             )
-            return GitFileText(data: data).lines
+            return data == nil ? [] : GitFileText(data: data).lines
         } catch {
             ReviewStore.log.error("Review failed to read a file of a commit", error: error)
             return nil

@@ -124,6 +124,7 @@ extension ProjectStore: ReviewedRepository {
 protocol ReviewedGit: AnyObject {
     var inProgress: GitOperation? { get }
     var uncommittedCount: Int { get }
+    var refsRevision: Int { get }
     func branchRefs() async -> [BranchRef]
 }
 

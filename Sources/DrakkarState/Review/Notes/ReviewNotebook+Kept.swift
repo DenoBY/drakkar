@@ -236,6 +236,8 @@ extension ReviewNotebook {
         return anchored
     }
 
+    /// Takes the anchored notes at `place`, unless they changed while they were anchored: the next load
+    /// anchors them again.
     func take(_ anchored: AnchoredNotes?, at place: ReviewNotesPlace) {
         guard let anchored, anchored.after != anchored.before, notes(at: place) == anchored.before else { return }
         changeNotes(at: place) { $0 = anchored.after }

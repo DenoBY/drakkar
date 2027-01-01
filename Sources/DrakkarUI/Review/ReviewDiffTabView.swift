@@ -28,6 +28,7 @@ final class ReviewDiffTabView: FlippedView, CustomTabView {
     private var loop: ObservationLoop?
     private(set) var changes: ReviewChanges?
     var shownSelection: ReviewSelection?
+    private var shownDiff: ReviewDiffTab?
     var notes: [DiffLineID: LineNote] = [:]
     var noteViews: [DiffLineID: NSView] = [:]
     var editing: Editing?
@@ -124,7 +125,7 @@ final class ReviewDiffTabView: FlippedView, CustomTabView {
         header.show(diff, workspace: store.otherWorkspaceName(in: tab))
         header.modes.selectedIndex = DiffModeSegments.modes.firstIndex(of: diffView.mode) ?? 1
         let selection = changes?.selection(of: diff.path)
-        if selection != shownSelection { show(selection) }
+        if selection != shownSelection || diff != shownDiff { show(selection, of: diff) }
         header.modes.isHidden = selection == nil
         if let changes {
             let notes = store.notebook.notes(inFile: diff.path, at: changes.notesPlace)
@@ -150,20 +151,20 @@ final class ReviewDiffTabView: FlippedView, CustomTabView {
     }
 
     /// Puts another file, or the same file read again, in the diff.
-    private func show(_ selection: ReviewSelection?) {
+    private func show(_ selection: ReviewSelection?, of diff: ReviewDiffTab) {
         // The same file read again (an agent's write, a rollback, Add to git) keeps its notes and the
         // note being written: the diff keeps the views below its lines.
         // The same path in a commit and in the copy's changes is two files.
-        let isSameFile =
-            shownSelection != nil && selection?.file.path == shownSelection?.file.path
-            && selection?.commit == shownSelection?.commit
+        let isSameFile = shownSelection != nil && selection != nil && diff == shownDiff
         shownSelection = selection
+        shownDiff = diff
         if !isSameFile {
             editing = nil
             noteViews = [:]
             notes = [:]
         }
         diffView.revision = selection?.commit.map(GitText.short)
+        diffView.source = diff.content.key
         diffView.document = selection.map { DiffDocument(diff: $0.diff, newFileLines: $0.newFileLines) }
         pictures.show(selection?.pictures, path: selection?.file.path)
         if isSameFile {
@@ -218,7 +219,7 @@ final class ReviewDiffTabView: FlippedView, CustomTabView {
             if let commit = changes.commit {
                 "\(GitText.short(commit.hash)) does not change \(diff.name)."
             } else if let branch = changes.branch {
-                "\(branch.name) does not change \(diff.name)."
+                "\(branch.shownName) does not change \(diff.name)."
             } else if changes.agentFiles.unreadable.contains(diff.path) {
                 "\(diff.name) could not be read."
             } else if changes.comparison == .sinceBase {

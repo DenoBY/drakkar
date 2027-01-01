@@ -43,4 +43,8 @@ package struct ReviewedBranch: Sendable, Hashable {
         self.name = name
         self.project = project
     }
+
+    package var isCommit: Bool { [40, 64].contains(name.count) && name.allSatisfy(\.isHexDigit) }
+
+    package var shownName: String { isCommit ? GitText.short(name) : name }
 }

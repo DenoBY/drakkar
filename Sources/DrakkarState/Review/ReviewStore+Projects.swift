@@ -63,7 +63,7 @@ extension ReviewStore {
     /// Merge, Push and the notes stay the whole copy's.
     package func pickProject(_ prefix: String?) {
         guard let changes, changes.commit == nil, changes.showsProjects,
-            memory.pickedProjects[changes.key] != prefix
+            changes.shownProject != prefix
         else { return }
         memory.pickedProjects[changes.key] = prefix
         if changes.branch != nil { return compare(changes.copy, .sinceBase) }

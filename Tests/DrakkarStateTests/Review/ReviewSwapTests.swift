@@ -221,4 +221,113 @@ struct ReviewSwapTests {
         review.swapSides()
         #expect(review.notebook.notes.count == 1)
     }
+
+    private func note(_ opened: Opened, on path: String = "bookmarks/app.py") {
+        opened.review.notebook.addNote(path: path, line: 2, onRemovedLine: false, code: "new", text: "Quote the commas.")
+    }
+
+    enum Ending: CaseIterable {
+        case branchGone, folderTookIt
+    }
+
+    private func end(_ ending: Ending, _ opened: Opened) {
+        opened.harness.git.state.withLock {
+            switch ending {
+            case .branchGone: $0.missingCommits.insert(Self.feature)
+            case .folderTookIt: $0.branches["project"] = Self.feature
+            }
+        }
+        opened.review.reload()
+    }
+
+    @Test(
+        "A branch that is gone, or taken by the folder, stays as it was read while it has notes, then gives way",
+        arguments: Ending.allCases
+    )
+    func endsWithNotes(_ ending: Ending) async throws {
+        let opened = await swapped()
+        let review = opened.review
+        note(opened)
+        end(ending, opened)
+        #expect(await eventually { !review.isLoading })
+        #expect(review.comparison.branch?.name == Self.feature)
+        #expect(review.files.map(\.path) == ["bookmarks/app.py", "bookmarks/store.py"])
+        #expect(review.compareLabel?.names == "feature/export-csv ⇄ main")
+        #expect(review.finishLine?.text == "1 note" && review.finishLine?.main == .copyNotes)
+        let markdown = try #require(review.notebook.notesMarkdown)
+        #expect(!markdown.contains("which is on feature/export-csv"))
+
+        if ending == .branchGone {
+            review.swapSides()
+            #expect(await eventually { !review.isLoading })
+            review.swapSides()
+            #expect(await eventually { !review.isLoading })
+            #expect(review.notebook.notes.count == 1 && review.files.count == 2)
+        }
+
+        review.notebook.clearNotes()
+        review.changes?.reloadWhenChanged()
+        #expect(await eventually { !review.isLoading && review.comparison.branch == nil })
+    }
+
+    @Test("A draft alone keeps a branch that is gone; cancelled, it lets it go")
+    func endsWithDraft() async {
+        let opened = await swapped()
+        let review = opened.review
+        let place = NoteDraft.Place(line: 2, onRemovedLine: false, rowText: "new", note: nil, range: nil)
+        review.notebook.keepDraft(NoteDraft(place: place, text: "Half a thought"), inFile: "bookmarks/app.py")
+        end(.branchGone, opened)
+        #expect(await eventually { !review.isLoading })
+        #expect(review.comparison.branch?.name == Self.feature)
+        review.notebook.discardDraft(inFile: "bookmarks/app.py")
+        review.changes?.reloadWhenChanged()
+        #expect(await eventually { !review.isLoading && review.comparison.branch == nil })
+    }
+
+    @Test("A note on a file the branch no longer has is outdated")
+    func noteOnGoneFile() async {
+        let opened = await swapped()
+        let review = opened.review
+        review.select("bookmarks/app.py")
+        #expect(await eventually { review.selection?.newFileLines != nil })
+        note(opened)
+        opened.harness.git.state.withLock {
+            $0.tips[Self.feature] = "t2"
+            $0.commitDiffs["t2"] = [modifiedDiff("bookmarks/store.py")]
+            $0.goneAtCommit = ["t2:bookmarks/app.py"]
+        }
+        review.reload()
+        #expect(await eventually { !review.isLoading && review.files.contains { $0.isKeptForNotes } })
+        #expect(review.notebook.notes.first?.isOutdated == true)
+    }
+
+    @Test("A base that is a commit goes to the agent by its short hash")
+    func detachedBase() async throws {
+        let hash = "9f3c2ab41d5e6f708192a3b4c5d6e7f801234567"
+        let opened = await opened()
+        let review = opened.review
+        review.pickBase(hash)
+        #expect(await eventually { !review.isLoading })
+        review.swapSides()
+        #expect(await eventually { !review.isLoading && review.comparison.branch?.name == hash })
+        note(opened)
+        let markdown = try #require(review.notebook.notesMarkdown)
+        #expect(markdown.contains("9f3c2ab") && !markdown.contains(hash))
+    }
+
+    @Test("Rollback read while the panel moved to the other branch opens no dialog over it")
+    func rollbackMovedOn() async {
+        let opened = await opened(own: [modifiedDiff("a.py")])
+        let (review, held) = (opened.review, opened.harness.git.heldCalls)
+        review.compare(.uncommitted)
+        #expect(await eventually { !review.isLoading && !review.files.isEmpty })
+        held.hold("diff")
+        let rollback = Task { await review.beginRollback(.all) }
+        #expect(await eventually { held.waiting == 1 })
+        review.swapSides()
+        held.release()
+        await rollback.value
+        #expect(review.comparison.branch != nil)
+        #expect(review.dialog == nil)
+    }
 }

@@ -260,59 +260,73 @@ extension ReviewChanges {
 
     func loadBranch(_ branch: ReviewedBranch) async {
         guard let delegate, let project = delegate.project else { return }
-        let (git, notebook) = (project.services.git, delegate.notebook)
+        let git = project.services.git
         let place = places.first { $0.prefix == branch.project }
         let folder = place?.folder ?? copy.path
         do {
             let onBranch = try await git.status(in: folder).branch
             let tip = try await git.revision(branch.name, in: folder)
             guard !Task.isCancelled else { return }
+            read(folderOn: onBranch)
             guard let tip, onBranch == folderBranch ?? onBranch else {
                 isLoading = false
+                // The folder on a third branch can still be compared with this one, its notes in reach.
+                if tip == nil || onBranch == branch.name, stayForNotes() {
+                    if branchSpan == nil { loadError = "\(branch.shownName) is gone. Its notes can still be sent." }
+                    return readOpenFiles()
+                }
                 return delegate.branchEnded(self, isGone: tip == nil)
             }
-            folderBranch = onBranch
-            guard let fork = try await git.mergeBase("HEAD", tip, in: folder) else {
-                guard !Task.isCancelled else { return }
-                return showUnrelated(branch, folderBranch: onBranch)
-            }
-            if let branchSpan, branchSpan == (fork, tip), loadError == nil {
-                guard !Task.isCancelled else { return }
-                isLoading = false
-                return readOpenFiles()
-            }
-            var found = try await git.diff(
-                .commitAgainst(tip, parent: fork),
-                paths: [],
-                contextLines: ReviewStore.contextLines,
-                in: folder
-            )
-            if let place {
-                found = found.map { diff in
-                    var diff = diff
-                    diff.change = place.prefixed(diff.change)
-                    return diff
-                }
-            }
-            let ahead = try await git.commitCount("HEAD..\(tip)", in: folder)
-            let lines = await readNotedLines(found, at: tip)
-            let keptForNotes = notebook.keptForNotes(at: notesPlace, found: found, agent: nil, unreadable: [:])
-            found += keptForNotes
-            let anchored = await notebook.anchoredNotes(
-                at: notesPlace,
-                found: found,
-                lines: lines,
-                agent: nil,
-                previous: fileLines
-            )
-            guard !Task.isCancelled else { return }
-            branchSpan = (fork, tip)
-            commitsAhead = ahead
-            notebook.take(anchored, at: notesPlace)
-            apply(found, lines: lines, facts: nil, keptForNotes: Set(keptForNotes.map(\.change.path)))
+            if folderBranch == nil { folderBranch = onBranch }
+            hasEnded = false
+            try await readDiff(of: branch, tip: tip, in: place)
         } catch {
             fail(error)
         }
+    }
+
+    private func readDiff(of branch: ReviewedBranch, tip: String, in place: CopyProject?) async throws {
+        guard let delegate, let project = delegate.project else { return }
+        let (git, notebook) = (project.services.git, delegate.notebook)
+        let folder = place?.folder ?? copy.path
+        guard let fork = try await git.mergeBase("HEAD", tip, in: folder) else {
+            guard !Task.isCancelled else { return }
+            return showUnrelated(branch)
+        }
+        if let branchSpan, branchSpan == (fork, tip), loadError == nil {
+            guard !Task.isCancelled else { return }
+            isLoading = false
+            return readOpenFiles()
+        }
+        var found = try await git.diff(
+            .commitAgainst(tip, parent: fork),
+            paths: [],
+            contextLines: ReviewStore.contextLines,
+            in: folder
+        )
+        if let place {
+            found = found.map { diff in
+                var diff = diff
+                diff.change = place.prefixed(diff.change)
+                return diff
+            }
+        }
+        let ahead = try await git.commitCount("HEAD..\(tip)", in: folder)
+        let lines = await readNotedLines(found, at: tip)
+        let keptForNotes = notebook.keptForNotes(at: notesPlace, found: found, agent: nil, unreadable: [:])
+        found += keptForNotes
+        let anchored = await notebook.anchoredNotes(
+            at: notesPlace,
+            found: found,
+            lines: lines,
+            agent: nil,
+            previous: fileLines
+        )
+        guard !Task.isCancelled else { return }
+        branchSpan = (fork, tip)
+        commitsAhead = ahead
+        notebook.take(anchored, at: notesPlace)
+        apply(found, lines: lines, facts: nil, keptForNotes: Set(keptForNotes.map(\.change.path)))
     }
 
     private func readNotedLines(_ found: [FileDiff], at tip: String) async -> [String: [String]] {
@@ -329,10 +343,10 @@ extension ReviewChanges {
         return lines
     }
 
-    private func showUnrelated(_ branch: ReviewedBranch, folderBranch: String?) {
+    private func showUnrelated(_ branch: ReviewedBranch) {
         clear()
         branchSpan = nil
-        loadError = "\(branch.name) and \(folderBranch ?? "HEAD") have no commits in common: there is nothing to compare."
+        loadError = "\(branch.shownName) and \(folderBranch ?? "HEAD") have no commits in common: there is nothing to compare."
         isLoading = false
         readOpenFiles()
     }

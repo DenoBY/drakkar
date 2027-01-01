@@ -72,7 +72,8 @@ extension ReviewStore {
     ///
     /// The files go back to HEAD whatever the review compares with.
     package func beginRollback(_ scope: ReviewScope) async {
-        guard project != nil, let workspace = target, !isRunning else { return }
+        guard project != nil, let changes, !isRunning else { return }
+        let workspace = changes.copy
         let listed = rollbackable(ReviewTree.ordered(files))
         let checked = Set(scope.files(in: listed).map(\.path))
         guard !checked.isEmpty else { return }
@@ -83,9 +84,9 @@ extension ReviewStore {
             notice = .failure(title: "Rollback not started", detail: ErrorText.of(error))
             return
         }
-        // Re-check after await: the review may show another copy, or an action may have started.
-        guard target === workspace, !isRunning else { return }
-        let head = (targetFacts ?? changes?.soleProject?.facts)?.status.head
+        // Re-check after await: the review may show other changes, or an action may have started.
+        guard self.changes === changes, !isRunning else { return }
+        let head = (targetFacts ?? changes.soleProject?.facts)?.status.head
         showRollback(listed, checked: checked, shown: shown, head: head, in: workspace)
     }
 

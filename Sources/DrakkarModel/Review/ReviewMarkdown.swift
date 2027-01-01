@@ -25,16 +25,46 @@ package enum ReviewMarkdown {
     /// - Parameters:
     ///   - hash: The commit's short hash.
     ///   - subject: The first line of its message.
+    ///   - repository: Its repository when the agent's folder holds several; `nil` for the folder's own.
     /// - Returns: The two lines, to pass as `title` to ``render(_:title:)``.
-    package static func commitTitle(hash: String, subject: String) -> String {
-        "# Review comments on commit \(hash) (\(subject))\n"
-            + "Line numbers are of the files in \(hash) (`git show \(hash):<path>`); the files may have changed since."
+    package static func commitTitle(hash: String, subject: String, in repository: Repository? = nil) -> String {
+        "# Review comments on commit \(hash)\(of(repository)) (\(subject))\n"
+            + "Line numbers are of the files in \(hash) (\(show(hash, in: repository))); "
+            + "the files may have changed since."
     }
 
-    package static func branchTitle(_ branch: String, folderBranch: String?) -> String {
-        "# Review comments on branch \(branch)\n"
-            + "The code is in that branch, not in this folder" + (folderBranch.map { ", which is on \($0)" } ?? "")
-            + ". Line numbers are of the files in \(branch) (`git show \(branch):<path>`)."
+    package static func branchTitle(
+        _ name: String,
+        isCommit: Bool = false,
+        folderBranch: String?,
+        in repository: Repository? = nil
+    ) -> String {
+        let kind = isCommit ? "commit" : "branch"
+        let folder = repository.map { "\($0.prefix) of this folder" } ?? "this folder"
+        let place = "The code is in that \(kind), not in \(folder)" + (folderBranch.map { ", which is on \($0)" } ?? "")
+        return "# Review comments on \(kind) \(name)\(of(repository))\n"
+            + (folderBranch == name ? "" : place + ". ")
+            + "Line numbers are of the files in \(name) (\(show(name, in: repository)))."
+    }
+
+    package struct Repository: Sendable, Hashable {
+        package var prefix: String
+        package var folder: String
+
+        package init(prefix: String, folder: String) {
+            self.prefix = prefix
+            self.folder = folder
+        }
+    }
+
+    private static func of(_ repository: Repository?) -> String {
+        repository.map { " of \($0.prefix.dropLast())" } ?? ""
+    }
+
+    private static func show(_ revision: String, in repository: Repository?) -> String {
+        guard let repository else { return "`git show \(revision):<path>`" }
+        return "`git -C \(ShellQuote.word(repository.folder)) show \(revision):<path>`, "
+            + "the path without \(repository.prefix)"
     }
 
     /// Renders notes grouped by file, files and lines sorted.

@@ -37,7 +37,9 @@ package final class ReviewChanges {
     /// The commit shown in place of the copy's own changes, `nil` for these.
     let openCommit: OpenCommit?
     package let branch: ReviewedBranch?
-    @ObservationIgnored var folderBranch: String?
+    var folderBranch: String?
+    private(set) var folderBranchNow: String?
+    @ObservationIgnored var hasEnded = false
     /// Every changed file read: of all its projects in a copy of several repositories.
     package internal(set) var allFiles: [ReviewFile] = []
     package internal(set) var isLoading = false
@@ -104,7 +106,32 @@ package final class ReviewChanges {
     package var commit: Commit? { openCommit?.commit }
 
     /// Where the notes on these changes are.
-    package var notesPlace: ReviewNotesPlace { ReviewNotesPlace(copy: copy, commit: commit, branch: branch) }
+    package var notesPlace: ReviewNotesPlace {
+        guard commit != nil || branch != nil else { return ReviewNotesPlace(copy: copy) }
+        let repository =
+            commit.flatMap { delegate?.commitPlace(of: $0, in: copy) }
+            ?? branch.flatMap { branch in places.first { $0.prefix == branch.project } }
+        return ReviewNotesPlace(
+            copy: copy,
+            commit: commit,
+            branch: branch,
+            repository: repository,
+            folderBranch: folderBranchNow ?? folderBranch
+        )
+    }
+
+    private var hasUnsentNotes: Bool { delegate?.notebook.hasUnsent(at: notesPlace) ?? false }
+
+    var isKeptForItsNotes: Bool { hasEnded && hasUnsentNotes }
+
+    func read(folderOn branch: String?) {
+        if folderBranchNow != branch { folderBranchNow = branch }
+    }
+
+    func stayForNotes() -> Bool {
+        hasEnded = hasUnsentNotes
+        return hasEnded
+    }
 
     private var revision: String? { commit?.hash ?? branchSpan?.tip }
 
@@ -303,7 +330,7 @@ package final class ReviewChanges {
     ///
     /// What shows them calls it, so changes nobody sees wait until they are on screen.
     package func reloadWhenChanged() {
-        guard commit == nil, seen != signature else { return }
+        guard commit == nil, seen != signature || hasEnded && !isLoading && !hasUnsentNotes else { return }
         reload()
     }
 
@@ -314,6 +341,13 @@ package final class ReviewChanges {
             copy.gitRevision, copy.additions, copy.deletions, uncommitted ?? -1, copy.isMerged ? 1 : 0,
             // A carry or a check of the agent files changes what SYNCED FILES lists.
             copy.syncsAgentFiles ? 1 : 0, copy.agentFileConflicts.count,
-        ] + projectsSignature
+        ] + projectsSignature + refsSignature
+    }
+
+    private var refsSignature: [Int] {
+        guard let branch, let project = delegate?.project else { return [] }
+        let place = places.first { $0.prefix == branch.project }
+        let git = place.flatMap(project.reviewedRepository(of:))?.reviewGit ?? project.reviewGit
+        return [git.refsRevision]
     }
 }

@@ -63,11 +63,31 @@ package struct ReviewNotesPlace {
     package let copy: WorkspaceModel
     package let commit: Commit?
     package let branch: ReviewedBranch?
+    let repository: CopyProject?
+    let folderBranch: String?
 
-    package init(copy: WorkspaceModel, commit: Commit? = nil, branch: ReviewedBranch? = nil) {
+    package init(
+        copy: WorkspaceModel,
+        commit: Commit? = nil,
+        branch: ReviewedBranch? = nil,
+        repository: CopyProject? = nil,
+        folderBranch: String? = nil
+    ) {
         self.copy = copy
         self.commit = commit
         self.branch = branch
+        self.repository = repository
+        self.folderBranch = folderBranch
+    }
+
+    var markdownRepository: ReviewMarkdown.Repository? {
+        guard let repository, !repository.prefix.isEmpty else { return nil }
+        let isInCopy = PathKey.isStrictlyInside(
+            PathKey.normalized(repository.folder),
+            PathKey.normalized(copy.path)
+        )
+        let folder = isInCopy ? String(repository.prefix.dropLast()) : PathKey.normalized(repository.folder)
+        return ReviewMarkdown.Repository(prefix: repository.prefix, folder: folder)
     }
 
     var commitKey: String? {
@@ -145,7 +165,8 @@ package final class ReviewNotebook {
         copy + "\u{0}"
     }
 
-    /// Notes on what the Changes panel shows, in the order they were written: the target's changes, or the commit.
+    /// Notes on what the Changes panel shows, in the order they were written: the target's changes, the
+    /// commit or the other branch.
     package var notes: [LineNote] {
         shown.map(notes(at:)) ?? []
     }
@@ -160,18 +181,33 @@ package final class ReviewNotebook {
         notesByCopy[ReviewStore.key(workspace)] ?? []
     }
 
+    func hasUnsent(at place: ReviewNotesPlace) -> Bool {
+        let drafts = place.commitKey.map { commitDraftPlaces[$0] ?? [:] } ?? draftPlaces[ReviewStore.key(place.copy)]
+        return !notes(at: place).isEmpty || drafts?.isEmpty == false
+    }
+
     /// Notes on a file of `place`.
     package func notes(inFile path: String, at place: ReviewNotesPlace) -> [LineNote] {
         notes(at: place).filter { $0.note.path == path }
     }
 
     package var notesMarkdown: String? {
+        let repository = shown?.markdownRepository
         if let branch = shown?.branch {
-            let title = ReviewMarkdown.branchTitle(branch.name, folderBranch: shown?.copy.branch)
+            let title = ReviewMarkdown.branchTitle(
+                branch.shownName,
+                isCommit: branch.isCommit,
+                folderBranch: shown?.folderBranch,
+                in: repository
+            )
             return ReviewMarkdown.render(notes, title: title)
         }
         guard let commit = shown?.commit else { return ReviewMarkdown.render(notes) }
-        let title = ReviewMarkdown.commitTitle(hash: GitText.short(commit.hash), subject: commit.subject)
+        let title = ReviewMarkdown.commitTitle(
+            hash: GitText.short(commit.hash),
+            subject: commit.subject,
+            in: repository
+        )
         return ReviewMarkdown.render(notes, title: title)
     }
 
@@ -285,7 +321,8 @@ package final class ReviewNotebook {
         changeNotes(at: shown) { $0 = [] }
     }
 
-    /// Changes the notes at `place`: a copy's own, kept between launches, or those on a commit.
+    /// Changes the notes at `place`: a copy's own, kept between launches, or those on a commit or
+    /// another branch.
     func changeNotes(at place: ReviewNotesPlace, _ change: (inout [LineNote]) -> Void) {
         if let key = place.commitKey {
             var notes = commitNotes[key] ?? []

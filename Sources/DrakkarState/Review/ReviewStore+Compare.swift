@@ -22,7 +22,9 @@ extension ReviewStore {
             guard let base = compareBase else { return nil }
             let found = foundBase?.name == base ? foundBase?.label : nil
             let (shownBase, note) = ReviewCompareLabel.split(found, branch: base)
-            let branch = changes?.shownSlice.map { $0.facts.branch ?? name(of: target) } ?? branchName(of: target)
+            let branch =
+                changes?.branch.flatMap { _ in changes?.folderBranch }
+                ?? changes?.shownSlice.map { $0.facts.branch ?? name(of: target) } ?? branchName(of: target)
             let isSwapped = comparison.branch != nil
             return ReviewCompareLabel(
                 branch: branch,
@@ -80,7 +82,7 @@ extension ReviewStore {
 
     package func swapSides() {
         guard let changes, changes.commit == nil else { return }
-        if changes.branch != nil { return compare(changes.copy, .sinceBase) }
+        if changes.branch != nil { return leaveBranch(of: changes, for: .sinceBase) }
         if let branch = changes.otherSide { show(branch, besides: changes) }
     }
 
