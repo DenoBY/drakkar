@@ -12,7 +12,7 @@ extension NoticeContent {
         case .operationStopped(let operation):
             NoticeWords(OperationText.stopTitle(operation), OperationText.sentence(operation))
         case .removedMerged(let title, _, _): NoticeWords(title)
-        case .removedCopies(let title, let detail, _): NoticeWords(title, detail)
+        case .removedCopies(let title, let detail, _, _): NoticeWords(title, detail)
         case .fileRename(let outcome):
             NoticeWords(
                 outcome.title,

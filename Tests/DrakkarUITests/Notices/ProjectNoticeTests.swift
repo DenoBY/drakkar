@@ -64,7 +64,7 @@ private struct Fixture {
 @MainActor
 @Suite("A project's notice in a window of several projects")
 struct ProjectNoticeTests {
-    @Test("What the user removed has the grey dot of something read, with its Undo; a failed teardown stays yellow")
+    @Test("What the user removed has a grey dot and its Undo; what an agent did or went in part stands out")
     func removalByUser() throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -72,13 +72,28 @@ struct ProjectNoticeTests {
         let tasks = try #require(fixture.post(.tasksDeleted([BacklogNotice.Item(task: task, index: 0)])))
         #expect(fixture.presenter.face(of: tasks).mark == .dot(.quiet))
         #expect(fixture.links(of: tasks) == ["Undo"])
-        let connection = try #require(fixture.post(.automation(.connectionDeleted(name: "db", stopped: []))))
-        #expect(fixture.presenter.face(of: connection).mark == .dot(.quiet))
-        for (teardownFailed, dot) in [(false, DotStyle.quiet), (true, .waiting)] {
+        for (byAgent, dot) in [(false, DotStyle.quiet), (true, .done)] {
+            let told = AutomationNotice.connectionDeleted(name: "db", stopped: [], byAgent: byAgent)
+            let connection = try #require(fixture.post(.automation(told)))
+            #expect(fixture.presenter.face(of: connection).mark == .dot(dot))
+        }
+        let undo = DeleteUndo(batch: UUID(), name: "ws-3")
+        for (isPartial, dot) in [(false, DotStyle.quiet), (true, .waiting)] {
+            let told = ProjectNotice.removedCopies(title: "Deleted 2", detail: nil, isPartial: isPartial, undo: undo)
+            let copies = try #require(fixture.post(.project(told)))
+            #expect(fixture.presenter.face(of: copies).mark == .dot(dot))
+        }
+        let merged = ProjectNotice.removedMerged(title: "ws-3 merged", into: "main", undo: undo)
+        #expect(fixture.presenter.face(of: try #require(fixture.post(.project(merged)))).mark == .dot(.done))
+        let kinds: [(DeletedKind, DotStyle)] = [
+            (.byUser, .quiet), (.byAgent, .done), (.partial, .waiting), (.teardownFailed, .waiting),
+            (.notRestored, .error),
+        ]
+        for (kind, dot) in kinds {
             let deleted = ReviewNotice.deleted(
                 title: "ws-3 deleted",
                 detail: "",
-                teardownFailed: teardownFailed,
+                kind: kind,
                 output: nil,
                 undo: nil
             )
@@ -206,7 +221,7 @@ struct NoticePresenterTests {
         let output = TeardownOutput(workspace: "ws-3", text: "docker compose down: exit 1")
         let deleted = try #require(
             fixture.post(
-                .review(.deleted(title: "ws-3 deleted", detail: "", teardownFailed: true, output: output, undo: gone))
+                .review(.deleted(title: "ws-3 deleted", detail: "", kind: .teardownFailed, output: output, undo: gone))
             )
         )
         #expect(fixture.links(of: deleted) == ["Show full output"])
@@ -219,7 +234,7 @@ struct NoticePresenterTests {
         let output = TeardownOutput(workspace: "ws-3", text: "docker compose down: exit 1")
         let deleted = try #require(
             fixture.post(
-                .review(.deleted(title: "ws-3 deleted", detail: "", teardownFailed: true, output: output, undo: nil))
+                .review(.deleted(title: "ws-3 deleted", detail: "", kind: .teardownFailed, output: output, undo: nil))
             )
         )
         try fixture.run("Show full output", of: deleted)

@@ -130,12 +130,12 @@ struct WorktreeEdgeCaseTests {
         await review.finish.beginDelete(workspace)
         await review.finish.runDelete(choice: try review.deleteDialog().defaultChoice)
         #expect(!disk.exists(workspace.path))
-        guard case .deleted(let title, let detail, let teardownFailed, _, let undo) = review.notice else {
+        guard case .deleted(let title, let detail, let kind, _, let undo) = review.notice else {
             Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
             return
         }
         #expect(title == "\(workspace.name) deleted" && detail.isEmpty)
-        #expect(!teardownFailed)
+        #expect(kind == .byUser)
         #expect(undo?.teardownWaits == true)
         #expect(!disk.exists(runs))
         #expect(disk.app.teardownNotices.isEmpty)

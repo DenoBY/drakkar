@@ -31,6 +31,7 @@ struct DeletingInHost {
     var group: WorkspaceGroup?
     /// True for a Delete the user confirmed: no working agent there keeps it, as the user went on.
     var byUser = false
+    var byAgent = false
     /// True for the Delete of a subagent's copy of the workspace of several repositories `group`, shown as the row
     /// `workspace`: the record stays.
     var copy = false
@@ -576,13 +577,19 @@ extension HostDeletes {
             // The branch the host measured the work against at the end, as the branch that stays was kept for it.
             let target = ended.target ?? asked?.target ?? project.main.branch ?? "HEAD"
             review.notice = nil
-            let gone = review.finish.report(result, name: ended.name, target: target, undo: nil)
-            if gone, case .deleted(let title, let detail, let teardownFailed, let output, _)? = review.notice {
-                let plain = !teardownFailed && detail.isEmpty
+            let gone = review.finish.report(
+                result,
+                name: ended.name,
+                target: target,
+                byAgent: !ended.caller.isEmpty,
+                undo: nil
+            )
+            if gone, case .deleted(let title, let detail, let kind, let output, _)? = review.notice {
+                let plain = (kind == .byUser || kind == .byAgent) && detail.isEmpty
                 review.notice =
                     plain
                     ? nil
-                    : .deleted(title: title, detail: detail, teardownFailed: teardownFailed, output: output, undo: nil)
+                    : .deleted(title: title, detail: detail, kind: kind, output: output, undo: nil)
             }
             if gone {
                 let undo = workspaceTrash.trash.keeps(batch) ? batch : nil

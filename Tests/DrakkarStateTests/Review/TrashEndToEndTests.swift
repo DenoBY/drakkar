@@ -160,7 +160,7 @@ struct TrashEndToEndTests {
 
         disk.removals.nextRestoreUnreached.withLock { $0 = true }
         await review.finish.undoDelete(undo)
-        guard case .deleted(let title, _, _, _, let offered) = review.notice else {
+        guard case .deleted(let title, _, .notRestored, _, let offered) = review.notice else {
             Issue.record("expected Undo offered again, got \(String(describing: review.notice))")
             return
         }

@@ -200,7 +200,12 @@ package final class ConnectionsStore {
                 let stopped = users(of: event.key).map(\.name)
                 forgetDeleted(event.key)
                 await refresh()
-                tellDeleted(event.key, stopped: stopped, until: deletion.until.date)
+                tellDeleted(
+                    event.key,
+                    stopped: stopped,
+                    until: deletion.until.date,
+                    byAgent: deletion.by != nil
+                )
             case .connectionDeleteEnded(let end):
                 deleting[event.key] = nil
                 if end.undone { await refresh() }
@@ -317,7 +322,7 @@ package final class ConnectionsStore {
         deleting[name] = until
         forgetDeleted(name)
         await refresh()
-        tellDeleted(name, stopped: stopped, until: until)
+        tellDeleted(name, stopped: stopped, until: until, byAgent: false)
     }
 
     /// Forgets what goes by the name of a deleted connection: a listing or a test under way would write the status of
@@ -331,10 +336,10 @@ package final class ConnectionsStore {
 
     /// Offers the Undo of a deleted connection in a notice, which comes where the user is: an agent deletes one with
     /// Settings closed.
-    private func tellDeleted(_ name: String, stopped: [String], until: Date) {
+    private func tellDeleted(_ name: String, stopped: [String], until: Date, byAgent: Bool) {
         guard let app else { return }
         app.noticeCenter.post(
-            .automation(.connectionDeleted(name: name, stopped: stopped)),
+            .automation(.connectionDeleted(name: name, stopped: stopped, byAgent: byAgent)),
             category: nil,
             in: app.settingsOrAppNoticeWindow,
             actionsLastUntil: app.noticeCenter.now + .seconds(max(0, until.timeIntervalSinceNow))

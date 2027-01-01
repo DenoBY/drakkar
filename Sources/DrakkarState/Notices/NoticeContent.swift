@@ -171,10 +171,9 @@ package enum NoticeContent: Sendable, Hashable {
 
     package var isRemovalByUser: Bool {
         switch self {
-        case .tasksDeleted, .flowDeleted, .placeRemoved, .projectRemoved, .project(.removedMerged),
-            .project(.removedCopies):
-            true
-        case .review(.deleted(_, _, let teardownFailed, _, _)): !teardownFailed
+        case .tasksDeleted, .flowDeleted, .placeRemoved, .projectRemoved: true
+        case .project(.removedCopies(_, _, let isPartial, _)): !isPartial
+        case .review(.deleted(_, _, let kind, _, _)): kind == .byUser
         case .branchesDeleted(let result): !result.deleted.isEmpty && result.failures.isEmpty
         case .automation(let notice): notice.isRemovalByUser
         default: false
@@ -207,9 +206,11 @@ package enum NoticeContent: Sendable, Hashable {
         case .project(let notice):
             switch notice {
             // A failure with no place of its own, such as a stash a merge left, is told only here.
-            case .gitInitialized, .failure, .failureNamingProject, .operationStopped: true
+            case .gitInitialized, .removedMerged, .removedCopies, .failure, .failureNamingProject,
+                .operationStopped:
+                true
             // The button that failed is the retry, right where the user is.
-            case .done, .fetchFailed, .removedMerged, .removedCopies: false
+            case .done, .fetchFailed: false
             case .fileRename(let outcome): outcome.tone == .error
             // Show on <machine> only goes where the user just sent the files: a send that went is not missed.
             case .filesSent(let notice): notice.tone == .error
@@ -235,8 +236,7 @@ package enum NoticeContent: Sendable, Hashable {
 
     private static func awaitsReaction(_ notice: ReviewNotice) -> Bool {
         switch notice {
-        case .merged, .keptAgentFiles: true
-        case .deleted(_, _, let teardownFailed, _, _): teardownFailed
+        case .merged, .keptAgentFiles, .deleted: true
         case .groupFinished(let report): !report.succeeded || report.undo != nil
         case .pushed, .failure, .done, .rolledBack, .changedOnDisk, .mergeOffline: false
         }

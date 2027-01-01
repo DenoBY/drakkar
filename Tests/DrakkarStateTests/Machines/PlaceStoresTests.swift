@@ -692,7 +692,12 @@ final class SessionTerminals: HostTerminals, Sendable {
     func resize(_ params: TerminalResizeParams) async throws(HostError) {}
 
     func close(_ session: TerminalSessionID) async throws(HostError) {
-        closed.withLock { $0.append(session) }
+        let wasOpen = closed.withLock { closed in
+            guard !closed.contains(session) else { return false }
+            closed.append(session)
+            return true
+        }
+        guard wasOpen else { throw .notFound }
     }
 
     func list() async -> [TerminalSessionInfo] {

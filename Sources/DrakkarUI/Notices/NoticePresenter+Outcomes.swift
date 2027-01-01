@@ -48,8 +48,11 @@ extension NoticePresenter {
             face = NoticeFace(mark: .dot(.done), words)
         case .operationStopped:
             face = stoppedFace(in: project, of: notice, inHistory: inHistory)
-        case .removedMerged(_, _, let undo), .removedCopies(_, _, let undo):
+        case .removedMerged(_, _, let undo):
             face = NoticeFace(mark: .dot(.done), words)
+            face.links = links(undoRemoval(undo, in: project, of: notice), of: notice, inHistory)
+        case .removedCopies(_, _, let isPartial, let undo):
+            face = NoticeFace(mark: .dot(isPartial ? .waiting : .done), words)
             face.links = links(undoRemoval(undo, in: project, of: notice), of: notice, inHistory)
         case .fileRename(let outcome):
             face = NoticeFace(mark: Self.mark(of: outcome.tone), words)
@@ -250,7 +253,7 @@ extension NoticePresenter {
         of notice: Notice,
         actions: inout [NoticeAction]
     ) -> NoticeFace {
-        guard case .deleted(_, _, let teardownFailed, let output, let undo) = outcome else {
+        guard case .deleted(_, _, let kind, let output, let undo) = outcome else {
             return NoticeFace(mark: .dot(.done), title: "")
         }
         if let output {
@@ -268,7 +271,16 @@ extension NoticePresenter {
             )
         }
         if let review, let undo { actions.append(undoDelete(undo, review: review, of: notice)) }
-        return NoticeFace(mark: .dot(teardownFailed ? .waiting : .done), notice.words)
+        return NoticeFace(mark: .dot(Self.dot(of: kind)), notice.words)
+    }
+
+    private static func dot(of kind: DeletedKind) -> DotStyle {
+        switch kind {
+        case .byUser: .quiet
+        case .byAgent: .done
+        case .partial, .teardownFailed: .waiting
+        case .notRestored: .error
+        }
     }
 
     private func undoDelete(_ undo: DeleteUndo, review: ReviewStore, of notice: Notice) -> NoticeAction {

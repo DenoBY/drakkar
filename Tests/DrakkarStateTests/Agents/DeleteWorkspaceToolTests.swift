@@ -148,7 +148,7 @@ struct DeleteWorkspaceToolTests {
         #expect(!fixture.disk.exists(fixture.workspace.path))
         #expect(!fixture.project.tabs.contains { $0.workspacePath == fixture.workspace.path })
         #expect(!fixture.project.tabs.contains { $0 === shell })
-        guard case .deleted(let title, _, false, _, let undo?)? = fixture.review.notice else {
+        guard case .deleted(let title, _, .byAgent, _, let undo?)? = fixture.review.notice else {
             Issue.record("expected the deleted notice with Undo, got \(String(describing: fixture.review.notice))")
             return
         }
@@ -480,7 +480,7 @@ struct DeleteWorkspaceToolTests {
             }
         )
         #expect(fixture.review.finish.unknownInHost.isEmpty)
-        guard case .deleted(let title, _, false, _, let undo?)? = fixture.review.notice else {
+        guard case .deleted(let title, _, .byAgent, _, let undo?)? = fixture.review.notice else {
             Issue.record("expected the deleted notice with Undo, got \(String(describing: fixture.review.notice))")
             return
         }
@@ -600,6 +600,39 @@ struct DeleteWorkspaceToolTests {
         #expect(!fixture.disk.exists(path))
         #expect(!fixture.project.tabs.contains { $0.workspacePath == path })
         #expect(await eventually { fixture.project.workspace(at: path) == nil })
+    }
+
+    @Test(
+        "A Delete the host tells the end of is the user's without a calling agent; a branch that stays makes it partial",
+        arguments: ["", "elsewhere"]
+    )
+    func endNamesWhoDeleted(caller: String) async throws {
+        let fixture = try await fixture()
+        let moved = SetAsideScripts(file: ".drakkar/workspace/teardown.sh", folder: ".drakkar.kept")
+        let explained = RemovalStepResult(step: .teardown(fixture.workspace.path), outcome: .done, setAside: moved)
+        let kept = RemovalStepResult(
+            step: .keepBranch("feature/x", uniqueCommits: 1),
+            outcome: .keptBranch(uniqueCommits: 1)
+        )
+        let whole: DeletedKind = caller.isEmpty ? .byUser : .byAgent
+        for (steps, expected) in [([explained], whole), ([explained, kept], .partial)] {
+            await fixture.disk.app.deletes.take(
+                DeleteEnded(
+                    project: fixture.repo,
+                    workspace: fixture.workspace.path,
+                    name: fixture.workspace.name,
+                    caller: caller,
+                    folders: [],
+                    outcome: .removed(result: RemovalResult(steps: steps), batch: UUID()),
+                    delete: UUID()
+                )
+            )
+            guard case .deleted(_, _, let kind, _, _)? = fixture.review.notice else {
+                Issue.record("expected the deleted notice, got \(String(describing: fixture.review.notice))")
+                return
+            }
+            #expect(kind == expected)
+        }
     }
 
     @Test("Another client's Delete that keeps it after its tabs retired gives their agents back, unannounced")

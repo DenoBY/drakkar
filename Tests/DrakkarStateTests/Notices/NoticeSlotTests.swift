@@ -53,7 +53,7 @@ struct NoticeSlotTests {
         // As a merged child's removal runs the Delete of its workspace and tells it in a notice of its own.
         let told = await review.holdingNotices {
             let shown = review.notice
-            review.notice = .deleted(title: "ws-1 deleted", detail: "", teardownFailed: false, output: nil, undo: nil)
+            review.notice = .deleted(title: "ws-1 deleted", detail: "", kind: .byUser, output: nil, undo: nil)
             try? await Task.sleep(for: .milliseconds(50))
             let told = review.notice
             review.notice = shown

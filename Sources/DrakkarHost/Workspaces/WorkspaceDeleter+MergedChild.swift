@@ -128,13 +128,13 @@ extension WorkspaceDeleter {
         // Its tip is in the target, but `branch -d` at the purge asks the main checkout's HEAD and would keep it; the
         // purge deletes it only while it still points at this tip and the target still holds it.
         snapshot.squashedAtTip = true
-        let choice = RemovalChoice(deleteBranch: .ifMerged)
+        let choice = RemovalChoice(deleteBranch: merged.request.told.branchChoice)
         guard case .success(.steps(let steps)) = snapshot.plan(choice) else { return nil }
         return Checked(
             snapshot: snapshot,
             choice: choice,
             steps: steps,
-            keptBranch: nil,
+            keptBranch: choice.deleteBranch == .keep ? merged.branch : nil,
             destination: merged.destination
         )
     }

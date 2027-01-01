@@ -378,7 +378,10 @@ extension ReviewFinish {
             if deleteAfter {
                 // From here on a notice is the Delete's: one shown before must not pass for it.
                 notice = nil
-                if case .deleted = await takeDelete(went.deleted, delete: delete, of: facts) { merged.deleted = true }
+                let byAgent = asker.caller != nil
+                if case .deleted = await takeDelete(went.deleted, delete: delete, of: facts, byAgent: byAgent) {
+                    merged.deleted = true
+                }
             }
             if !deleteAfter || merged.deleted || notice == nil {
                 // A workspace gone meanwhile leaves no notice of a Delete: the merge itself is told.
@@ -462,14 +465,16 @@ extension ReviewFinish {
     /// Ends the Delete `id` after the merge of `facts` and shows how the host ran it; `nil` when it ran none.
     ///
     /// - Returns: Whether the workspace went.
-    func takeDelete(_ done: DeleteDone?, delete id: UUID, of facts: MergeFacts) async -> DeleteAfterMerge {
+    func takeDelete(_ done: DeleteDone?, delete id: UUID, of facts: MergeFacts, byAgent: Bool) async
+        -> DeleteAfterMerge
+    {
         let retired = answered(id)
         guard let done else {
             // No end of it comes: the host ran no Delete.
             askedInHost.remove(id)
             return .kept(nil)
         }
-        return await take(done, retired: retired, of: facts)
+        return await take(done, retired: retired, of: facts, byAgent: byAgent)
     }
 
     /// True when an agent merged its own workspace with delete, which goes once its turn ends, unless an
@@ -503,14 +508,12 @@ extension ReviewFinish {
         deletesAfterTurnOf: AgentKind? = nil,
         commit: String?
     ) {
-        if deleted, case .deleted(let title, let detail, let teardownFailed, let output, let undo)? = notice,
-            teardownFailed || !detail.isEmpty
-        {
+        if deleted, case .deleted(let title, let detail, let kind, let output, let undo)? = notice, !detail.isEmpty {
             let kept = stash.map(Self.stashSentence) ?? ""
             notice = .deleted(
                 title: title,
                 detail: detail + kept,
-                teardownFailed: teardownFailed,
+                kind: stash == nil || kind == .teardownFailed ? kind : .partial,
                 output: output,
                 undo: undo
             )
@@ -541,9 +544,12 @@ extension ReviewFinish {
     /// Shows how the host's Delete after the merge of `facts` ended: why the workspace stays, or what went, with Undo.
     ///
     /// - Returns: Whether the workspace went.
-    private func take(_ done: DeleteDone, retired: DeletingInHost.Retired?, of facts: MergeFacts) async
-        -> DeleteAfterMerge
-    {
+    private func take(
+        _ done: DeleteDone,
+        retired: DeletingInHost.Retired?,
+        of facts: MergeFacts,
+        byAgent: Bool
+    ) async -> DeleteAfterMerge {
         guard project != nil, let app else { return .kept(nil) }
         let workspace = facts.workspace
         if let carried = done.carried {
@@ -558,7 +564,13 @@ extension ReviewFinish {
             return .kept(refusal.reason)
         case .removed(let result, let batch):
             let target = done.target ?? facts.target
-            let removed = HostRemoval(result: result, batch: batch, folders: done.folders, target: target)
+            let removed = HostRemoval(
+                result: result,
+                batch: batch,
+                folders: done.folders,
+                target: target,
+                byAgent: byAgent
+            )
             guard let reason = await take(removed, of: workspace, retired: retired != nil) else { return .deleted }
             return .kept(reason)
         }

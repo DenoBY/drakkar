@@ -866,7 +866,7 @@ final class WindowHarness {
         let deleted = ReviewNotice.deleted(
             title: "docs-update deleted",
             detail: "drakkar",
-            teardownFailed: false,
+            kind: .byUser,
             output: nil,
             undo: nil
         )
