@@ -209,8 +209,10 @@ struct AgentService: CallService {
             let isSent = try await (try engine()).sendNow(toAgent: agentID, from: call.peer.device)
             return .value(AgentQueueSendAnswer(isSent: isSent))
         case RPCMethod.agentInterrupt.name:
-            let agentID = try call.params(AgentInterruptParams.self).agentID
-            return .value(AgentInterruptAnswer(wasWorking: try await (try engine()).interrupt(agentID)))
+            let params = try call.params(AgentInterruptParams.self)
+            let interruption = AgentInterruption(sendsQueue: params.sendsQueue, connection: call.connection)
+            let wasWorking = try await (try engine()).interrupt(params.agentID, interruption)
+            return .value(AgentInterruptAnswer(wasWorking: wasWorking))
         case RPCMethod.agentClose.name:
             let params = try call.params(AgentCloseParams.self)
             try await (try engine()).close(params.agentID, stopsWork: params.stopsWork)

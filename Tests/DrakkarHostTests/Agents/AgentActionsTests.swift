@@ -55,9 +55,24 @@ import Testing
                 try await away.call(.agentQueueSend, AgentQueueSendParams(agentID: agentID)).isSent
             }
 
-            func interrupt(_ agentID: String = pane) async throws -> Bool {
-                try await away.call(.agentInterrupt, AgentInterruptParams(agentID: agentID)).wasWorking
+            func interrupt(
+                _ agentID: String = pane,
+                sendsQueue: Bool? = nil,
+                from client: HostClient? = nil
+            ) async throws -> Bool {
+                let params = AgentInterruptParams(agentID: agentID, sendsQueue: sendsQueue)
+                return try await (client ?? away).call(.agentInterrupt, params).wasWorking
             }
+
+            func sendWaiting(_ text: String, sendsQueue: Bool?) async throws {
+                await tell(.prompt("Go"))
+                #expect(try await say(text))
+                #expect(try await interrupt(sendsQueue: sendsQueue))
+                await tell(.prompt(text))
+                await host.engine.waitForQueued()
+            }
+
+            var escapes: Int { typed.components(separatedBy: escape).filter { !$0.hasPrefix("[") }.count - 1 }
 
             var typed: String { terminals.terminal.typed }
 
@@ -223,6 +238,45 @@ import Testing
             await seat.tell(.prompt("Go"))
             #expect(try await seat.interrupt())
             #expect(seat.typed == Self.escape)
+        }
+
+        @Test(arguments: [true, nil])
+        func aSecondSendNowLeavesTheWorkOnTheMessage(sendsQueue: Bool?) async throws {
+            let seat = try await Seat(.claude)
+            let other = try await seat.host.client(as: .responder)
+            try await seat.sendWaiting("one", sendsQueue: sendsQueue)
+            #expect(try await seat.interrupt(sendsQueue: sendsQueue, from: other))
+            #expect(seat.escapes == 1)
+            if sendsQueue == true {
+                #expect(try await seat.interrupt(sendsQueue: true))
+                #expect(seat.escapes == 1)
+            }
+            #expect(try await seat.say("two"))
+            #expect(try await seat.interrupt(sendsQueue: sendsQueue, from: other))
+            #expect(seat.escapes == 2)
+        }
+
+        @Test func aStopAfterSendNowStopsTheWorkOnTheMessage() async throws {
+            let seat = try await Seat(.claude)
+            let other = try await seat.host.client(as: .responder)
+            try await seat.sendWaiting("one", sendsQueue: true)
+            #expect(try await seat.interrupt(sendsQueue: false, from: other))
+            #expect(seat.escapes == 2)
+
+            let older = try await Seat(.claude)
+            try await older.sendWaiting("one", sendsQueue: nil)
+            #expect(try await older.interrupt())
+            #expect(older.escapes == 2)
+        }
+
+        @Test func aStopWithNothingWaitingHoldsNoLaterStopBack() async throws {
+            let seat = try await Seat(.claude)
+            let other = try await seat.host.client(as: .responder)
+            await seat.tell(.prompt("Go"))
+            #expect(try await seat.interrupt())
+            await seat.tell(.prompt("Again"))
+            #expect(try await seat.interrupt(from: other))
+            #expect(seat.escapes == 2)
         }
 
         @Test func stoppingAnAgentThatAsksClosesItsQuestionAsItsTerminalDoes() async throws {
