@@ -79,6 +79,10 @@ extension Sequence<SubagentCopyNames> {
     package func isWorkflowName(_ name: String?) -> Bool {
         contains { $0.isWorkflowName(name) }
     }
+
+    package func shortName(_ name: String, folder: String) -> String {
+        name == folder ? agentID(name: name) ?? name : name
+    }
 }
 
 extension AgentRegistry {

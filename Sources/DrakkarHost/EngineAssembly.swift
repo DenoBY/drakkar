@@ -502,7 +502,7 @@ struct EngineAssembly {
                     git: confinedGit,
                     occupancy: serving.processes,
                     agentFiles: serving.agentFiles,
-                    copyNames: given.adapters.registry.copyMaker?.subagentCopies,
+                    agents: given.adapters.registry,
                     engine: machine.engineLink.narrowed { $0 },
                     log: given.platform.log
                 ),
