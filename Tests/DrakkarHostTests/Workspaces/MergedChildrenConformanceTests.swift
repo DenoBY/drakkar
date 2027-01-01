@@ -72,14 +72,16 @@ extension HostSuites.HostConformanceTests {
     }
 
     /// The ask of the check of the child `made` holds, its tabs there idle or not.
-    private static func check(_ made: MergedChildFixture, idle: Bool) -> MergedChildrenRequest {
+    private static func check(_ made: MergedChildFixture, idle: Bool, branch: BranchChoice = .ifMerged)
+        -> MergedChildrenRequest
+    {
         let told = DeleteTold(
             name: "child",
             toolName: "child",
             mergedTip: nil,
             agentFilesBaseName: nil,
             preferences: ProjectPreferences(root: made.fixture.repository),
-            branchChoice: .ifMerged
+            branchChoice: branch
         )
         return MergedChildrenRequest(
             project: made.fixture.repository,
@@ -156,6 +158,39 @@ extension HostSuites.HostConformanceTests {
             let answer = try await checked.value
             #expect(answer.merged.map { PathKey.normalized($0.worktree) } == [PathKey.normalized(made.workspace)])
             #expect(try await host.disk.size(of: made.workspace.appending(path: "README.md")) == nil)
+            await client.disconnect()
+        }
+    }
+
+    @Test(arguments: HostKind.allCases, [BranchChoice.keep, .ifMerged])
+    func aMergedChildsBranchGoesAsSettingsSay(kind: HostKind, branch: BranchChoice) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let made = try await mergedChild(on: host, with: client)
+            let deletes = HostWorkspaceDeletes(client: client)
+            _ = try await HostWorktrees(client: client).list(of: made.fixture.repository, layout: made.layout)
+            var news = try await mergedFollowing(through: client)
+            try await postHook(
+                "Stop",
+                agent: "own",
+                session: Self.firstSession,
+                #","last_assistant_message":"Done.""#,
+                to: host
+            )
+            let checked = Task { try await deletes.mergedChildren(Self.check(made, idle: true, branch: branch)) }
+            guard case .retiring(let retiring)? = try await Self.nextMergedDelete(&news) else {
+                Issue.record("expected the ask before the folders go")
+                return
+            }
+            await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
+            guard case .ended(let ended)? = try await Self.nextMergedDelete(&news),
+                case .removed(let result, _) = ended.outcome
+            else {
+                Issue.record("expected the removal")
+                return
+            }
+            _ = try await checked.value
+            #expect(result.trashed.map(\.deleteBranch) == [branch == .keep ? nil : .force])
             await client.disconnect()
         }
     }
