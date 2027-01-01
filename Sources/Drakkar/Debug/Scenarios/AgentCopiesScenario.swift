@@ -153,8 +153,7 @@ enum AgentCopiesScenario {
         try await s.step("Click ⑂ 1 agent worktree") {
             try s.user.press(try s.ui.sidebarButton("1 agent worktree", in: window))
         } expect: {
-            let label = try s.ui.sidebarButton(name, in: window).accessibilityLabel() ?? ""
-            try s.check(label.hasSuffix("unmerged"), "“… unmerged” on the row of \(name)", got: label)
+            _ = try s.ui.label("unmerged", in: window, inside: try s.ui.sidebarButton(name, in: window))
             try AgentStatusScenario.requireRings(0, in: window, s: s)
         }
         await s.shot("copies", of: window)
