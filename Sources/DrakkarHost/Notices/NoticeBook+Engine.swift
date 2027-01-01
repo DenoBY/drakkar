@@ -129,7 +129,7 @@ extension NoticeBook {
                 engine.reply(id, page(after: position), on: connection)
             case .dismiss(let ids):
                 // A repeat finds them gone: dismissing twice changes nothing.
-                if let change = dismiss(ids) { tell(change, on: engine) }
+                if let change = dismissByClient(ids) { tell(change, on: engine) }
                 engine.reply(id, Empty(), on: connection)
             }
         } catch {

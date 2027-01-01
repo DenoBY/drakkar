@@ -42,6 +42,7 @@ extension AgentRuns: HostNoticeAgents {}
 @MainActor
 protocol HostNoticeAgentNotices: AnyObject {
     func notifyAgent(_ kind: AgentStateNotice.Kind, of pane: PaneModel, about news: NoticeNews) -> UUID?
+    func agentSeenElsewhere(_ agentID: String)
 }
 
 extension AppNotices: HostNoticeAgentNotices {}
@@ -208,6 +209,7 @@ package final class HostNoticeRelay {
     func take(_ delivery: NoticeFeed.Delivery, of host: HostID) {
         guard let app else { return }
         for notice in delivery.dismissed { withdraw(Key(host: host, id: notice.id)) }
+        delivery.seenElsewhere.forEach(app.agentNotices.agentSeenElsewhere)
         for notice in delivery.live { present(notice, of: host) }
         if host != app.services.thisMacId {
             delegate?.noticesChanged(of: host, posted: delivery.live + delivery.missed, dismissed: delivery.dismissed)

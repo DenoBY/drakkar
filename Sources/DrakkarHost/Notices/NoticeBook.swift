@@ -69,8 +69,8 @@ final class NoticeBook: Sendable {
     /// Dismisses notices; one not standing is left out.
     ///
     /// - Returns: The dismissal, `nil` when none of them stood.
-    func dismiss(_ ids: [UUID]) -> NoticeChange? {
-        change { journal in journal.dismiss(ids).map { [$0] } ?? [] }.first
+    func dismissByClient(_ ids: [UUID]) -> NoticeChange? {
+        change { journal in journal.dismiss(ids, areSeen: true).map { [$0] } ?? [] }.first
     }
 
     var standing: [HostNotice] { journal.withLock { $0.notices } }
@@ -98,12 +98,14 @@ final class NoticeBook: Sendable {
             let more = newer.count > page.count
             // The page ends at its last notice while more follow: what changed after it comes with the next.
             let end = more ? page.last?.seq ?? journal.head : journal.head
+            let gone = known ? journal.dismissed.filter { $0.seq > after && $0.seq <= end } : []
             return NoticesPage(
                 position: NoticePosition(journal: journal.id, seq: end),
                 complete: !known,
                 more: more,
                 notices: page,
-                dismissed: known ? journal.dismissed.filter { $0.seq > after && $0.seq <= end }.map(\.id) : [],
+                dismissed: gone.map(\.id),
+                seen: gone.compactMap { gone in gone.seenAgent.map { SeenNotice(id: gone.id, agentID: $0) } },
                 summary: NoticeSummary(of: newer)
             )
         }
@@ -144,6 +146,7 @@ struct NoticeJournalFile: StateFileContent {
     struct Dismissal: Codable, Sendable {
         var id: UUID
         var seq: UInt64
+        var seenAgent: String?
     }
 
     enum Versions: Int, DataFileVersions {
@@ -170,13 +173,13 @@ struct NoticeJournalFile: StateFileContent {
     var dismissed: [Dismissal] = []
 
     /// Dismisses the notices of `ids` that stand, under one place.
-    mutating func dismiss(_ ids: [UUID]) -> NoticeChange? {
+    mutating func dismiss(_ ids: [UUID], areSeen: Bool = false) -> NoticeChange? {
         let wanted = Set(ids)
-        let gone = notices.filter { wanted.contains($0.id) }.map(\.id)
+        let gone = notices.filter { wanted.contains($0.id) }
         guard !gone.isEmpty else { return nil }
         head += 1
         notices.removeAll { wanted.contains($0.id) }
-        dismissed += gone.map { Dismissal(id: $0, seq: head) }
-        return .dismissed(ids: gone, seq: head)
+        dismissed += gone.map { Dismissal(id: $0.id, seq: head, seenAgent: areSeen ? $0.agentID : nil) }
+        return .dismissed(ids: gone.map(\.id), seq: head)
     }
 }

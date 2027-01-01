@@ -11,11 +11,12 @@ struct NoticeLedger: Sendable, Hashable {
         var posted: [HostNotice] = []
         /// The notices known before that stand no more.
         var dismissed: [HostNotice] = []
+        var seen: [SeenNotice] = []
         /// True when the listing told every notice standing, from no place or a place the journal no longer tells
         /// about: what is new is not known to be new since this Mac last looked.
         var complete = false
 
-        var isEmpty: Bool { posted.isEmpty && dismissed.isEmpty }
+        var isEmpty: Bool { posted.isEmpty && dismissed.isEmpty && seen.isEmpty }
     }
 
     /// The notices standing as last listed, oldest first.
@@ -50,6 +51,7 @@ struct NoticeLedger: Sendable, Hashable {
             notices = listing.notices
             return change
         }
+        change.seen = listing.seen
         let gone = Set(listing.dismissed)
         change.dismissed = notices.filter { gone.contains($0.id) }
         notices.removeAll { gone.contains($0.id) }

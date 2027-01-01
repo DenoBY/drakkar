@@ -24,6 +24,7 @@ final class NoticeFeed {
         var missed: [HostNotice] = []
         /// The notices this Mac knew of that stand no more.
         var dismissed: [HostNotice] = []
+        var seenElsewhere: Set<String> = []
         /// True when the listing told every notice standing: nothing is known to be missed since this Mac last looked.
         var complete = false
     }
@@ -39,6 +40,7 @@ final class NoticeFeed {
     private var tasks: [Task<Void, Never>] = []
     private var listing: Task<Void, Never>?
     private var listsAgain = false
+    private var dismissedHere: Set<UUID> = []
     /// How long each drop of the connection lasted, as this Mac saw it.
     private var drops = DropWatch()
     /// The current moment.
@@ -133,10 +135,12 @@ final class NoticeFeed {
     func dismiss(_ ids: [UUID]) {
         guard !ids.isEmpty else { return }
         let notices = HostNotices(client: client)
+        dismissedHere.formUnion(ids)
         Task {
             do {
                 try await notices.dismiss(ids)
             } catch {
+                dismissedHere.subtract(ids)
                 Self.log.error("Dismissing notices on the host failed", error: error)
             }
         }
@@ -176,7 +180,10 @@ final class NoticeFeed {
         if ledger.position != position, let moved = ledger.position { onPosition(moved) }
         guard !change.isEmpty else { return }
         let afterShortDrop = drops.isAfterShortDrop(result.hostTime)
-        onDelivery(Self.delivery(of: change, connectedAt: result.hostTime, afterShortDrop: afterShortDrop))
+        var delivery = Self.delivery(of: change, connectedAt: result.hostTime, afterShortDrop: afterShortDrop)
+        delivery.seenElsewhere.formUnion(change.seen.filter { dismissedHere.remove($0.id) == nil }.map(\.agentID))
+        delivery.seenElsewhere.subtract(change.posted.compactMap(\.agentID))
+        onDelivery(delivery)
     }
 
     /// The change of a listing as this Mac takes it: what the host posted before the connection's handshake was

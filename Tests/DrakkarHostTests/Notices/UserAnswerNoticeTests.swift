@@ -127,7 +127,7 @@ extension HostSuites.HostConformanceTests {
         await hook("UserPromptSubmit", #","prompt":"Why?""#)
         await hook("Stop", Self.said("Because.") + Self.oneAgent)
         let answer = try #require(await host.engine.notices.page(after: nil).notices.first)
-        _ = await host.engine.isolated { $0.notices.dismiss([answer.id]) }
+        _ = await host.engine.isolated { $0.notices.dismissByClient([answer.id]) }
         await hook("SubagentStop", #","agent_id":"a2","background_tasks":[]"#)
         #expect(await eventually { await host.engine.turn(ofAgent: "pane-1")?.displayStatus == .done })
         await host.engine.waitForQueued()

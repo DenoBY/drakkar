@@ -203,6 +203,34 @@ struct HostNoticeRelayTests {
         await other.disconnect()
     }
 
+    @Test("A chat read on another client loses its ring here; one whose notice was only closed here keeps it")
+    func readElsewhere() async throws {
+        let harness = stoppedHarness()
+        let hidden = try await hiddenAgent(harness)
+        let project = hidden.project
+        let other = try await otherClient(of: harness)
+        func finishTurn() async throws {
+            for name in [ClaudeHookEvent.Name.userPromptSubmit, .stop] {
+                harness.store.handle(
+                    ClaudeHookEvent(name: name, sessionID: hidden.pane.hookSession, agentID: hidden.pane.agentID)
+                )
+            }
+            await harness.noticesTold()
+            try #require(project.unseenEvent(of: hidden.tab) == .done)
+        }
+        try await finishTurn()
+        harness.store.dismissNotice(id: try #require(harness.store.notices.first).id)
+        #expect(await eventually { (try? await HostNotices(client: other).list(after: nil))?.notices.isEmpty == true })
+        await harness.noticesTold()
+        #expect(project.unseenEvent(of: hidden.tab) == .done)
+
+        try await finishTurn()
+        let standing = try await HostNotices(client: other).list(after: nil).notices
+        try await HostNotices(client: other).dismiss(standing.map(\.id))
+        #expect(await eventually { project.unseenEvent(of: hidden.tab) == nil })
+        await other.disconnect()
+    }
+
     @Test("A notice closed here, or whose tab the user opened, is dismissed on every client")
     func answeredHere() async throws {
         let harness = stoppedHarness()

@@ -253,8 +253,23 @@ extension AppNotices {
 
     func forgetNotifications(ofTab tab: UUID) {
         noticeCenter.tabSeen(tab)
+        clearBanners(ofTab: tab)
+    }
+
+    private func clearBanners(ofTab tab: UUID) {
         let id = tab.uuidString
         Task { [services] in await services.notifier.clear(tabID: id) }
+    }
+
+    func agentSeenElsewhere(_ agentID: String) {
+        guard let agent = agentRuns.runningAgent(agentID) else { return }
+        if let place = agent.place {
+            place.project.markSeen(place.pane, of: place.tab)
+            if place.project.unseenEvent(of: place.tab) == nil { clearBanners(ofTab: place.tab.id) }
+        } else if let tab = scratch.tab(of: agent.pane) {
+            tab.markSeen()
+            clearBanners(ofTab: tab.id)
+        }
     }
 
     /// Re-reads which notifications are still in Notification Center, once Drakkar is in front.
