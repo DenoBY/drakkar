@@ -116,6 +116,24 @@ struct DeviceProtocolTests {
         }
     }
 
+    @Test("A state of the lid or the power this build does not know leaves the rest of the status")
+    func awakeStatusOfALaterHost() throws {
+        let told: JSONValue = [
+            "enabled": true, "canHold": true, "holding": true, "agents": 2, "runs": 1, "waiting": 1,
+            "lid": "ajar", "power": "solar", "onBattery": true,
+        ]
+        let status = AwakeStatus(
+            enabled: true,
+            canHold: true,
+            holding: true,
+            agents: 2,
+            runs: 1,
+            waiting: 1,
+            onBattery: true
+        )
+        #expect(try told.decode(AwakeStatus.self) == status)
+    }
+
     @Test("The handshake keeps its version and every capability", arguments: RecordedProtocol.all)
     func handshakeKeepsWhatItAnnounced(_ recorded: RecordedProtocol) throws {
         let answer = try #require(recorded.answers["host.initialize"]).decode(InitializeResult.self)
