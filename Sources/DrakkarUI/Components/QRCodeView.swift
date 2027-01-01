@@ -48,7 +48,7 @@ struct QRCodeView: View {
 
     /// The light border a reader needs, in squares of the code.
     private static let border = 4
-    private static let markRoom = CGSize(width: 0.31, height: 0.24)
+    private static let markRoom: CGFloat = 0.3
     private static let markSide = CGSize(width: 0.24, height: 0.17)
 
     let code: QRCode?
@@ -83,10 +83,7 @@ struct QRCodeView: View {
 
     private func squares(of code: QRCode, unit: CGFloat) -> some View {
         let middle = CGFloat(code.side) / 2
-        let room = CGSize(
-            width: CGFloat(code.side) * Self.markRoom.width / 2,
-            height: CGFloat(code.side) * Self.markRoom.height / 2
-        )
+        let room = CGFloat(code.side) * Self.markRoom / 2
         return Canvas { context, _ in
             context.withCGContext { context in
                 // Neighbours meet without a light seam between them.
@@ -95,7 +92,7 @@ struct QRCodeView: View {
                 for row in 0..<code.side {
                     for column in 0..<code.side where code.isDark(column, row) {
                         let (x, y) = (CGFloat(column), CGFloat(row))
-                        if abs(x + 0.5 - middle) < room.width, abs(y + 0.5 - middle) < room.height { continue }
+                        if max(abs(x + 0.5 - middle), abs(y + 0.5 - middle)) < room { continue }
                         let border = CGFloat(Self.border)
                         context.fill(CGRect(x: (x + border) * unit, y: (y + border) * unit, width: unit, height: unit))
                     }
