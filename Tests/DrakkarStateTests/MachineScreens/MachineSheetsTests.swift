@@ -256,6 +256,15 @@ struct MachineSheetsTests {
         #expect(!model.isShown)
     }
 
+    @Test func aMoveSaysWhichConversationsStayForLackOfTheirAgent() {
+        let model = MoveWorkspaceModel(facts: facts { $0.agentsLeft = [.codex] }, mover: Recorder()) {}
+        #expect(model.sheet.warnings.last == "Codex conversations stay on This Mac: Codex isn't installed there.")
+        model.press(.confirm)
+        model.moved()
+        #expect(model.sheet.problem?.reason == "Codex conversations stayed on This Mac.")
+        #expect(model.sheet.problem?.after == "Codex isn't installed on This Mac.")
+    }
+
     @Test func anAutomationsMoveClonesItsProjectFirst() {
         var facts = AutomationMoveFacts(automation: "Nightly audit", from: "This Mac", to: "dev-1")
         facts.runs = 14

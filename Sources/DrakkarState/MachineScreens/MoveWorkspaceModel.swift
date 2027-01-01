@@ -84,6 +84,8 @@ package struct MoveFacts: Hashable, Sendable {
     package var copyFiles: [String] = []
     /// Untracked folders with a repository of their own: they stay on the source.
     package var left: [String] = []
+    package var agentsLeft: [AgentKind] = []
+    package var leavesSomething: Bool { !left.isEmpty || !agentsLeft.isEmpty }
     /// The setup the target runs after the move, `nil` for none.
     package var setup: String?
     /// The agent works: Stop and move stops it first.
@@ -348,17 +350,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
                 )
             )
         }
-        if !facts.copyFiles.isEmpty {
-            let files = facts.copyFiles.map { "`\($0)`" }.joined(separator: ", ")
-            sheet.warnings.append("Copy files \(files) go as they are — with any secrets in them.")
-        }
-        if !facts.left.isEmpty {
-            let folders = facts.left.map { "`\($0)`" }.joined(separator: ", ")
-            sheet.warnings.append(
-                "\(folders) stay\(facts.left.count == 1 ? "s" : "") on \(facts.from): a folder with a repository of "
-                    + "its own doesn't move."
-            )
-        }
+        sheet.warnings += warnings
         if let setup = facts.setup { sheet.check = ("Run setup on \(to): `\(setup)`", runSetup) }
         let primary: String
         if facts.needsPlace {
@@ -373,6 +365,27 @@ package final class MoveWorkspaceModel: MoveSheetModel {
             .init(title: "Cancel", kind: .secondary, action: .cancel),
             .init(title: primary, kind: .primary, isEnabled: facts.blocker == nil, action: .confirm),
         ]
+    }
+
+    private var warnings: [String] {
+        var warnings: [String] = []
+        if !facts.copyFiles.isEmpty {
+            let files = facts.copyFiles.map { "`\($0)`" }.joined(separator: ", ")
+            warnings.append("Copy files \(files) go as they are — with any secrets in them.")
+        }
+        if !facts.left.isEmpty {
+            let folders = facts.left.map { "`\($0)`" }.joined(separator: ", ")
+            warnings.append(
+                "\(folders) stay\(facts.left.count == 1 ? "s" : "") on \(facts.from): a folder with a repository of "
+                    + "its own doesn't move."
+            )
+        }
+        for agent in facts.agentsLeft {
+            warnings.append(
+                "\(agent.productName) conversations stay on \(facts.from): \(agent.productName) isn't installed there."
+            )
+        }
+        return warnings
     }
 
     /// `3 commits not in origin`, `in origin`, or `not pushed` for a branch without an upstream.
@@ -475,11 +488,23 @@ package final class MoveWorkspaceModel: MoveSheetModel {
                     + "your next message.")
         if runSetup, let setup = facts.setup, progress[.setup] == .done { note += " Setup ran: \(setup)." }
         sheet.note = asks ? nil : note
-        if !facts.left.isEmpty {
+        if facts.leavesSomething {
             sheet.warnings = []
+            var reasons: [String] = []
+            var explanations: [String] = []
+            if !facts.left.isEmpty {
+                reasons.append("\(facts.left.joined(separator: ", ")) stayed on \(facts.from) with the old folder.")
+                explanations.append(
+                    "A folder with a repository of its own doesn't move; it's in the Trash of \(facts.from)."
+                )
+            }
+            for agent in facts.agentsLeft {
+                reasons.append("\(agent.productName) conversations stayed on \(facts.from).")
+                explanations.append("\(agent.productName) isn't installed on \(facts.from).")
+            }
             sheet.problem = .init(
-                reason: "\(facts.left.joined(separator: ", ")) stayed on \(facts.from) with the old folder.",
-                after: "A folder with a repository of its own doesn't move; it's in the Trash of \(facts.from)."
+                reason: reasons.joined(separator: " "),
+                after: explanations.joined(separator: " ")
             )
         }
         let close: MoveSheet.Button.Kind = asks ? .secondary : .primary

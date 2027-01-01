@@ -67,6 +67,8 @@ package protocol AgentSessionMoving: Sendable {
     /// - Throws: When the agent does not tell: a session left out would stay behind.
     func sessions(of workspace: URL, workspaceID: UUID) async throws -> [AgentSessionFiles]
 
+    func leavesSessions(of workspace: URL) async -> Bool
+
     func running(among sessions: [String]) async -> String?
 
     /// The files there now of the sessions `files` are of: one missing from `files` was written since.
@@ -98,6 +100,10 @@ package protocol AgentSessionMoving: Sendable {
     ///
     /// - Throws: `MoveRefusal.notRemoved` when one stays.
     func remove(_ sessions: [String], files: [URL], with disposal: SessionDisposal) async throws
+}
+
+extension AgentSessionMoving {
+    package func leavesSessions(of workspace: URL) async -> Bool { false }
 }
 
 package struct SessionFilePlace: Sendable {
