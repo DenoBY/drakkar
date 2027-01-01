@@ -488,6 +488,22 @@ struct ScratchTabsTests {
         #expect(fixture.scratch.unseenEvent == nil)
     }
 
+    @Test("A chat of Scratch read on another client loses its ring here")
+    func readElsewhere() async throws {
+        let fixture = try await fixture()
+        fixture.scratch.show()
+        let pane = try await fixture.started(fixture.scratch.activeTab)
+        fixture.work(pane)
+        fixture.scratch.hide()
+        fixture.send(.stop, from: pane)
+        #expect(fixture.scratch.unseenEvent == .done)
+        fixture.app.appNotices.hostNotices.take(
+            NoticeFeed.Delivery(seenElsewhere: [pane.agentID]),
+            of: fixture.app.services.thisMacId
+        )
+        #expect(fixture.scratch.unseenEvent == nil)
+    }
+
     @Test("Closing a tab takes its notice back; a link to a closed tab opens only the window")
     func closedTabNotices() async throws {
         let fixture = try await fixture()

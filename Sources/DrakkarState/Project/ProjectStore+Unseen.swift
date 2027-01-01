@@ -129,6 +129,11 @@ extension ProjectStore {
         if unseen.event(ofTab: tab.id) != nil { unseen.clear(tab: tab.id) }
     }
 
+    func markSeen(_ pane: PaneModel, of tab: TabModel) {
+        pane.answeredSinceSeen = false
+        forgetUnseen(of: tab, from: pane)
+    }
+
     func forgetUnseen(of tab: TabModel, from pane: PaneModel) {
         var kept = unseen
         // Observers wake on every write, even one that changes nothing.

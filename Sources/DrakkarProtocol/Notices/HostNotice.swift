@@ -214,6 +214,16 @@ package struct NoticePosition: Codable, Hashable, Sendable {
     }
 }
 
+package struct SeenNotice: Codable, Hashable, Sendable {
+    package var id: UUID
+    package var agentID: String
+
+    package init(id: UUID, agentID: String) {
+        self.id = id
+        self.agentID = agentID
+    }
+}
+
 /// The notices a client did not know of, the answer of `notices.list`, a page at a time.
 package struct NoticesPage: Codable, Hashable, Sendable {
     /// The place the client lists after next: the page's last, the journal's head once nothing is left.
@@ -227,6 +237,7 @@ package struct NoticesPage: Codable, Hashable, Sendable {
     package var notices: [HostNotice]
     /// The notices dismissed after the position up to the page's end; empty when ``complete``.
     package var dismissed: [UUID]
+    package var seen: [SeenNotice]
     /// The summary of all the notices standing after the position asked for, this page's and the pages that follow.
     package var summary: NoticeSummary
 
@@ -236,9 +247,11 @@ package struct NoticesPage: Codable, Hashable, Sendable {
         more: Bool,
         notices: [HostNotice],
         dismissed: [UUID],
+        seen: [SeenNotice] = [],
         summary: NoticeSummary
     ) {
         self.position = position
+        self.seen = seen
         self.complete = complete
         self.more = more
         self.notices = notices
@@ -253,6 +266,7 @@ package struct NoticesPage: Codable, Hashable, Sendable {
         more = try container.decode(Bool.self, forKey: .more)
         notices = try container.decodeEach(HostNotice.self, forKey: .notices)
         dismissed = try container.decode([UUID].self, forKey: .dismissed)
+        seen = try container.decodeIfPresent([SeenNotice].self, forKey: .seen) ?? []
         summary = try container.decode(NoticeSummary.self, forKey: .summary)
     }
 }
