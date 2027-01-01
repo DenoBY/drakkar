@@ -68,7 +68,7 @@ struct DeviceWorkspaceMenuTests {
             return
         }
         let maker = HostWorkspaceMaker(client: stand.window)
-        let root = stand.folder.deletingLastPathComponent()
+        let root = stand.repository.sibling("workspaces")
         let trashed = await maker.trashedWorktrees(root: root, projects: [stand.repository.url])
         #expect(trashed.count == 1)
         #expect(await maker.purge(trashed, teardown: .skip).failures.isEmpty)
