@@ -12,6 +12,7 @@ protocol WindowAppliesApp: AnyObject {
     var inboxPanes: InboxPanes { get }
     var agentPrograms: AgentPrograms { get }
     var devices: DevicesStore { get }
+    var settings: Settings { get }
     func place(ofAgent agentID: String) -> AppStore.AgentPlace?
 }
 

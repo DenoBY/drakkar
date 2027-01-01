@@ -395,7 +395,7 @@ extension EngineRemovals {
                 mergedTip: nil,
                 agentFilesBaseName: nil,
                 preferences: preferences,
-                branchChoice: .ifMerged
+                branchChoice: engine.macSettings?.deletedWorkspaceBranch ?? .ifMerged
             )
             let idle = engine.onlyIdleAgentsPlaced(in: [PathKey.normalized(path)])
             children.append(MergedChildTold(workspace: path, told: told, idle: idle))
@@ -436,7 +436,7 @@ extension EngineRemovals {
         }
         let told = GroupDeleteTold(
             name: name,
-            branchChoice: .ifMerged,
+            branchChoice: engine.macSettings?.deletedWorkspaceBranch ?? .ifMerged,
             rootIsRepository: rootIsRepository,
             rootProjects: (rootIsRepository ? [group.root] : []) + nested,
             rootPreferences: rootPreferences,
@@ -448,7 +448,7 @@ extension EngineRemovals {
             mergedTip: nil,
             agentFilesBaseName: nil,
             preferences: rootPreferences,
-            branchChoice: .ifMerged
+            branchChoice: engine.macSettings?.deletedWorkspaceBranch ?? .ifMerged
         )
         return (told, folder)
     }

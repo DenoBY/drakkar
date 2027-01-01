@@ -15,9 +15,7 @@ protocol DeviceDeletesEngine: ToolProjectEngine {
     func publish(_ body: HostEventBody, key: String)
     func runningSetups() -> [String: RunningSetup]
 
-    /// What the Mac's window tells of a Delete; `nil` where no window shows the workspace.
-    func askWindow(_ tell: WindowAsk.TellDelete) async throws(DeleteRefusal)
-        -> WindowAnswer.ToldDelete?
+    func askWindow(_ tell: WindowAsk.TellDelete) async throws(DeleteRefusal) -> DeleteInWindow
     func deleteRequest(of workspace: ToolWorkspace, in project: ToolProject) async -> WorkspaceDeleteRequest?
     func groupDeleteTold(of group: WorkspaceGroup) async -> (group: GroupDeleteTold, folder: DeleteTold)
     func deleteFacts(_ request: WorkspaceDeleteRequest) async -> DeleteFactsAnswer
@@ -25,6 +23,11 @@ protocol DeviceDeletesEngine: ToolProjectEngine {
     func deleteAsAgreed(_ params: WorkspaceDeleteParams, origin: String) async -> DeleteDone
     func groupDeleteAsAgreed(_ params: GroupDeleteParams, origin: String) async -> GroupDeleteDone
     func noteUndoneInBacklog(of project: URL, batch: UUID) async
+}
+
+enum DeleteInWindow {
+    case told(WindowAnswer.ToldDelete)
+    case notShown(branch: BranchChoice?)
 }
 
 /// The Deletes of workspaces a client without the machine's paths asks for: it sees what a Delete takes in numbers and
@@ -110,16 +113,20 @@ final class EngineDeviceDeletes {
             project: found.project.root,
             workspace: found.workspace.path
         )
-        if let told = try await engine.askWindow(ask) {
-            return Told(request: told.request, hold: told.hold, unsentNotes: unsentNotes)
+        let branch: BranchChoice?
+        switch try await engine.askWindow(ask) {
+        case .told(let told): return Told(request: told.request, hold: told.hold, unsentNotes: unsentNotes)
+        case .notShown(let choice): branch = choice
         }
         guard let group = found.workspace.group else {
-            guard let request = await engine.deleteRequest(of: found.workspace, in: found.project) else {
+            guard var request = await engine.deleteRequest(of: found.workspace, in: found.project) else {
                 throw DeleteRefusal(reason: WorkspaceTools.notLaidOut(found.project))
             }
+            if let branch { request.told.branchChoice = branch }
             return Told(request: .workspace(request), unsentNotes: unsentNotes)
         }
         var told = await engine.groupDeleteTold(of: group).group
+        if let branch { told.branchChoice = branch }
         let setups = engine.runningSetups()
         for index in told.members.indices {
             told.members[index].runningSetups = setups.mapValues(\.command)
@@ -389,12 +396,11 @@ final class EngineDeviceDeletes {
 }
 
 extension HostEngine: DeviceDeletesEngine {
-    func askWindow(_ tell: WindowAsk.TellDelete) async throws(DeleteRefusal)
-        -> WindowAnswer.ToldDelete?
-    {
+    func askWindow(_ tell: WindowAsk.TellDelete) async throws(DeleteRefusal) -> DeleteInWindow {
         switch await windowAsks.ask(.tellDelete(tell), on: self) {
-        case .nobody: return nil
-        case .told(.deleteTold(let told)): return told
+        case .nobody: return .notShown(branch: nil)
+        case .told(.deleteTold(let told)): return .told(told)
+        case .told(.deleteOfWorkspaceNotShown(let branch)): return .notShown(branch: branch)
         case .told(.deleteNotTold(let reason)): throw DeleteRefusal(reason: reason)
         case .told, .silent: throw DeleteRefusal(reason: "Drakkar on your Mac didn't answer. Try again in a moment.")
         }

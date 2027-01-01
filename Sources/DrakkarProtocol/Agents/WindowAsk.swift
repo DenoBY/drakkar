@@ -106,8 +106,8 @@ package struct WindowAnswer: Codable, Hashable, Sendable {
         case agentNotBegun(AgentBeginRefusal)
         /// False when the window shows no such chat.
         case chatClosed(Bool)
-        /// `nil` when the window does not show the workspace.
-        case deleteTold(ToldDelete?)
+        case deleteTold(ToldDelete)
+        case deleteOfWorkspaceNotShown(branch: BranchChoice)
         /// The window shows the workspace and could not read what its Delete needs, for this reason.
         case deleteNotTold(String)
         case setupActedOn(Bool)

@@ -16,6 +16,7 @@ protocol RemovalsEngine: AreaEngine {
     nonisolated var places: AgentPlaces { get }
     var preferences: PreferencesStore { get }
     var runLog: WorkspaceRunFile { get }
+    var macSettings: MacAgentSettings? { get }
 
     func publish(_ body: HostEventBody, key: String)
     func subscribers(of topic: EventTopic) -> Set<String>

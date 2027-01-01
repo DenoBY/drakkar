@@ -75,7 +75,8 @@ extension ServerAgents {
             scratchRights: Dictionary(
                 uniqueKeysWithValues: AgentKind.agents.map { ($0, settings.scratch[permissionModeOf: $0]) }
             ),
-            mainAgent: settings.mainAgent
+            mainAgent: settings.mainAgent,
+            deletedWorkspaceBranch: settings.defaultBranchChoice
         )
     }
 
@@ -113,7 +114,7 @@ extension ServerAgents {
     private func watchAgentSettings() {
         withObservationTracking {
             _ = appSettings.settings.agentsCanCreateWorkspaces
-            _ = appSettings.settings.branchTypes
+            _ = (appSettings.settings.branchTypes, appSettings.settings.deleteBranchWhenMerged)
             _ = (appSettings.settings.scratch, appSettings.settings.mainAgent)
             _ = preferences.revision
             // A place found to hold several repositories tells its projects' preferences too.

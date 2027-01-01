@@ -21,7 +21,11 @@ extension WorkspaceTools {
         on engine: isolated some WorkspaceToolsEngine
     ) async -> WorkspaceDeleteRequest? {
         guard let layout = project.layout else { return nil }
-        var told = Self.told(name: workspace.name, preferences: await engine.preferences.entry(for: project.root))
+        var told = Self.told(
+            name: workspace.name,
+            preferences: await engine.preferences.entry(for: project.root),
+            by: engine.macSettings
+        )
         // The setups the engine and its clients run count as the window's would: the Delete refuses, naming them.
         let running = engine.runningSetups()
         told.runningSetups = running.mapValues(\.command)

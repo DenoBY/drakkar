@@ -51,6 +51,26 @@ struct DeviceWorkspaceMenuTests {
         #expect(try await stand.facts().repositories == now.repositories)
     }
 
+    @Test(arguments: [BranchChoice.keep, .ifMerged])
+    func mergedBranchGoesAsTheMacsSettingsSay(choice: BranchChoice) async throws {
+        let stand = try await WorkspaceOnDevice(role: .server)
+        let settings = MacAgentSettings(
+            canCreateWorkspaces: true,
+            branchTypes: [],
+            projects: [],
+            deletedWorkspaceBranch: choice
+        )
+        _ = try await stand.window.call(.agentSettings, settings)
+        let branch = try await stand.repository.git("branch", "--show-current", in: stand.folder)
+        let shown = try await stand.facts()
+        guard case .deleted = try await stand.delete(.init(key: shown.key)) else {
+            Issue.record("The workspace stayed.")
+            return
+        }
+        let left = try await stand.repository.git("branch", "--list", branch)
+        #expect(left.isEmpty == (choice == .ifMerged))
+    }
+
     @Test(arguments: machines)
     func unmergedBranchStaysUnlessTheUserLosesItToo(role: HostEngine.Role) async throws {
         for losesBranch in [false, true] {
