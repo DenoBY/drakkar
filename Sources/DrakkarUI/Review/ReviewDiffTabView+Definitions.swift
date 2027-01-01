@@ -38,10 +38,6 @@ extension ReviewDiffTabView: DiffDefinitionProvider {
         }
     }
 
-    /// Shows the diff of a changed file of `copy` with the cursor on its one-based `line`, or the diff alone without
-    /// one: a definition, a place in code an Ask answer links.
-    ///
-    /// - Returns: False when the file is not one of the changes shown, or they are a commit's: nothing changes.
     func showLine(_ line: Int?, of path: String, in copy: URL) -> Bool {
         guard let changes, changes.copy.path.standardizedFileURL == copy.standardizedFileURL,
             changes.showsForDefinition(path)

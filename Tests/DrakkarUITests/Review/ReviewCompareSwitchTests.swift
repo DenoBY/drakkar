@@ -7,7 +7,6 @@ import Testing
 @MainActor
 @Suite("The vs side of Review's compare switch")
 struct ReviewCompareSwitchTests {
-    /// The labels of the "vs" side by their text: the branch, ` vs ` and the base.
     private static func labels(of control: ReviewCompareSwitch) -> [String: TextLabel] {
         var found: [String: TextLabel] = [:]
         func walk(_ view: NSView) {
@@ -38,34 +37,74 @@ struct ReviewCompareSwitchTests {
         }
         let opens = Self.laidOut(ReviewCompareLabel(branch: "feature/payments", base: "main", opensBaseList: true))
         let fixed = Self.laidOut(ReviewCompareLabel(branch: "feature/payments", base: "main", opensBaseList: false))
-        #expect(opens.baseText == "feature/payments vs main")
+        #expect(opens.baseText == "feature/payments ⇄ main")
         #expect(try !chevron(opens).isHidden)
         #expect(try chevron(fixed).isHidden)
     }
 
-    @Test("Narrower, the branch shortens in the middle first, down to a few characters at each end; then the base")
-    func branchShortensFirst() throws {
+    private static func swap(in control: ReviewCompareSwitch) throws -> ChromeButton {
+        let side = try #require(labels(of: control)["main"]?.superview)
+        return try #require(side.subviews.compactMap { $0 as? ChromeButton }.first)
+    }
+
+    @Test("⇄ stands between the names, names its other side and swaps; swapped, it is lit and the base goes first")
+    func swapButton() throws {
+        let control = Self.laidOut(ReviewCompareLabel(branch: "main", base: "feature/export-csv", opensBaseList: true))
+        let swap = try Self.swap(in: control)
+        let labels = Self.labels(of: control)
+        let (branch, base) = (try #require(labels["main"]), try #require(labels["feature/export-csv"]))
+        #expect(branch.frame.maxX < swap.frame.minX && swap.frame.maxX < base.frame.minX)
+        #expect(swap.toolTip == "Show the changes of feature/export-csv")
+        #expect(swap.textColor == Theme.Color.textBody)
+        var (swaps, lists) = (0, 0)
+        control.onSwap = { swaps += 1 }
+        control.onBase = { _ in lists += 1 }
+        #expect(swap.accessibilityPerformPress())
+        #expect(swaps == 1 && lists == 0)
+
+        let label = ReviewCompareLabel(branch: "main", base: "feature/export-csv", opensBaseList: true, isSwapped: true)
+        control.show(.branch(ReviewedBranch(name: "feature/export-csv")), label: label)
+        #expect(control.baseText == "feature/export-csv ⇄ main")
+        #expect(swap.toolTip == "Show the changes of main")
+        #expect(swap.textColor == Theme.Color.accentText)
+    }
+
+    @Test("The projects of several shown together keep the word vs, with nothing to swap")
+    func severalKeepTheWord() throws {
+        let control = Self.laidOut(ReviewCompareLabel(branch: "payments", base: "main", opensBaseList: false))
+        #expect(control.baseText == "payments vs main")
+        #expect(try Self.swap(in: control).isHidden)
+    }
+
+    @Test("Narrower, the longer name shortens in the middle, whichever side it is on; the short one stays whole")
+    func longerShortens() throws {
+        for isSwapped in [false, true] {
+            let label = ReviewCompareLabel(
+                branch: "main",
+                base: "feature/export-csv",
+                opensBaseList: true,
+                isSwapped: isSwapped
+            )
+            let labels = Self.labels(of: Self.laidOut(label, width: 300))
+            let (short, long) = (try #require(labels["main"]), try #require(labels["feature/export-csv"]))
+            #expect(short.frame.width == short.fittingWidth)
+            #expect(long.lineBreakMode == .byTruncatingMiddle)
+            #expect(long.frame.width < long.fittingWidth)
+            #expect(long.frame.width >= long.middleShortenedWidth(keeping: 4))
+        }
+    }
+
+    @Test("Two long names shorten alike")
+    func bothShorten() throws {
         let label = ReviewCompareLabel(
             branch: "feature/payments-and-refunds",
-            base: "origin/develop",
+            base: "feature/receipts-by-email",
             opensBaseList: true
         )
-        var (shortensBranch, shortensBase) = (false, false)
-        for width in stride(from: Self.roomy, through: 280, by: -4) {
-            let labels = Self.labels(of: Self.laidOut(label, width: width))
-            let branch = try #require(labels["feature/payments-and-refunds"])
-            let base = try #require(labels["origin/develop"])
-            #expect(branch.lineBreakMode == .byTruncatingMiddle)
-            let least = branch.middleShortenedWidth(keeping: 4)
-            #expect(branch.frame.width >= least, "at \(width)")
-            shortensBranch = shortensBranch || branch.frame.width < branch.fittingWidth
-            guard base.frame.width < base.fittingWidth else { continue }
-            shortensBase = true
-            #expect(branch.frame.width <= max(least, branch.ellipsisWidth), "at \(width)")
-        }
-        #expect(shortensBranch && shortensBase)
-        let branch = try #require(Self.labels(of: Self.laidOut(label))["feature/payments-and-refunds"])
-        #expect(branch.middleShortenedWidth(keeping: 4) > branch.ellipsisWidth * 4)
+        let labels = Self.labels(of: Self.laidOut(label, width: 320))
+        let branch = try #require(labels["feature/payments-and-refunds"])
+        let base = try #require(labels["feature/receipts-by-email"])
+        #expect(abs(branch.frame.width - base.frame.width) < 1)
     }
 
     @Test("A short branch stays whole however narrow the panel")

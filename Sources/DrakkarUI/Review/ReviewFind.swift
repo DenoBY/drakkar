@@ -88,9 +88,7 @@ final class ReviewFind {
     /// The longest picked text ⌘F takes as the query, in UTF-16 units, as in the editor.
     private static let longestSeed = 200
 
-    private var shownFile: String? {
-        diff.document.map { [diff.revision, $0.diff.change.path].compactMap(\.self).joined(separator: "\u{0}") }
-    }
+    private var shownFile: String? { diff.shownPlace }
 
     /// Searches the rows on screen off the main actor, as the editor searches its text.
     private func search() {

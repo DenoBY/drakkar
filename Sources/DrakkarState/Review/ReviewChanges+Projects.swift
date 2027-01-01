@@ -10,6 +10,7 @@ extension ReviewChanges {
     ///
     /// A copy of several repositories has one only while Review shows a single project: that project's.
     package var compareBase: String? {
+        if let branch { return branch.name }
         guard places.isEmpty else { return shownSlice?.compareBase }
         return delegate?.memory.pickedBases[ReviewStore.branchKey(copy)] ?? foundBase?.name
     }
@@ -71,7 +72,7 @@ extension ReviewChanges {
     /// The prefix of the project the panel of a copy of several shows alone, `nil` for All projects; never while
     /// a commit, which is one project's, is shown.
     package var shownProject: String? {
-        guard commit == nil, let prefix = delegate?.memory.pickedProjects[key] else {
+        guard commit == nil, let prefix = branch?.project ?? delegate?.memory.pickedProjects[key] else {
             return nil
         }
         let projects = places
@@ -98,12 +99,34 @@ extension ReviewChanges {
     /// A project without a base shows its uncommitted changes, as a copy without one does, while "vs" stays the
     /// copy's choice for the other projects.
     func takeShownProject() {
-        guard let delegate, !projects.isEmpty, commit == nil else { return }
+        guard let delegate, !projects.isEmpty, !comparison.isReadOnly else { return }
         let shown = shownSlice
         foundBase = shown?.foundBase
         commitsAhead = shown?.commitsAhead ?? projects.reduce(0) { $0 + $1.commitsAhead }
+        baseAhead = shown?.baseAhead ?? 0
         let wanted = delegate.memory.comparisons[key] ?? .initial(kind: copy.kind)
         let comparison = canCompareWithBase ? wanted : .uncommitted
         if self.comparison != comparison { self.comparison = comparison }
+    }
+
+    var otherSide: ReviewedBranch? {
+        compareBase.map { ReviewedBranch(name: $0, project: shownSlice?.project.prefix ?? "") }
+    }
+
+    func takeSides(of own: ReviewChanges, showing branch: ReviewedBranch) {
+        foundBase = own.foundBase
+        projects = own.projects
+        guard !hasEnded else { return }
+        folderBranch = own.branch == nil ? (own.shownSlice?.facts ?? own.facts)?.branch : own.folderBranch
+    }
+
+    func takeProjects(of left: ReviewChanges) {
+        guard projects.isEmpty, !left.projects.isEmpty else { return }
+        projects = left.projects.map { slice in
+            var slice = slice
+            if let branch = left.branch, slice.project.prefix == branch.project { slice.compareBase = branch.name }
+            return slice
+        }
+        takeShownProject()
     }
 }

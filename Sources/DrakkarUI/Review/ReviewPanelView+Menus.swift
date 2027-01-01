@@ -15,10 +15,8 @@ extension ReviewPanelView {
         menu.show(in: window, below: anchor) { [weak chip] in chip?.isOn = false }
     }
 
-    /// The "vs" side of the switch: it switches to "vs", or, already there, opens the base list; the projects
-    /// of several shown together pick their bases on their own rows instead.
     func pressBase(_ anchor: NSView) {
-        if store.comparison != .sinceBase {
+        if !store.comparison.comparesBranches {
             store.compare(.sinceBase)
         } else if store.compareLabel?.opensBaseList == true {
             Task { await showBaseMenu(from: anchor) }
@@ -36,6 +34,7 @@ extension ReviewPanelView {
             if !icon { item.makeLeading = { NSView() } }
             item.tick = shown == prefix
             item.isCurrent = shown == prefix
+            guard !store.comparison.isReadOnly else { return .item(item) }
             let counts = ReviewTargetLook.counts(additions, deletions, font: font)
             item.note = counts.string
             item.noteRuns = counts

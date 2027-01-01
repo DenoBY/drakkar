@@ -175,6 +175,7 @@ struct ReviewDiffTabTests {
         for diff in [
             ReviewDiffTab(copy: copy, path: "src/\u{1F}od\u{E9}.py"),
             ReviewDiffTab(copy: copy, path: "a.py", commit: commit),
+            ReviewDiffTab(copy: copy, path: "a.py", branch: ReviewedBranch(name: "feature/x", project: "api/")),
         ] {
             #expect(ReviewDiffTab(diff.content) == diff)
             #expect(diff.content.title == diff.name)

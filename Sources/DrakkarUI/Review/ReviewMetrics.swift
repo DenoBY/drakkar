@@ -14,6 +14,10 @@ enum ReviewMetrics {
     /// chevron 6 after the base; its base list is 320 wide.
     static let compareBaseRight: CGFloat = DesignTokens.Space.s8
     static let compareChevron: CGFloat = 10
+    static let compareSwapIcon: CGFloat = 13
+    static let compareSwapWidth: CGFloat = DesignTokens.Size.s22
+    static let compareSwapHeight: CGFloat = DesignTokens.Size.s20
+    static let compareSwapGap: CGFloat = DesignTokens.Space.s4
     static let compareMenuWidth = Scale.length(320)
     /// The switch in the panel: `padding: 8px 12px 6px`.
     static let compareTop: CGFloat = DesignTokens.Space.s8
@@ -156,6 +160,7 @@ enum ReviewMetrics {
     static let footerGap: CGFloat = DesignTokens.Space.s8
     /// From the mark of the line to its words.
     static let footerMark: CGFloat = DesignTokens.Space.s14
+    static let footerLock: CGFloat = 12
     /// The menu of the line's button.
     static let finishMenuWidth = Scale.length(230)
     static let finishMenuMaxWidth = Scale.length(420)

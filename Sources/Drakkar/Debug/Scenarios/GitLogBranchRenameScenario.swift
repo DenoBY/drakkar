@@ -226,7 +226,7 @@ enum GitLogBranchRenameScenario {
             try s.check(project.viewState.isGitLogOpen, "the Git log open", got: "closed")
             let review = try s.found(s.app.store.reviews?.store(for: project), "the project's review")
             try s.check(review.target === project.main, "Review of your branch", got: review.target?.name ?? "none")
-            try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "main vs \(branch)", "the vs side")
+            try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "main ⇄ \(branch)", "the vs side")
         }
         await s.shot("log-diff-with", of: window)
     }

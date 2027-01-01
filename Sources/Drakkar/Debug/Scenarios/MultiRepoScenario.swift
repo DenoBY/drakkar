@@ -458,7 +458,7 @@ enum MultiRepoScenario {
                 "web/README.md alone in CHANGED FILES",
                 got: rows.joined(separator: " | ")
             )
-            try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "\(branch) vs main", "the vs side")
+            try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "\(branch) ⇄ main", "the vs side")
             _ = try s.ui.button("Merge 2 projects…", in: window)
         }
         await s.shot("review-web", of: window)

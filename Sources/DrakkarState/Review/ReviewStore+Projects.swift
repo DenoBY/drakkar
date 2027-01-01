@@ -13,6 +13,7 @@ package struct ReviewProjectSlice: Sendable {
     package var compareBase: String?
     /// Commits of the project since it left ``compareBase``; 0 outside "vs".
     package var commitsAhead: Int
+    package var baseAhead = 0
     /// The branch the project's work goes into: where its Merge goes, else the ref its worktree was made from or
     /// its main checkout's.
     package var mergeBranch: String
@@ -62,9 +63,10 @@ extension ReviewStore {
     /// Merge, Push and the notes stay the whole copy's.
     package func pickProject(_ prefix: String?) {
         guard let changes, changes.commit == nil, changes.showsProjects,
-            memory.pickedProjects[changes.key] != prefix
+            changes.shownProject != prefix
         else { return }
         memory.pickedProjects[changes.key] = prefix
+        if changes.branch != nil { return compare(changes.copy, .sinceBase) }
         changes.takeShownProject()
     }
 
@@ -111,6 +113,9 @@ extension ReviewStore {
         guard let target, let slice = slice(of: prefix) else { return }
         let key = Self.branchKey(of: slice.project, branch: slice.facts.branch)
         memory.pickedBases[key] = base == slice.foundBase?.name ? nil : base
+        if let changes, changes.branch != nil {
+            return show(ReviewedBranch(name: base, project: prefix), besides: changes)
+        }
         compare(target, .sinceBase)
     }
 

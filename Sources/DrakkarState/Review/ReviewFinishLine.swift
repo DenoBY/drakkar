@@ -10,6 +10,7 @@ package struct ReviewFinishLine: Equatable {
         /// A merge or rebase waits halfway in the workspace.
         case stopped
         case merged
+        case readOnly
     }
 
     package enum Action: Equatable {
@@ -27,7 +28,7 @@ package struct ReviewFinishLine: Equatable {
     package var notes = 0
     /// The whole of what the line says, for its tooltip.
     package var hint: String?
-    package var main: Action
+    package var main: Action?
     /// The menu of ``main``, a divider between its groups; empty for none.
     package var menu: [[Action]] = []
 }
@@ -37,7 +38,8 @@ extension ReviewStore {
     /// notes; your branch, a commit, an agent's copy and an external worktree without notes.
     package var finishLine: ReviewFinishLine? {
         guard let target, showsFooter else { return nil }
-        if target.isMain || shownCommit != nil { return notesLine(also: []) }
+        if comparison.branch != nil, notebook.notes.isEmpty { return readOnlyLine }
+        if target.isMain || comparison.isReadOnly { return notesLine(also: []) }
         if let stopped = stoppedOperation(of: target) {
             return stoppedLine(stopped.operation, project: stopped.project)
         }
@@ -56,13 +58,16 @@ extension ReviewStore {
         )
     }
 
-    /// The merge or rebase stopped halfway in the workspace, or in a project of one of several repositories; `nil`
-    /// while a commit is shown.
     package func stoppedOperation(of workspace: WorkspaceModel) -> (operation: GitOperation, project: String?)? {
-        guard shownCommit == nil else { return nil }
+        guard !comparison.isReadOnly else { return nil }
         if let stopped = stoppedInTargetProject { return (stopped.operation, stopped.name) }
         guard canMerge(workspace), let operation = workspace.stoppedOperation else { return nil }
         return (operation, nil)
+    }
+
+    private var readOnlyLine: ReviewFinishLine {
+        let text = "Read only: the folder is on \(changes?.folderBranchNow ?? compareLabel?.branch ?? "another branch")"
+        return ReviewFinishLine(mark: .readOnly, text: text, hint: text, main: nil)
     }
 
     private func mergedSummary(of target: WorkspaceModel) -> String? {
@@ -133,7 +138,10 @@ extension ReviewStore {
     /// The tooltip of the "vs" side: `4 commits ahead of develop`, `2 commits not pushed`; each project's in a copy of
     /// several; `nil` when the target is ahead of nothing.
     package var aheadHint: String? {
-        guard comparison == .sinceBase, commitsAhead > 0, let target else { return nil }
+        guard comparison.comparesBranches, commitsAhead > 0, let target else { return nil }
+        if comparison.branch != nil {
+            return compareLabel.map { "\(plural(commitsAhead, "commit")) ahead of \($0.branch)" }
+        }
         if showsProjects, shownProject == nil { return projectsAheadHint }
         let ahead = plural(commitsAhead, "commit")
         if comparesWithOwnRemote { return "\(ahead) not pushed" }

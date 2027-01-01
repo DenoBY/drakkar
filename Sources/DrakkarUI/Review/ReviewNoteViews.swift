@@ -112,12 +112,10 @@ package final class SavedNoteView: Surface {
     }
 }
 
-/// The commit a note is written on, as the note editor's caption names it.
-struct NoteCommit: Equatable {
+struct NoteSource: Equatable {
     /// The copy whose agent reads the note: `main`.
     var copy: String
-    /// The commit's short hash.
-    var hash: String
+    var name: String
 }
 
 /// The note being written below its line: a growing text box, `✻ Claude · line 53` (or
@@ -145,13 +143,12 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     var lines: String {
         didSet {
             guard lines != oldValue else { return }
-            caption.attributedStringValue = Self.caption(agent: agent, lines: lines, commit: noteCommit)
+            caption.attributedStringValue = Self.caption(agent: agent, lines: lines, source: noteSource)
             needsLayout = true
         }
     }
     private let agent: AgentKind?
-    /// The commit a note on a commit is written on, and the copy whose agent reads it.
-    private let noteCommit: NoteCommit?
+    private let noteSource: NoteSource?
     private let box = FieldSurface(background: Theme.Color.surfaceChrome)
     private let textView = NSTextView()
     private let caption: TextLabel
@@ -162,21 +159,11 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
     /// `line changed` and the quoted code of the outdated note being edited.
     private(set) var changed: ChangedCodeView?
 
-    /// Creates an editor.
-    ///
-    /// - Parameters:
-    ///   - text: Text of the note being edited, empty for a new one.
-    ///   - agent: Who reads it, such as Claude; `nil` for your own branch without an agent.
-    ///   - lines: What the note is on, as the caption says it: `line 53`, `lines 47–49`.
-    ///   - commit: The commit a note on a commit is written on: the caption reads
-    ///     `Claude in main · line 17 of a41c9e2`.
-    ///   - inset: Where the box starts.
-    ///   - right: Room kept clear at the right end.
     init(
         text: String,
         agent: AgentKind?,
         lines: String,
-        commit: NoteCommit? = nil,
+        source: NoteSource? = nil,
         inset: CGFloat,
         right: CGFloat = ReviewMetrics.noteRight
     ) {
@@ -184,9 +171,9 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
         self.right = right
         self.agent = agent
         self.lines = lines
-        self.noteCommit = commit
+        self.noteSource = source
         let caption = RichText().label()
-        caption.attributedStringValue = Self.caption(agent: agent, lines: lines, commit: commit)
+        caption.attributedStringValue = Self.caption(agent: agent, lines: lines, source: source)
         self.caption = caption
         super.init(background: Theme.Color.surfaceSidebar)
         textView.string = text
@@ -232,17 +219,17 @@ package final class NoteEditorView: Surface, NSTextViewDelegate {
         fatalError("init(coder:) is not supported")
     }
 
-    private static func caption(agent: AgentKind?, lines: String, commit: NoteCommit?) -> NSAttributedString {
+    private static func caption(agent: AgentKind?, lines: String, source: NoteSource?) -> NSAttributedString {
         let font = DesignTokens.Text.hint.nsFont
         let rich = RichText()
         if let agent {
-            let reader = commit.map { "\(agent.displayName) in \($0.copy)" } ?? agent.displayName
+            let reader = source.map { "\(agent.displayName) in \($0.copy)" } ?? agent.displayName
             rich.add("\(agent.mark) ", font, agent.markColor).add("\(reader) · ", font, Theme.Color.textMuted)
         }
         rich.add(lines, font, Theme.Color.textMuted)
-        guard let commit else { return rich.value }
+        guard let source else { return rich.value }
         let mono = DesignTokens.Text.monoHint.nsFont
-        return rich.add(" of ", font, Theme.Color.textMuted).add(commit.hash, mono, Theme.Color.textMuted).value
+        return rich.add(" of ", font, Theme.Color.textMuted).add(source.name, mono, Theme.Color.textMuted).value
     }
 
     /// The text typed so far.

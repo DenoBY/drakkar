@@ -169,16 +169,23 @@
   .ch-switch .seg { flex: 1 1 auto; min-width: 0; }
   .ch-switch .seg button { flex: none; }
   .ch-switch .seg .vs { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px 0 10px; }
-  .ch-switch .vs .mono { font-size: var(--text-mono-label-size); }
+  .ch-switch .vs .mono { font-size: var(--text-mono-label-size); white-space: nowrap; }
+  .ch-switch .swap { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 20px; margin: 0 -2px; border-radius: var(--radius-xs); color: var(--text-body); }
+  .ch-switch .swap:hover { background: var(--surface-selected); color: var(--text-primary); }
+  .ch-switch .swap.lit { color: var(--accent-text); }
+  .ch-switch .swap .ic { width: 13px; height: 13px; }
   .ch-switch .seg.commit { flex: none; }
   .ch-commit { display: flex; align-items: center; gap: 6px; padding: 0 4px 0 8px; border-radius: var(--radius-sm); background: var(--surface-pressed); font: 400 var(--text-mono-label-size)/16px var(--font-mono); color: var(--text-primary); }
   .ch-commit .x { width: 16px; height: 16px; margin: 0; }
   .ch-files { flex: 1 1 auto; min-height: 0; overflow: hidden; }
   .ch-files .tree { padding: 8px 15px 4px 16px; }
   .ch-none { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 0 12px; text-align: center; color: var(--text-muted); }
+  .ch-none.ahead { flex-direction: column; gap: 12px; }
+  .ch-none.ahead .lead { margin-bottom: 2px; color: var(--text-body); }
   .ch-foot { flex: none; display: flex; align-items: center; gap: 8px; height: 51px; padding: 0 12px; border-top: 1px solid var(--border-divider); background: var(--surface-chrome); font-size: var(--text-small-size); color: var(--text-body); }
   .ch-foot .mark { flex: none; display: flex; align-items: center; width: 14px; margin-right: -8px; }
   .ch-foot .say { flex: 1 1 0; min-width: 0; }
+  .ch-foot.readonly .ic, .ch-foot.readonly .say { color: var(--text-muted); }
   .ch-foot .btn.plain { color: var(--text-muted); }
   .ch-foot .split, .ch-foot > .btn { flex: none; }
   .notedot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--accent); }
@@ -638,6 +645,7 @@
   <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol>
   <symbol id="i-reveal" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z"/></symbol>
   <symbol id="i-locate" viewBox="0 0 24 24"><path d="M18 12a6 6 0 1 1-12 0 6 6 0 0 1 12 0zM12 2.5V6M12 18v3.5M2.5 12H6M18 12h3.5M12.7 12a.7.7 0 1 1-1.4 0 .7.7 0 0 1 1.4 0z"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"/></symbol>
@@ -819,7 +827,7 @@
     <div class="rcol ask both">
 <aside class="changes" aria-label="Changes">
   <div class="ch-head"><button class="ch-target" title="fix-reattach"><span class="dot needs" title="needs you"></span><span class="name ell">fix-reattach</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="ch-num"><span class="add">+13</span> <span class="del">−3</span></span></div>
-  <div class="ch-switch"><div class="seg review"><button>Uncommitted</button><button class="vs on" title="4 commits ahead of main"><span class="mono ell">fix-reattach</span>vs<span class="mono">main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  <div class="ch-switch"><div class="seg review"><button>Uncommitted</button><button class="vs on" title="fix-reattach ⇄ main&#10;4 commits ahead of main"><span class="mono ell">fix-reattach</span><span class="swap" role="button" title="Show the changes of main"><svg class="ic"><use href="#i-swap"/></svg></span><span class="mono">main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
   <div class="ch-files"><div class="tree">
     <div class="tree-head"><span class="caps">CHANGED FILES</span><span class="n">3 files</span><span class="grow"></span><button class="tc"><svg class="ic"><use href="#i-expand-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-collapse-all"/></svg></button></div>
     <div class="tr dir" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">daemon</span><span class="cnt">2</span></div>
@@ -867,7 +875,7 @@
   <!-- ═══════════════════════════════════════════════════════════════ -->
   <section class="kb" id="changes">
     <div class="kb-label"><h2>Changes panel</h2><span class="id">KIT: changes</span></div>
-    <ul class="kb-note"><li>Opened by the right rail, the <code>+N −M</code> chip of a branch or workspace row, Review in its menu and View › Review. It shows the workspace of the tab in front; its target menu moves only the panel: the tab and the row on the left stay.</li><li>Head 36, its divider going on with the tab strip's: the target, 28 tall — dot 8 (the status in its tooltip; an agent's copy has a fork 13 in its place), the name in mono 12.5, <code>⌄</code> 10 — and at the right <code>+N −M</code> of the whole copy in mono-small, <code>±0</code> without changes. <code>in fix-reattach</code> (the parent) is in the tooltip of the name. No words about status or commits in the panel.</li><li>The switch 30, padding 8 12 6: <code>Uncommitted</code>, and the rest of the width <code>branch vs base ⌄</code>; the branch shortens in the middle, then the base at its end. The tooltip of <code>vs</code> says <code>4 commits ahead of main</code> or <code>2 commits not pushed</code>; pressed again, it opens the list of bases. A commit opened from the Git log — its chip with × in place of both sides.</li><li>CHANGED FILES (block tree) 8 under the switch, 16 from the sides; a workspace of several repositories has <code>All projects ⌄</code> before the tree buttons, the count goes first when there is no room. UNVERSIONED and SYNCED FILES under it.</li><li>No changes — one <code>text-muted</code> line centred in place of the files; a failed read — <code>Changes not read</code> (block empty).</li><li>The last line (<code>ReviewFooter</code>) 51 with its divider, on <code>surface-chrome</code>: a mark (● <code>accent</code> — notes, a dot 7 — a state), the words 14 after its start in <code>text-small</code>, one button 30 at the right with <code>⌄</code> for everything else (block menu). The whole sentence is in the tooltip. Notes wait — <code>Send to ✻ claude</code>, else <code>Merge into main…</code>.</li><li>Not enough width: <code>· 3 notes</code> after a state goes first, then the words are cut at their end; without notes there is no mark and no words, only the button; an agent's copy and an external worktree have the line only with notes.</li><li>Changes button of the right rail while Ask has the whole column of a low window — <code>on-hidden</code>.</li></ul>
+    <ul class="kb-note"><li>Opened by the right rail, the <code>+N −M</code> chip of a branch or workspace row, Review in its menu and View › Review. It shows the workspace of the tab in front; its target menu moves only the panel: the tab and the row on the left stay.</li><li>Head 36, its divider going on with the tab strip's: the target, 28 tall — dot 8 (the status in its tooltip; an agent's copy has a fork 13 in its place), the name in mono 12.5, <code>⌄</code> 10 — and at the right <code>+N −M</code> of the whole copy in mono-small, <code>±0</code> without changes. <code>in fix-reattach</code> (the parent) is in the tooltip of the name. No words about status or commits in the panel.</li><li>The switch 30, padding 8 12 6: <code>Uncommitted</code>, and the rest of the width <code>branch ⇄ base ⌄</code>; the longer name shortens in the middle. Its tooltip has both names whole and <code>4 commits ahead of main</code> or <code>2 commits not pushed</code>; pressed again, it opens the list of bases. ⇄ 22 × 20, icon 13, shows the changes of the other side without a checkout: that side goes first, ⇄ turns <code>accent-text</code>, the last line says <code>Read only: the folder is on main</code> until there are notes. Projects of several shown together have the word <code>vs</code> in its place. A commit opened from the Git log — its chip with × in place of both sides.</li><li>CHANGED FILES (block tree) 8 under the switch, 16 from the sides; a workspace of several repositories has <code>All projects ⌄</code> before the tree buttons, the count goes first when there is no room. UNVERSIONED and SYNCED FILES under it.</li><li>No changes — one <code>text-muted</code> line centred in place of the files; nothing new while the base is ahead — who is ahead under it and <code>Show its changes</code>, the same as ⇄; a failed read — <code>Changes not read</code> (block empty).</li><li>The last line (<code>ReviewFooter</code>) 51 with its divider, on <code>surface-chrome</code>: a mark (● <code>accent</code> — notes, a dot 7 — a state), the words 14 after its start in <code>text-small</code>, one button 30 at the right with <code>⌄</code> for everything else (block menu). The whole sentence is in the tooltip. Notes wait — <code>Send to ✻ claude</code>, else <code>Merge into main…</code>.</li><li>Not enough width: <code>· 3 notes</code> after a state goes first, then the words are cut at their end; without notes there is no mark and no words, only the button; an agent's copy and an external worktree have the line only with notes.</li><li>Changes button of the right rail while Ask has the whole column of a low window — <code>on-hidden</code>.</li></ul>
     <div class="spec">
 <!-- KIT: changes -->
 <div class="k" style="display: flex; flex-direction: column; gap: 24px">
@@ -875,7 +883,7 @@
   <figure class="v">
 <aside class="changes" aria-label="Changes" style="height: 360px">
   <div class="ch-head"><button class="ch-target" title="fix-reattach"><span class="dot needs" title="needs you"></span><span class="name ell">fix-reattach</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="ch-num"><span class="add">+13</span> <span class="del">−3</span></span></div>
-  <div class="ch-switch"><div class="seg review"><button>Uncommitted</button><button class="vs on" title="4 commits ahead of main"><span class="mono ell">fix-reattach</span>vs<span class="mono">main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  <div class="ch-switch"><div class="seg review"><button>Uncommitted</button><button class="vs on" title="fix-reattach ⇄ main&#10;4 commits ahead of main"><span class="mono ell">fix-reattach</span><span class="swap" role="button" title="Show the changes of main"><svg class="ic"><use href="#i-swap"/></svg></span><span class="mono">main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
   <div class="ch-files"><div class="tree">
     <div class="tree-head"><span class="caps">CHANGED FILES</span><span class="n">3 files</span><span class="grow"></span><button class="tc"><svg class="ic"><use href="#i-expand-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-collapse-all"/></svg></button></div>
     <div class="tr dir" style="--lvl: 0"><span class="chev"><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></span><svg class="ic ficon"><use href="#i-folder"/></svg><span class="grow ell nm">daemon</span><span class="cnt">2</span></div>
@@ -906,10 +914,29 @@
   <figure class="v">
 <aside class="changes" aria-label="Changes" style="height: 170px">
   <div class="ch-head"><button class="ch-target" title="main"><span class="dot idle" title="idle"></span><span class="name ell">main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="ch-num">±0</span></div>
-  <div class="ch-switch"><div class="seg review"><button class="on">Uncommitted</button><button class="vs" title="2 commits not pushed"><span class="mono ell">main</span>vs<span class="mono">origin/main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  <div class="ch-switch"><div class="seg review"><button class="on">Uncommitted</button><button class="vs" title="main ⇄ origin/main&#10;2 commits not pushed"><span class="mono ell">main</span><span class="swap" role="button" title="Show the changes of origin/main"><svg class="ic"><use href="#i-swap"/></svg></span><span class="mono">origin/main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
   <div class="ch-none">main has no uncommitted changes.</div>
 </aside>
   <figcaption>your branch: no changes, no last line</figcaption></figure>
+  <figure class="v">
+<aside class="changes" aria-label="Changes" style="height: 220px">
+  <div class="ch-head"><button class="ch-target" title="main"><span class="dot idle" title="idle"></span><span class="name ell">main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="ch-num">±0</span></div>
+  <div class="ch-switch"><div class="seg review"><button>Uncommitted</button><button class="vs on" title="main ⇄ feature/export-csv"><span class="mono">main</span><span class="swap" role="button" title="Show the changes of feature/export-csv"><svg class="ic"><use href="#i-swap"/></svg></span><span class="mono">featur…t-csv</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  <div class="ch-none ahead"><div><div class="lead">main has nothing new.</div><div>feature/export-csv is 12 commits ahead.</div></div><button class="btn secondary">Show its changes</button></div>
+</aside>
+  <figcaption>nothing new, the base is ahead</figcaption></figure>
+  <figure class="v">
+<aside class="changes" aria-label="Changes" style="height: 220px">
+  <div class="ch-head"><button class="ch-target" title="main"><span class="dot idle" title="idle"></span><span class="name ell">main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="ch-num"><span class="add">+129</span> <span class="del">−9</span></span></div>
+  <div class="ch-switch"><div class="seg review"><button>Uncommitted</button><button class="vs on" title="feature/export-csv ⇄ main&#10;12 commits ahead of main"><span class="mono">featur…t-csv</span><span class="swap lit" role="button" title="Show the changes of main"><svg class="ic"><use href="#i-swap"/></svg></span><span class="mono">main</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button></div></div>
+  <div class="ch-files"><div class="tree">
+    <div class="tree-head"><span class="caps">CHANGED FILES</span><span class="n">2 files</span><span class="grow"></span><button class="tc"><svg class="ic"><use href="#i-expand-all"/></svg></button><button class="tc" style="margin-left: 2px"><svg class="ic"><use href="#i-collapse-all"/></svg></button></div>
+    <div class="tr modified" style="--lvl: 0"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">app.py</span><span class="cnt"><span class="add">+41</span> <span class="del">−9</span></span></div>
+    <div class="tr added" style="--lvl: 0"><span class="chev"></span><svg class="ficon"><use href="#fti-d-python"/></svg><span class="grow ell nm">export.py</span><span class="cnt"><span class="add">+88</span></span></div>
+  </div></div>
+  <div class="ch-foot readonly"><svg class="ic ic-12"><use href="#i-lock"/></svg><span class="say ell">Read only: the folder is on main</span></div>
+</aside>
+  <figcaption>⇄: the changes of a branch the folder is not on</figcaption></figure>
   <figure class="v">
 <aside class="changes" aria-label="Changes" style="height: 176px">
   <div class="ch-head"><button class="ch-target" title="fix-reattach"><span class="dot needs"></span><span class="name ell">fix-reattach</span><svg class="ic ic-10"><use href="#i-chevron-down"/></svg></button><span class="ch-num"><span class="add">+5</span></span></div>
