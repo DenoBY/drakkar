@@ -18,7 +18,7 @@ struct TerminalViewTapTests {
         await #expect(processExitsWith: .success) { try await Self.checkFlood() }
     }
 
-    @Test("A program that changes the width itself neither holds up a copy nor ends its output")
+    @Test("A program that asks for another width keeps the grid, and its copy goes on")
     func widthFromTheProgram() async {
         await #expect(processExitsWith: .success) { try await Self.checkWidthFromTheProgram() }
     }
@@ -128,19 +128,20 @@ extension TerminalViewTapTests {
 
         let tap = try #require(original.view.openTap())
         let first = try #require(await tap.next())
-        guard case .snapshot(.screen, _, TerminalGridSize(columns: 132, rows: 30)) = first else {
+        guard case .snapshot(.screen, _, grid) = first else {
             Issue.record("a snapshot of another size")
             return
         }
         var rest: [TerminalTap.Piece] = []
-        for (mode, columns) in [("l", 80), ("h", 132)] {
+        for mode in ["l", "h"] {
             try original.show("\u{1B}[?3\(mode)\(wideRow)\r\n")
             _ = try await original.settle()
             try original.show("after")
             let pieces = try await tap.pieces(through: original.settle())
-            #expect(pieces.contains(.resized(TerminalGridSize(columns: columns, rows: 30))))
+            #expect(pieces.allSatisfy { if case .output = $0 { true } else { false } })
             rest += pieces
         }
+        #expect(original.view.gridSize == grid)
         try await copy.replay([first] + rest)
         _ = try await copy.settle()
         let shown = try #require(original.view.readVisibleText())

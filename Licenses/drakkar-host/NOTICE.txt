@@ -39,7 +39,7 @@ swift-asn1, which Package.resolved pins for SwiftCrypto, is not linked:
 only CryptoExtras uses it.
 
 libghostty-vt, the sessions' terminal
-  Ghostty's tag vt-1.0.0 (commit 0fa3d577a5614150ff8e2c152de5fb9d5c6d2dec,
+  Ghostty's tag vt-1.1.0 (commit 58deb5fb92503433c9da25047f9e7932b0ef1a2c,
   Scripts/pins.env), built by Scripts/build_ghostty_vt.sh and linked
   statically. What it compiles in is the list of the tag's
   deps/libghostty-vt-third-party.json, checked against the objects in
