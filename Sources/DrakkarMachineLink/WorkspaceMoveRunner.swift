@@ -574,7 +574,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             Self.log.error("A moved workspace did not show on its machine in time")
         }
         if let tab = route.tab, tab.shownStore === route.source { tab.showPlace(target) }
-        target.reopenMovedTabs(moved, at: path)
+        let left = Set(model?.facts.agentsLeft ?? [])
+        target.reopenMovedTabs(moved, at: path, withoutSessionsOf: left)
         // Its Backlog tasks follow it; the agent that asked for it hears from it by its id, which the move kept.
         route.tab?.noteWorkspaceMoved(
             from: route.workspace.path,
@@ -609,8 +610,10 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         let moved = MovedWorkspace(
             workspace: model.facts.workspace,
             machine: route.to,
-            agentTabs: model.facts.agentTabs,
-            setup: setup == .passed ? model.facts.setup : nil
+            agentTabs: model.facts.continuingTabs,
+            setup: setup == .passed ? model.facts.setup : nil,
+            from: route.from,
+            agentsLeft: model.facts.agentsLeft
         )
         // The target's path as its host spells it: this Mac's disk is not asked.
         let tab = target.tabs.first { PathKey.lexical($0.workspacePath) == PathKey.lexical(path) }

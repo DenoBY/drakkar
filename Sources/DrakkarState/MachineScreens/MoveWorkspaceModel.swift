@@ -77,6 +77,7 @@ package struct MoveFacts: Hashable, Sendable {
     package var untracked = 0
     /// Agent tabs that reopen on the target, and sessions without a tab that go to its history.
     package var agentTabs = 0
+    package var tabsOfAgent: [AgentKind: Int] = [:]
     package var agent: AgentKind?
     package var agents: [AgentKind] = []
     package var inHistory = 0
@@ -86,6 +87,7 @@ package struct MoveFacts: Hashable, Sendable {
     package var left: [String] = []
     package var agentsLeft: [AgentKind] = []
     package var leavesSomething: Bool { !left.isEmpty || !agentsLeft.isEmpty }
+    package var continuingTabs: Int { agentTabs - agentsLeft.reduce(0) { $0 + (tabsOfAgent[$1] ?? 0) } }
     /// The setup the target runs after the move, `nil` for none.
     package var setup: String?
     /// The agent works: Stop and move stops it first.
@@ -479,7 +481,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         sheet.steps = steps.map(item)
         // While the target's window asks "Run this setup?", the way on is there: the steps alone tell it.
         let asks = progress[.setup] == .asking
-        let tabs = facts.agentTabs
+        let tabs = facts.continuingTabs
         var note =
             "\(facts.workspace) moved to \(facts.to)."
             + (tabs == 0
@@ -499,12 +501,11 @@ package final class MoveWorkspaceModel: MoveSheetModel {
                 )
             }
             for agent in facts.agentsLeft {
-                reasons.append("\(agent.productName) conversations stayed on \(facts.from).")
-                explanations.append("\(agent.productName) isn't installed on \(facts.from).")
+                reasons.append(MovedWorkspace.conversationsStayed(of: agent, on: facts.from))
             }
             sheet.problem = .init(
                 reason: reasons.joined(separator: " "),
-                after: explanations.joined(separator: " ")
+                after: explanations.isEmpty ? nil : explanations.joined(separator: " ")
             )
         }
         let close: MoveSheet.Button.Kind = asks ? .secondary : .primary

@@ -257,12 +257,19 @@ struct MachineSheetsTests {
     }
 
     @Test func aMoveSaysWhichConversationsStayForLackOfTheirAgent() {
-        let model = MoveWorkspaceModel(facts: facts { $0.agentsLeft = [.codex] }, mover: Recorder()) {}
+        let codexOnly = facts {
+            $0.agentsLeft = [.codex]
+            $0.tabsOfAgent = [.codex: 1, .claude: 1]
+        }
+        let model = MoveWorkspaceModel(facts: codexOnly, mover: Recorder()) {}
         #expect(model.sheet.warnings.last == "Codex conversations stay on This Mac: Codex isn't installed there.")
         model.press(.confirm)
         model.moved()
-        #expect(model.sheet.problem?.reason == "Codex conversations stayed on This Mac.")
-        #expect(model.sheet.problem?.after == "Codex isn't installed on This Mac.")
+        #expect(
+            model.sheet.problem?.reason == "Codex conversations stayed on This Mac: Codex isn't installed there."
+        )
+        #expect(model.sheet.problem?.after == nil)
+        #expect(model.sheet.note?.contains("1 agent tab reopened there") == true)
     }
 
     @Test func anAutomationsMoveClonesItsProjectFirst() {

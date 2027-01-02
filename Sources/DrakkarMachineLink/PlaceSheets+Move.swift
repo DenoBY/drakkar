@@ -146,6 +146,7 @@ extension PlaceSheets {
         facts.copyFiles = copied
         facts.agents = sessions.agents
         facts.agentTabs = sessions.inTabs
+        facts.tabsOfAgent = sessions.tabsOfAgent
         facts.inHistory = sessions.inHistory
         // Only the review shows them: the steps already under way keep theirs.
         guard model.stage == .review else { return }
