@@ -127,6 +127,7 @@ install_name_tool -add_rpath @executable_path/../Frameworks "$STAGE/Contents/Mac
 cp "$BIN/drakkar-remote" "$STAGE/Contents/MacOS/drakkar-remote"
 # libghostty finds terminfo next to its resources folder.
 cp -R Vendor/ghostty-resources/ghostty Vendor/ghostty-resources/terminfo "$STAGE/Contents/Resources/"
+Scripts/bundle_names.sh plain "$STAGE/Contents/Resources/ghostty/themes"
 # Fonts from Resources/Fonts (OFL texts included); third-party licences next to them,
 # Licenses/GhosttyKit for what libghostty links in statically; Drakkar's own LICENSE beside Licenses.
 if [ -d Resources/Fonts ]; then cp -R Resources/Fonts "$STAGE/Contents/Resources/"; fi
@@ -253,6 +254,7 @@ else
     set -- --timestamp=none
     ENTITLEMENTS=
 fi
+Scripts/bundle_names.sh check "$STAGE"
 # Inside out, without --deep: Sparkle's helpers, then its framework, then a helper in Contents/MacOS, each on its own
 # before the bundle, whose signature seals them. Only the app has entitlements.
 SPARKLE=$STAGE/Contents/Frameworks/Sparkle.framework
