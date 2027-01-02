@@ -346,7 +346,8 @@ extension ReviewChanges {
     private func showUnrelated(_ branch: ReviewedBranch) {
         clear()
         branchSpan = nil
-        loadError = "\(branch.shownName) and \(folderBranch ?? "HEAD") have no commits in common: there is nothing to compare."
+        loadError =
+            "\(branch.shownName) and \(folderBranch ?? "HEAD") have no commits in common: there is nothing to compare."
         isLoading = false
         readOpenFiles()
     }
