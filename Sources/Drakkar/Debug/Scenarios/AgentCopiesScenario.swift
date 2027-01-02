@@ -806,7 +806,7 @@ enum AgentCopiesScenario {
             _ name: ClaudeHookEvent.Name,
             _ tool: String? = nil,
             _ input: ClaudeHookEvent.ToolInput? = nil,
-            by subagent: String? = "a24"
+            by subagent: String? = "a25"
         ) {
             s.app.store.handle(
                 ClaudeHookEvent(
@@ -819,7 +819,7 @@ enum AgentCopiesScenario {
                 )
             )
         }
-        try await s.prepare("The agent adds three worktrees with git worktree add, two with work, and ends its turn") {
+        try await s.prepare("The agent adds three worktrees with git worktree add, two with work, and works on") {
             let adds = all.map { "git worktree add -b \($0) \(folder($0).path(percentEncoded: false))" }
             let add = ClaudeHookEvent.ToolInput(command: adds.joined(separator: " && "))
             tell(.preToolUse, "Bash", add, by: nil)
@@ -831,9 +831,23 @@ enum AgentCopiesScenario {
             let receipt = (1...12).map { "receipt \($0)" }.joined(separator: "\n") + "\n"
             try await s.disk.commit("Add the receipts", writing: ["receipts.txt": receipt], in: folder(leftName))
             try await s.disk.commit("Start the form", writing: ["refund.txt": "name\nsum\n"], in: copy)
-            tell(.stop, by: nil)
         }
-        try await s.prepare("Its subagent a24 edits a file in \(commandName) and goes on") {
+        try await s.prepare("Its subagent a24 edits a file in \(commandName) and stops, the agent's turn goes on") {
+            tell(.subagentStart, by: "a24")
+            let file = copy.appending(path: "refund.txt").path(percentEncoded: false)
+            tell(.postToolUse, "Edit", .init(filePath: file), by: "a24")
+            tell(.subagentStop, by: "a24")
+            await project.refreshGit()
+        }
+        try await s.step("Look at the 3 agent worktrees once the subagent stopped and the agent works on") {
+            let group = try s.ui.sidebarButton("3 agent worktrees", in: window)
+            if !group.isAccessibilityExpanded() { try s.user.press(group) }
+        } expect: {
+            try requireHint("Holds work not merged into main", on: commandName, in: window, s: s)
+            try s.ui.statusDot("working", in: window, inside: try s.ui.sidebarButton(emptyName, in: window))
+        }
+        try await s.prepare("The agent's turn ends") { tell(.stop, by: nil) }
+        try await s.prepare("Its subagent a25 edits a file in \(commandName) and goes on") {
             tell(.subagentStart)
             let file = copy.appending(path: "refund.txt")
             try Data("name\namount\nreason\n".utf8).write(to: file)
@@ -853,7 +867,7 @@ enum AgentCopiesScenario {
         }
         await s.shot("by-command-working", of: window)
 
-        try await s.prepare("Subagent a24 stops") { tell(.subagentStop) }
+        try await s.prepare("Subagent a25 stops") { tell(.subagentStop) }
         try await s.step("Look at \(commandName) once its subagent stopped") {
         } expect: {
             try requireHint("Holds work not merged into main", on: commandName, in: window, s: s)

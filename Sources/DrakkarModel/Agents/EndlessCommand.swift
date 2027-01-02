@@ -17,8 +17,8 @@ enum EndlessCommand {
     static func matches(_ script: String) -> Bool {
         guard let steps = ShellSteps.read(script) else { return false }
         for step in steps {
-            let words = step.words.drop { isAssignment($0) || wrappers.contains($0) }
-            guard let program = words.first.map(name(of:)) else { continue }
+            let words = step.words.drop { ShellSteps.isAssignment($0) || wrappers.contains($0) }
+            guard let program = words.first.map(ShellSteps.program) else { continue }
             if !quick.contains(program) { return isEndless(program, Array(words.dropFirst())) }
         }
         return false
@@ -84,15 +84,5 @@ enum EndlessCommand {
         let letters = word.dropFirst()
         guard let valued = letters.firstIndex(where: withValue.contains) else { return (letters, false) }
         return (letters[...valued], letters.index(after: valued) == letters.endIndex)
-    }
-
-    private static func isAssignment(_ word: String) -> Bool {
-        guard let equals = word.firstIndex(of: "="), let first = word.first, !first.isNumber else { return false }
-        return equals != word.startIndex
-            && word[..<equals].allSatisfy { $0 == "_" || ($0.isASCII && ($0.isLetter || $0.isNumber)) }
-    }
-
-    private static func name(of program: String) -> String {
-        program.split(separator: "/").last.map(String.init) ?? program
     }
 }

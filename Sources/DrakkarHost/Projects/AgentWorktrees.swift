@@ -32,7 +32,7 @@ actor AgentWorktrees {
 
     private struct Recent {
         var at: ContinuousClock.Instant
-        var workFolders: Set<String>
+        var workFolders: Set<AgentWorkFolders>
         var worktrees: [AgentWorktree]
     }
 
@@ -171,7 +171,7 @@ actor AgentWorktrees {
 
     // MARK: - How they are
 
-    private func worktrees(of copies: [Copy], workFolders: Set<String>) async -> [AgentWorktree] {
+    private func worktrees(of copies: [Copy], workFolders: Set<AgentWorkFolders>) async -> [AgentWorktree] {
         let present = copies.filter { !$0.entry.worktree.isPrunable }
         let busy = await busyReasons(of: present, running: await runningSubagents(), workFolders: workFolders)
         var tips: [String: [BranchRef]] = [:]
@@ -243,12 +243,12 @@ actor AgentWorktrees {
         return await engine.isolated { $0.openTurns.values.reduce(into: []) { $0.formUnion($1.background.running) } }
     }
 
-    private func workFolders() async -> Set<String> {
+    private func workFolders() async -> Set<AgentWorkFolders> {
         guard let engine = try? engine() else { return [] }
-        return await engine.isolated { $0.openTurns.values.reduce(into: []) { $0.formUnion($1.workFolders.all) } }
+        return await engine.isolated { Set($0.openTurns.values.map(\.workFolders)) }
     }
 
-    private func busyReasons(of copies: [Copy], running: Set<String>, workFolders: Set<String>) async
+    private func busyReasons(of copies: [Copy], running: Set<String>, workFolders: Set<AgentWorkFolders>) async
         -> [URL: [BusyReason]]
     {
         guard !copies.isEmpty else { return [:] }

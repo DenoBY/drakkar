@@ -32,6 +32,21 @@ struct ShellSteps {
         return reader.steps
     }
 
+    static func program(of word: String) -> String {
+        word.split(separator: "/").last.map(String.init) ?? word
+    }
+
+    static func isAssignment(_ word: String) -> Bool {
+        guard let equals = word.firstIndex(of: "="), let first = word.first, !first.isNumber else { return false }
+        return equals != word.startIndex
+            && word[..<equals].allSatisfy { $0 == "_" || ($0.isASCII && ($0.isLetter || $0.isNumber)) }
+    }
+
+    private mutating func append(_ character: Character) {
+        if word == nil { word = "" }
+        word?.append(character)
+    }
+
     private mutating func takes(_ script: String) -> Bool {
         var rest = Substring(script)
         while let character = rest.popFirst() {
@@ -43,7 +58,7 @@ struct ShellSteps {
             case "#" where word == nil: rest = rest.drop { $0 != "\n" }
             case " ", "\t": endWord()
             case "\n", ";": endStep()
-            default: word = (word ?? "") + String(character)
+            default: append(character)
             }
         }
         endStep()
@@ -54,7 +69,7 @@ struct ShellSteps {
         if quote == "\"" { return takesDoubleQuoted(from: &rest) }
         if quote == "\\" {
             guard let next = rest.popFirst() else { return false }
-            if next != "\n" { word = (word ?? "") + String(next) }
+            if next != "\n" { append(next) }
             return true
         }
         guard let end = rest.firstIndex(of: "'") else { return false }

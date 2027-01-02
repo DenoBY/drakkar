@@ -75,6 +75,7 @@ final class EngineTurns {
     var kept = AgentTurns()
     /// The waits and checks under way for the agents' turns.
     private(set) var waits = AgentTurnWaits()
+    let worked = WorkedWorktrees()
     /// The agents of the machine as their hooks tell, for the `agents` topic.
     var agents: HostAgents
     /// How long the engine waits, and how often it checks, for the agents' turns.

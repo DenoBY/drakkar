@@ -108,6 +108,24 @@ struct HostAgentEventsTests {
         #expect(pane.usage?.model == "Opus")
     }
 
+    @Test(arguments: AgentUnderTest.all)
+    func aRecordsBackgroundWorkReplacesThePanes(agent: AgentUnderTest) async throws {
+        let harness = Harness(agent: agent)
+        let project = await harness.open()
+        let pane = try #require(project.tabState.newTab(agent.kind).agentPane)
+        let session = try await startedSession(of: pane, agent: agent, harness: harness)
+        pane.changeTurn { turn in
+            for id in ["a1", "a2"] { turn.background.start(id) }
+        }
+        let status = AgentStatus.waiting(agents: 1)
+        var record = AgentRecord(agentID: pane.agentID, sessionID: session, status: status, usage: nil, at: Date())
+        harness.store.agentRuns.adoptAgentRecords([record])
+        #expect(pane.turn.background.workingAgents == ["a1", "a2"])
+        record.background = StandingBackground(agents: ["a2"])
+        harness.store.agentRuns.adoptAgentRecords([record])
+        #expect(pane.status == status && pane.turn.background.workingAgents == ["a2"])
+    }
+
     @Test(
         "A record's hold replaces the pane's: a hold the host let go of waits no more, a later release ends it",
         arguments: AgentUnderTest.all

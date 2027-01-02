@@ -30,9 +30,9 @@ extension AgentRuns {
         return sessions
     }
 
-    func workFolders(on host: HostID) -> Set<String> {
+    func workFolders(on host: HostID) -> [AgentWorkFolders] {
         appWindows.projects.flatMap { [$0] + $0.places.stores }.filter { $0.place.hostId == host }
-            .flatMap(\.tabs).flatMap(\.orderedPanes).reduce(into: []) { $0.formUnion($1.workFolders) }
+            .flatMap(\.tabs).flatMap(\.orderedPanes).map(\.workFolders).filter { !$0.isEmpty }
     }
 
     /// Follows subagents through one agent event and checks the copies it may have freed: those of the

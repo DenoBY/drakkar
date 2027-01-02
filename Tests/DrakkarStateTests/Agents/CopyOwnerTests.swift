@@ -1,5 +1,6 @@
 import DrakkarHost
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarTestSupport
 import Foundation
@@ -215,6 +216,17 @@ struct CopyOwnerTests {
         try tell(.postToolUse, tool: "Edit", file: path.appending(path: "a/b.txt").path(percentEncoded: false))
         #expect(fixture.project.agentCopies.copyState(of: copy) == .working)
         #expect(fixture.project.agentCopies.copyState(of: other) == .clean)
+        let record = AgentRecord(
+            agentID: pane.agentID,
+            sessionID: Self.firstSession,
+            status: pane.status,
+            usage: nil,
+            at: Date()
+        )
+        fixture.disk.app.agentRuns.adoptAgentRecords([record])
+        #expect(fixture.project.agentCopies.copyState(of: copy) == .clean)
+        try tell(.postToolUse, tool: "Edit", file: path.appending(path: "c.txt").path(percentEncoded: false))
+        #expect(fixture.project.agentCopies.copyState(of: copy) == .working)
         try tell(.subagentStop)
         #expect(fixture.project.agentCopies.copyState(of: copy) == .clean)
     }

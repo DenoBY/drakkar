@@ -298,6 +298,12 @@ package struct AgentTurn: Sendable, Hashable {
         ask = asked.map { AgentAsk(verb: .answer, subject: $0) }
     }
 
+    package mutating func takeRecord(hold: AgentHold, background standing: StandingBackground?) {
+        self.hold = hold
+        workFolders = AgentWorkFolders()
+        if let standing { background.take(standing) }
+    }
+
     /// Takes one of the agent's events, or one of its subagents'.
     ///
     /// - Parameters:

@@ -965,6 +965,10 @@ package actor HostEngine {
 }
 
 extension HostEngine {
+    func isFollowed(_ topic: EventTopic) -> Bool {
+        clients.values.contains { $0.topics.contains(topic) }
+    }
+
     func isRemoved(_ device: DeviceID?) -> Bool { device.flatMap(pairedDevices.isPaired) == false }
 
     private func mayStart(_ call: HostCall, _ standing: Standing) -> Bool {

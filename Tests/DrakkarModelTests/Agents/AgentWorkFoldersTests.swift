@@ -10,7 +10,7 @@ struct AgentWorkFoldersTests {
 
     private static func works(_ turn: AgentTurn, in copy: String = Self.copy, outside nested: [String] = []) -> Bool {
         let folder = URL(filePath: copy, directoryHint: .isDirectory)
-        return AgentWorkFolders.anyLies(turn.workFolders.all, in: folder, outside: nested)
+        return turn.workFolders.work(in: folder, outside: nested)
     }
 
     private static func event(_ kind: AgentEvent.Kind, by subagent: String? = nil, in folders: [String]? = nil)
@@ -86,6 +86,19 @@ struct AgentWorkFoldersTests {
         }
     }
 
+    @Test func aSubagentTakesACopyOverFromTheAgentThatHandedItOut() {
+        let other = "/p/app-6"
+        let handedOut = Self.turn([Self.prompt, Self.work(Self.copy), Self.work(other)])
+        let taken = Self.turn(
+            [Self.event(.subagentStarted, by: "a1"), Self.work("/p/app-5/Sources", by: "a1")],
+            from: handedOut
+        )
+        #expect(Self.works(taken) && Self.works(taken, in: other))
+        let left = Self.turn([Self.stop(of: "a1", BackgroundWork())], from: taken)
+        #expect(!Self.works(left) && Self.works(left, in: other))
+        #expect(Self.works(Self.turn([Self.work("/p/app-5/Tests")], from: left)))
+    }
+
     @Test func escEndsTheWorkOfTheAgentAndOfTheSubagentsItWaitedFor() {
         var turn = Self.turn([
             Self.prompt, Self.work("/p/own"), Self.event(.subagentStarted, by: "near"),
@@ -93,7 +106,7 @@ struct AgentWorkFoldersTests {
             Self.event(.helperLaunched(HelperLaunch(subagent: "far", run: .background))),
             Self.work("/p/near", by: "near"), Self.work("/p/far", by: "far"),
         ])
-        #expect(turn.workFolders.all == ["/p/own", "/p/near", "/p/far"])
+        for copy in ["/p/own", "/p/near", "/p/far"] { #expect(Self.works(turn, in: copy), "\(copy)") }
         let idle = AgentPresence(
             pid: 1,
             sessionID: "s1",
@@ -101,7 +114,7 @@ struct AgentWorkFoldersTests {
             statusUpdatedAt: Self.now.addingTimeInterval(1)
         )
         turn.take(.registry(idle, settle: UUID()), now: Self.now)
-        #expect(turn.workFolders.all == ["/p/far"])
+        #expect(!Self.works(turn, in: "/p/own") && !Self.works(turn, in: "/p/near") && Self.works(turn, in: "/p/far"))
     }
 
     @Test(arguments: [
@@ -113,6 +126,18 @@ struct AgentWorkFoldersTests {
         ("cat > /p/app-5/Sources/a.swift <<'EOF'\nlet a = 1\nEOF", ["/p/app-5/Sources"]),
         ("sed -i '' s/a/b/ x.swift", ["/p/app"]),
         ("cd /private/tmp/app-5 && make > /dev/null", ["/tmp/app-5"]),
+        ("find . -name '*.swift' | xargs sed -i '' s/a/b/", ["/p/app"]),
+        ("git ls-files | xargs -n 1 git -C /p/app-5 add", ["/p/app-5"]),
+        ("timeout 60 git -C /p/app-5 commit -am x", ["/p/app-5"]),
+        ("if [[ -f /p/app-5/a ]]; then cd /p/app-5 && { make; }; fi", ["/p/app-5"]),
+        ("pushd /p/app-5 && ls; popd; make", ["/p/app"]),
+        ("cd /p/app-5 && git diff | tr a b | less; comm a b | column -t; shasum a", []),
+        ("cd /p/app-5 && find . -name '*.md' | xargs grep -n add | xargs", []),
+        ("cd /p/app-5 && while read -r x; do echo $x; done < list; set -e; ps ax; lsof -i; gh pr view", []),
+        ("cd /p/app-5 && [[ -f a || -f b && -d c ]] && { cat a; }", []),
+        ("cd /p/app-5 && nice -n 5 cat a; env A=1 wc -l a; timeout -k 5 60 git log; command -v make", []),
+        ("pushd /p/app-5 && ls && popd", []),
+        ("cd /p/app-5 && [[ -f a ]]", []),
         ("git -C /p/app-5 status && git -C /p/app-5 log -3", []),
         ("cd /p/app-5 && git diff | head; ls; grep -rn add . 2>/dev/null", []),
         ("for d in /p/app-5 /p/app-6; do git -C $d status; done", []),
