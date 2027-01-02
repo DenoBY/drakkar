@@ -814,7 +814,8 @@ struct GroupWorkspaceTests {
         }
         #expect(detail == DeleteWords.projectMissing)
         #expect(disk.app.workspaceGroups.all.isEmpty)
-        #expect(try disk.exists(#require(deleted.group.members.first { $0.project.lastPathComponent == "web" }).worktree))
+        let back = try #require(deleted.group.members.first { $0.project.lastPathComponent == "web" })
+        #expect(disk.exists(back.worktree))
     }
 
     @Test("A project's branch that stays makes the Delete partial: the notice says why and offers Undo")
