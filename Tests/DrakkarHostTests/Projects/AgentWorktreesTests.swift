@@ -172,6 +172,92 @@ struct AgentWorktreesTests {
         #expect(FileManager.default.fileExists(atPath: copy.appending(path: "README.md").path(percentEncoded: false)))
     }
 
+    @Test(arguments: machines)
+    func worktreeAnAgentWorksInIsToldAsWorkingUntilItsTurnEnds(role: HostEngine.Role) async throws {
+        let stand = try await WorkspaceOnDevice(role: role)
+        try await stand.startAgent()
+        let copy = try await Self.addByCommand("byHand", heardOf: "s1", on: stand)
+        func states() async throws -> [AgentWorktree.State] {
+            try await stand.projects.agentWorktrees(under: stand.address).map(\.state)
+        }
+        var heard = await stand.phone.events([.workspaces, .agents]).makeAsyncIterator()
+        _ = try await heard.next()
+        var toldFolders: [String] = []
+        func awaitNews() async throws {
+            while case .event(let event) = try await heard.next() {
+                if case .agentNotice(.event(let told), _) = event.body { toldFolders += told.workFolders ?? [] }
+                if case .changed(.workspaces, HostEngine.worktreeWorkKind, _) = event.body {
+                    #expect(event.key == PathKey.plain(stand.repository.url))
+                    return
+                }
+            }
+        }
+        #expect(try await states() == [.clean])
+        await stand.tell(.edits(copy.appending(path: "README.md").path(percentEncoded: false)))
+        try await awaitNews()
+        #expect(try await states() == [.working])
+        await stand.tell(.turnEnded("Done"))
+        try await awaitNews()
+        #expect(try await states() == [.clean])
+        #expect(toldFolders.isEmpty)
+    }
+
+    @Test func foldersOfWorkAreLookedAtForThoseWhoListenAndNotEachByItself() async throws {
+        let processes = RecordingProcesses()
+        let stand = try await WorkspaceOnDevice(role: .server, processes: processes)
+        try await stand.startAgent()
+        let root = PathKey.plain(stand.repository.url)
+        let inMain = AgentPlacement(
+            agentID: WorkspaceOnDevice.agent,
+            workspace: AgentWorkspace(project: root, folder: root)
+        )
+        _ = try await stand.window.call(.agentPlace, inMain)
+        let copy = try await Self.addByCommand("byHand", heardOf: "s1", on: stand)
+        func lists() -> Int {
+            processes.requests.count { $0.arguments.contains("worktree") && $0.arguments.contains("list") }
+        }
+        func editMany() async {
+            await withTaskGroup(of: Void.self) { group in
+                for n in 0..<20 {
+                    let file = copy.appending(path: "f\(n)/a.txt").path(percentEncoded: false)
+                    group.addTask { await stand.tell(.edits(file)) }
+                }
+            }
+        }
+        func settledLists() async throws -> Int {
+            var last = -1
+            while last != lists() {
+                last = lists()
+                try await Task.sleep(for: .seconds(1))
+            }
+            return last
+        }
+        let watched = stand.host.engine.lists
+        for origin in await watched.followers(of: stand.repository.url) {
+            await watched.unfollow(stand.repository.url, origin: origin)
+        }
+        let before = try await settledLists()
+        await editMany()
+        #expect(try await settledLists() == before)
+        await stand.tell(.turnEnded("Done"))
+
+        var heard = await stand.phone.events([.workspaces]).makeAsyncIterator()
+        _ = try await heard.next()
+        let beforeNews = try await settledLists()
+        await editMany()
+        func awaitNews() async throws {
+            while case .event(let event) = try await heard.next() {
+                if case .changed(.workspaces, HostEngine.worktreeWorkKind, _) = event.body { return }
+            }
+        }
+        try await awaitNews()
+        #expect(lists() - beforeNews < 20)
+        #expect(try await stand.projects.agentWorktrees(under: .main(project: stand.shop)).map(\.state) == [.working])
+        await stand.tell(.turnEnded("Done"))
+        try await awaitNews()
+        #expect(try await stand.projects.agentWorktrees(under: .main(project: stand.shop)).map(\.state) == [.clean])
+    }
+
     @Test func manyAsksAtOnceReadOnce() async throws {
         let processes = RecordingProcesses()
         let stand = try await WorkspaceOnDevice(role: .server, processes: processes)

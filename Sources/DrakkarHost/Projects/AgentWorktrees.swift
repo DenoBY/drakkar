@@ -32,6 +32,7 @@ actor AgentWorktrees {
 
     private struct Recent {
         var at: ContinuousClock.Instant
+        var workFolders: Set<AgentWorkFolders>
         var worktrees: [AgentWorktree]
     }
 
@@ -100,14 +101,17 @@ actor AgentWorktrees {
     }
 
     private func read(_ found: WorkspaceAddresses.Found, as key: String) async -> [AgentWorktree] {
-        if let known = recent[key], known.at.duration(to: .now) < Self.freshness { return known.worktrees }
+        let folders = await workFolders()
+        if let known = recent[key], known.workFolders == folders, known.at.duration(to: .now) < Self.freshness {
+            return known.worktrees
+        }
         var members: [String: ToolProject] = [:]
         let copies = await copies(under: found.workspace, of: found.project, readSoFar: &members)
-        let worktrees = await worktrees(of: copies)
+        let worktrees = await worktrees(of: copies, workFolders: folders)
         let isWholeRead = !Task.isCancelled
         guard isWholeRead else { return worktrees }
         recent = recent.filter { $0.value.at.duration(to: .now) < Self.freshness }
-        recent[key] = Recent(at: .now, worktrees: worktrees)
+        recent[key] = Recent(at: .now, workFolders: folders, worktrees: worktrees)
         return worktrees
     }
 
@@ -167,9 +171,9 @@ actor AgentWorktrees {
 
     // MARK: - How they are
 
-    private func worktrees(of copies: [Copy]) async -> [AgentWorktree] {
+    private func worktrees(of copies: [Copy], workFolders: Set<AgentWorkFolders>) async -> [AgentWorktree] {
         let present = copies.filter { !$0.entry.worktree.isPrunable }
-        let busy = await busyReasons(of: present, running: await runningSubagents())
+        let busy = await busyReasons(of: present, running: await runningSubagents(), workFolders: workFolders)
         var tips: [String: [BranchRef]] = [:]
         for project in present.map(\.project) where tips[project.key] == nil {
             tips[project.key] = (try? await git.refs(in: project.root)) ?? []
@@ -239,13 +243,23 @@ actor AgentWorktrees {
         return await engine.isolated { $0.openTurns.values.reduce(into: []) { $0.formUnion($1.background.running) } }
     }
 
-    private func busyReasons(of copies: [Copy], running: Set<String>) async -> [URL: [BusyReason]] {
+    private func workFolders() async -> Set<AgentWorkFolders> {
+        guard let engine = try? engine() else { return [] }
+        return await engine.isolated { Set($0.openTurns.values.map(\.workFolders)) }
+    }
+
+    private func busyReasons(of copies: [Copy], running: Set<String>, workFolders: Set<AgentWorkFolders>) async
+        -> [URL: [BusyReason]]
+    {
         guard !copies.isEmpty else { return [:] }
         var reasons = await occupancy.busyReasons(of: copies.map(\.entry))
         let tabs = Set(places.all().values.map { PathKey.normalized($0.folder) })
-        for entry in copies.map(\.entry) {
+        for copy in copies {
+            let entry = copy.entry
             let subagent = agents.copyMaker?.subagentCopies?.agentID(name: entry.marker?.agentName)
-            guard tabs.contains(PathKey.normalized(entry.worktree.path)) || subagent.map(running.contains) == true
+            guard
+                tabs.contains(PathKey.normalized(entry.worktree.path)) || subagent.map(running.contains) == true
+                    || copy.project.listed?.works(workFolders, in: entry) == true
             else { continue }
             reasons[entry.worktree.path, default: []].append(.drakkarTab)
         }

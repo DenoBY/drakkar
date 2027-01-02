@@ -215,9 +215,11 @@ extension SiteShotsScenario {
         } expect: {
             _ = try s.ui.sidebarButton("agent-\(workingCopy)", in: site.window)
         }
-        let label = { (name: String) in (try? s.ui.sidebarButton(name, in: site.window))?.accessibilityLabel() ?? "" }
+        let label = { (name: String) in
+            (try? s.ui.sidebarButton(name, in: site.window))?.accessibilityValue() as? String ?? ""
+        }
         let wanted = [
-            ("agent-\(workingCopy)", "working"), ("agent-\(unmergedCopy)", "unmerged"), (cleanBranch, "clean"),
+            ("agent-\(workingCopy)", "working"), ("agent-\(unmergedCopy)", "idle"), (cleanBranch, "idle"),
         ]
         let settled = await ScenarioWait.until(within: .seconds(30)) {
             for (name, state) in wanted {

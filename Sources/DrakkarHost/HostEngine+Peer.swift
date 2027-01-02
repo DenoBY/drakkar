@@ -92,6 +92,10 @@ extension HostEngine {
             return device == nil || topics.isSubset(of: DeviceRights.topics)
         }
 
+        func told(_ event: HostEvent) -> HostEvent {
+            device == nil ? event : DeviceRights.changed(event, telling: event.body) ?? event
+        }
+
         func mayHear(_ body: HostEventBody) -> Bool {
             device == nil || DeviceRights.mayHear(body)
         }
@@ -126,5 +130,27 @@ extension HostEngine {
         func origin(of connection: UUID) -> String {
             device.map { ChangeOrigin.of(device: $0.rawValue, on: connection.uuidString) } ?? connection.uuidString
         }
+    }
+}
+
+struct ToldEvent {
+    private let json: [UInt8]
+    private let jsonOfDevices: [UInt8]
+
+    init?(_ event: HostEvent, telling body: HostEventBody) {
+        guard let json = Self.notification(of: event) else { return nil }
+        self.json = json
+        guard let changed = DeviceRights.changed(event, telling: body) else {
+            jsonOfDevices = json
+            return
+        }
+        guard let jsonOfDevices = Self.notification(of: changed) else { return nil }
+        self.jsonOfDevices = jsonOfDevices
+    }
+
+    func json(for peer: HostEngine.Peer) -> [UInt8] { peer.device == nil ? json : jsonOfDevices }
+
+    private static func notification(of event: HostEvent) -> [UInt8]? {
+        try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
     }
 }

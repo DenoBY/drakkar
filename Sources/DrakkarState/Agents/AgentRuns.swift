@@ -209,12 +209,14 @@ extension AgentRuns {
             // A record of the pane's last session, or of an agent that exited since, is not this one's.
             guard pane.exit == nil, pane.sessionID == record.sessionID else { continue }
             if let usage = record.usage { noteUsage(usage, by: pane.kind, ofAgent: agentID) }
-            guard let status = record.status else { continue }
-            let hold = record.hold ?? pane.turn.hold
-            guard pane.status != status || pane.turn.hold != hold else { continue }
             let before = pane.displayStatus
+            let holdBefore = pane.turn.hold
+            let hold = record.hold ?? holdBefore
+            pane.changeTurn {
+                $0.takeRecord(hold: record.status == nil ? holdBefore : hold, background: record.background)
+            }
+            guard let status = record.status, pane.status != status || holdBefore != hold else { continue }
             pane.status = status
-            pane.changeTurn { $0.hold = hold }
             statusChanged(of: agent, from: before)
         }
     }

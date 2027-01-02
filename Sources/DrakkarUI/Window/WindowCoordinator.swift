@@ -49,15 +49,6 @@ package final class WindowCoordinator: WindowPerformer {
 
     package func perform(_ action: WindowAction) {
         switch action {
-        case .typeInAgent(let project, let pane, let text):
-            Task {
-                let isGiven = await project.give(text, to: pane) {
-                    guard let terminal = pool.terminal(for: pane, in: project) else { return false }
-                    terminal.sendText(text)
-                    return true
-                }
-                if !isGiven { project.tellTextNotGiven(to: pane) }
-            }
         case .openWorkspaceSettings(let project):
             openWorkspaceSettings(for: project)
         case .chooseSharedVersion(let project, let line):

@@ -144,7 +144,6 @@ package final class StatusDotView: NSView {
     package var showsUnseenRing: Bool { unseenRing != nil }
     /// What the dot draws: its middle, muted under a ring of another colour, and the ring.
     package var look: DotLook { DotLook(style, unseen: unseenRing, idleRing: ringColor) }
-    /// Colour of the idle ring: muted, or yellow and red for an abandoned copy and a missing folder.
     package var ringColor = Theme.Color.statusIdle {
         didSet { needsDisplay = true }
     }

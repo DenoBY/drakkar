@@ -52,17 +52,12 @@ struct SidebarGridTests {
         #expect(SidebarGridMetrics.statusWidth(90) == 90)
     }
 
-    @Test("The links under a copy start at the text of its name")
-    func copyLinks() {
-        #expect(WorktreeRowMetrics.copyActionIndent == 66)
-    }
-
     @Test("The group's ⑂ stands in the tabs' glyph column, its copies' one step in; under a tab one more")
     func iconColumns() {
         let group = WorktreeGroupRow()
         group.show(count: 2, isOpen: true, clean: 0)
         let copy = AgentCopyRow()
-        copy.show(name: "agent-a19", state: .state(.clean), hint: "")
+        copy.show(name: "agent-a19", state: .idle(additions: 0, deletions: 0), hint: "")
         // The chevron, then the ⑂ centred in its 14-point column.
         let groupIcons = frames(of: IconView.self, in: laidOut(group))
         #expect(groupIcons.map(\.minX) == [15, 30.5])
@@ -74,65 +69,30 @@ struct SidebarGridTests {
         #expect(frames(of: IconView.self, in: laidOut(copy)).first?.minX == 64.5)
     }
 
-    @Test("A copy's dot ends 10 from the right whatever its word, which stands before it")
+    @Test("A copy's dot ends 10 from the right whether it has counts or not, the counts 8 before its column")
     func dotColumn() {
         let column = width - SidebarGridMetrics.rightPadding - SidebarGridMetrics.statusColumn
-        func dotX(_ display: CopyStateDisplay) -> CGFloat? {
+        for display in [
+            CopyStateDisplay.working(additions: 0, deletions: 0), .working(additions: 797, deletions: 77),
+            .idle(additions: 0, deletions: 0), .idle(additions: 24, deletions: 3), .missing,
+        ] {
             let row = AgentCopyRow()
             row.show(name: "agent-a19", state: display, hint: "")
-            return frames(of: StatusDotView.self, in: laidOut(row)).first?.minX
-        }
-        #expect(dotX(.state(.working)) == column)
-        #expect(dotX(.state(.clean)) == column)
-        #expect(dotX(.workingWithChanges(additions: 797, deletions: 77)) == column)
-        #expect(dotX(.state(.abandoned)) == column)
-    }
-
-    @Test("A state without a dot keeps the dot's place empty after its word, its counts 8 before the word")
-    func wordColumn() {
-        let row = AgentCopyRow()
-        row.show(name: "fix/io", state: .state(.unmerged(additions: 24, deletions: 3)), hint: "")
-        let state = laidOut(row).subviews.compactMap { $0 as? CopyStateView }.first
-        let labels = state.map { frames(of: TextLabel.self, in: $0) } ?? []
-        let origin = state?.frame.minX ?? 0
-        // The additions, the deletions, then the word.
-        #expect(labels.count == 3)
-        let countsEnd = labels.dropLast().last.map { origin + $0.maxX } ?? 0
-        let wordStart = labels.last.map { origin + $0.minX } ?? 0
-        #expect(wordStart - countsEnd == SidebarGridMetrics.countsGap)
-        #expect(
-            labels.last.map { origin + $0.maxX }
-                == width - SidebarGridMetrics.rightPadding - Metrics.dotMedium - SidebarGridMetrics.dotGap
-        )
-    }
-
-    @Test("A copy's state word is caption whatever the state holds, none while it works; only +N −M is mono")
-    func wordFont() {
-        let caption = DesignTokens.Text.caption.nsFont
-        let mono = DesignTokens.Text.monoSmall.nsFont
-        let displays: [CopyStateDisplay] = [
-            .state(.working), .workingWithChanges(additions: 18, deletions: 2),
-            .state(.unmerged(additions: 24, deletions: 3)), .agentFiles(2), .state(.clean),
-        ]
-        for display in displays {
-            let state = CopyStateView()
-            state.show(display)
-            state.frame = NSRect(origin: .zero, size: state.intrinsicContentSize)
-            state.layoutSubtreeIfNeeded()
-            let shown = state.subviews.compactMap { $0 as? TextLabel }.filter { !$0.isHidden }
-            let hasWord = !display.shownWord.isEmpty
-            if hasWord { #expect(shown.last?.font == caption, "\(display)") }
-            let counts = (hasWord ? Array(shown.dropLast()) : shown).map {
-                $0.attributedStringValue.attribute(.font, at: 0, effectiveRange: nil)
-            }
-            #expect(counts.allSatisfy { $0 as? NSFont == mono }, "\(display)")
+            #expect(frames(of: StatusDotView.self, in: laidOut(row)).first?.minX == column, "\(display)")
+            guard !display.countsText.isEmpty else { continue }
+            let state = row.subviews.compactMap { $0 as? CopyStateView }.first
+            let labels = (state?.subviews ?? []).compactMap { $0 as? TextLabel }.filter { !$0.isHidden }
+            let mono = DesignTokens.Text.monoSmall.nsFont
+            #expect(labels.count == 2 && labels.allSatisfy { $0.font == mono }, "\(display)")
+            let end = labels.map { $0.convert($0.bounds, to: row).maxX }.max()
+            #expect(end == column - SidebarGridMetrics.countsGap, "\(display)")
         }
     }
 
     @Test("In Review's target list a copy's ⑂ sits at 30, its name at 47 and its state 8 from the right")
     func targetListColumns() {
         let row = AgentCopyRow(level: 1, rightPadding: 8)
-        row.show(name: "fix/flaky-stale-lock", state: .state(.working), hint: nil)
+        row.show(name: "fix/flaky-stale-lock", state: .working(additions: 0, deletions: 0), hint: nil)
         _ = laidOut(row)
         #expect(frames(of: IconView.self, in: row).first?.minX == 30.5)
         #expect(frames(of: TextLabel.self, in: row).first?.minX == 47)
@@ -443,9 +403,9 @@ struct SidebarGridTests {
 
     @Test("Copies with counts share columns: one width of name, plus and minus ending on one line")
     func countColumns() throws {
-        let unmerged = CopyStateDisplay.state(.unmerged(additions: 327, deletions: 31))
+        let changed = CopyStateDisplay.idle(additions: 327, deletions: 31)
         let displays: [CopyStateDisplay] = [
-            unmerged, .state(.unmerged(additions: 13, deletions: 2)), .state(.unmerged(additions: 0, deletions: 0)),
+            changed, .idle(additions: 13, deletions: 2), .idle(additions: 0, deletions: 0),
         ]
         let rows = group(displays, rowWidth: 300)
         let names = rows.compactMap(nameFrame).map(\.width)
@@ -453,44 +413,43 @@ struct SidebarGridTests {
         #expect(names[2] > names[1])
         #expect(labelEnd("−31", in: rows[0]) == labelEnd("−2", in: rows[1]))
         #expect(labelEnd("+327", in: rows[0]) == labelEnd("+13", in: rows[1]))
-        #expect(rows[1].spokenState == "+13 −2  unmerged")
+        #expect(rows[1].spokenState == "+13 −2  idle")
         #expect(rows[1].toolTip == "agent-a319683d467afcdd1 · claude's copy")
     }
 
     @Test("A copy's neighbour grows from +13 to +327: the row that kept its own state still moves its name")
     func columnsRegrow() throws {
-        let display = CopyStateDisplay.state(.unmerged(additions: 13, deletions: 2))
+        let display = CopyStateDisplay.idle(additions: 13, deletions: 2)
         let row = AgentCopyRow()
         row.show(name: "agent-a1", state: display, columns: CopyCountColumns([display]), hint: nil)
         row.frame = NSRect(x: 0, y: 0, width: width, height: 26)
         row.layoutSubtreeIfNeeded()
         let before = try #require(nameFrame(row)).width
-        let wider = CopyCountColumns([display, .state(.unmerged(additions: 327, deletions: 2))])
+        let wider = CopyCountColumns([display, .idle(additions: 327, deletions: 2)])
         row.show(name: "agent-a1", state: display, columns: wider, hint: nil)
         row.layoutSubtreeIfNeeded()
         #expect(try #require(nameFrame(row)).width < before)
     }
 
-    @Test("Under a tab on 280 a group with +327 −31 sends its counts to the tooltip; under the workspace it keeps them")
+    @Test("In a narrow sidebar a group under a tab sends its counts to the tooltip; under the workspace it keeps them")
     func countsGiveWay() throws {
-        // The sidebar's 280 is a row of 256.
         let displays: [CopyStateDisplay] = [
-            .state(.unmerged(additions: 327, deletions: 31)), .state(.unmerged(additions: 13, deletions: 2)),
+            .idle(additions: 327, deletions: 31), .idle(additions: 13, deletions: 2),
         ]
-        let underTab = group(displays, tabIndent: SidebarGridMetrics.levelStep, rowWidth: 256)
+        let underTab = group(displays, tabIndent: SidebarGridMetrics.levelStep, rowWidth: 200)
         #expect(labelEnd("+327", in: underTab[0]) == nil)
         #expect(labelEnd("+13", in: underTab[1]) == nil)
         #expect(underTab[0].toolTip == "agent-a319683d467afcdd0 · +327 −31 · claude's copy")
-        #expect(underTab[0].spokenState == "+327 −31  unmerged")
+        #expect(underTab[0].spokenState == "+327 −31  idle")
         let name = try #require(nameFrame(underTab[0]))
         #expect(name.width > WorktreeRowMetrics.minCopyName)
 
         // Enough more to leave the name its 33.
-        let barely = group(displays, tabIndent: SidebarGridMetrics.levelStep, rowWidth: 268)
+        let barely = group(displays, tabIndent: SidebarGridMetrics.levelStep, rowWidth: 216)
         #expect(labelEnd("+327", in: barely[0]) != nil)
         #expect(labelEnd("+13", in: barely[1]) != nil)
 
-        let underWorkspace = group(displays, rowWidth: 256)
+        let underWorkspace = group(displays, rowWidth: 200)
         #expect(labelEnd("+327", in: underWorkspace[0]) != nil)
         #expect(underWorkspace[0].toolTip == "agent-a319683d467afcdd0 · claude's copy")
     }
@@ -510,7 +469,7 @@ struct SidebarGridTests {
     @Test("The row shows the short name and reads the whole one to VoiceOver and in its tooltip")
     func fullNameStays() {
         let row = AgentCopyRow()
-        row.show(name: "agent-a7c1fc", shownName: "a7c1fc", state: .state(.clean), hint: nil)
+        row.show(name: "agent-a7c1fc", shownName: "a7c1fc", state: .idle(additions: 0, deletions: 0), hint: nil)
         _ = laidOut(row)
         #expect(label("a7c1fc", in: row) != nil)
         #expect(row.accessibilityLabel() == "agent-a7c1fc")
@@ -520,7 +479,7 @@ struct SidebarGridTests {
     @Test("A copy's ⑂ stands under its parent's text: the drawing's edge at the text of the group's title")
     func copyIconUnderParentText() throws {
         let copy = AgentCopyRow()
-        copy.show(name: "agent-a19", state: .state(.clean), hint: nil)
+        copy.show(name: "agent-a19", state: .idle(additions: 0, deletions: 0), hint: nil)
         let icon = try #require(frames(of: IconView.self, in: laidOut(copy)).first)
         // The ⑂ has 1.68 of air at 13 points; the title's label 2 of inset from its frame.
         let titleText = SidebarGridMetrics.nameX(level: 1) + ContextMeterMetrics.labelInset
