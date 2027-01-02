@@ -97,7 +97,7 @@ extension SiteShotsScenario {
     static func setAskPanel(shown: Bool, _ site: Site, s: ScenarioContext) async throws {
         guard site.project.viewState.isAskPanelShown != shown else { return }
         try await s.step("Click Ask on the right rail") {
-            try s.user.press(try s.ui.accessibleButton("Ask", in: site.window))
+            try s.user.press(try s.ui.railButton("Ask", in: site.window))
         } expect: {
             try ScenarioCheckFailure.requireEqual(site.project.viewState.isAskPanelShown, shown, "the Ask panel shown")
         }

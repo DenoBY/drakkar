@@ -89,6 +89,7 @@ extension SiteShotsScenario {
             try await showConnectedDevices(site, s: s)
         }
         .inWindow { _, s in try s.ui.settingsWindow() },
+        otherBranchStill,
     ]
 
     private static var mergedFileName: String { String(mergedFile.split(separator: "/").last ?? "") }

@@ -123,11 +123,7 @@ enum ReviewSwapScenario {
 
     private static func swapBack(repo: URL, window: NSWindow, s: ScenarioContext) async throws {
         try await s.step("Click ⇄") {
-            let control = try compareSwitch(in: window, s: s)
-            let swap = UIProbe.subtree(control).compactMap { $0 as? ChromeButton }.first {
-                $0.accessibilityLabel() == "Show the changes of main"
-            }
-            try s.user.press(try s.found(swap, "⇄ in the compare switch"))
+            try s.user.press(try swapButton(showing: "main", in: window, s: s))
         } expect: {
             try requireNothingNew(in: window, s: s)
             try s.check(s.ui.labels(readOnly, in: window).isEmpty, "no last line", got: readOnly)
@@ -147,7 +143,14 @@ enum ReviewSwapScenario {
         try ScenarioCheckFailure.requireEqual(try s.ui.compareText(in: window), "main ⇄ \(feature)", "the sides")
     }
 
-    private static func compareSwitch(in window: NSWindow, s: ScenarioContext) throws -> ReviewCompareSwitch {
+    static func swapButton(showing branch: String, in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
+        let swap = UIProbe.subtree(try compareSwitch(in: window, s: s)).compactMap { $0 as? ChromeButton }.first {
+            $0.accessibilityLabel() == "Show the changes of \(branch)"
+        }
+        return try s.found(swap, "⇄ to \(branch) in the compare switch")
+    }
+
+    static func compareSwitch(in window: NSWindow, s: ScenarioContext) throws -> ReviewCompareSwitch {
         try s.found(
             s.ui.views(in: window).compactMap { $0 as? ReviewCompareSwitch }.first(where: UIProbe.isOnScreen),
             "the compare switch"

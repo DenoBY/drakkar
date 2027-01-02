@@ -545,6 +545,7 @@ enum SiteShotsScenario {
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+DocsPages.swift",
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Features.swift",
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Inbox.swift",
+            "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+OtherBranch.swift",
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Welcome.swift",
             "Sources/Drakkar/Debug/Scenarios/SiteShotsScenario+Windows.swift",
         ),
@@ -555,7 +556,7 @@ enum SiteShotsScenario {
             + "<id>.png and <id>.mp4; then stills for the docs: Welcome's first run and list, the history under the "
             + "bell, the Sessions list, Find in files, Commit, Merge, a report in the Inbox, pages of Settings, Workspace "
             + "settings, agents' copies, find in a terminal, the status bar, a connection's sign-in, and a film and a still of Ask about "
-            + "code beside a diff, under Changes "
+            + "code beside a diff, under Changes, and the changes of a branch that is not checked out "
             + "(Scripts/site_shots.sh)",
         launches: 2,
         needsServer: true,
