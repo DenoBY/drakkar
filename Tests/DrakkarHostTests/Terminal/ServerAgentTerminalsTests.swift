@@ -29,6 +29,7 @@
 
                 init(home: URL) async throws {
                     let folder = HostFolder(home: home.path)
+                    try folder.ownProcesses().enroll()
                     sessions = SessionSupervisor(
                         folder: try folder.runFolder() + "/sessions",
                         oldFiles: folder.oldSessionFilesFolder,
