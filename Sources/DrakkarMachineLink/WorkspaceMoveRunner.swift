@@ -249,15 +249,18 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             Self.log.error("A move's estimate failed", error: error)
             return
         }
+        if let model, places?.moves[route.workspace.path]?.runner === self {
+            var facts = model.facts
+            facts.left = estimate.left
+            facts.agentsLeft = estimate.agentsLeft ?? []
+            model.update(facts)
+        }
         let needed = WorkspaceMove.room(for: estimate)
-        var first = true
         while let model, model.stage == .review, places?.moves[route.workspace.path]?.runner === self {
             let free = await freeRoomOnTarget()
             // Re-check after await: the move may have started, or the sheet gone.
             guard let model = self.model, model.stage == .review else { return }
             var facts = model.facts
-            if first { facts.left = estimate.left }
-            first = false
             let lacks = free.map { $0 < needed } ?? false
             // A sign-in the target lacks stays the blocker: it goes first.
             if lacks, let free, facts.blocker.map(Self.isOfAgent) != true {
@@ -571,7 +574,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             Self.log.error("A moved workspace did not show on its machine in time")
         }
         if let tab = route.tab, tab.shownStore === route.source { tab.showPlace(target) }
-        target.reopenMovedTabs(moved, at: path)
+        let left = Set(model?.facts.agentsLeft ?? [])
+        target.reopenMovedTabs(moved, at: path, withoutSessionsOf: left)
         // Its Backlog tasks follow it; the agent that asked for it hears from it by its id, which the move kept.
         route.tab?.noteWorkspaceMoved(
             from: route.workspace.path,
@@ -600,14 +604,16 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         guard let model, let app = places?.app else { return }
         if model.isShown {
             let ranThrough = setup == nil || setup == .passed
-            guard ranThrough, model.facts.left.isEmpty else { return }
+            guard ranThrough, !model.facts.leavesSomething else { return }
             model.onClose()
         }
         let moved = MovedWorkspace(
             workspace: model.facts.workspace,
             machine: route.to,
-            agentTabs: model.facts.agentTabs,
-            setup: setup == .passed ? model.facts.setup : nil
+            agentTabs: model.facts.continuingTabs,
+            setup: setup == .passed ? model.facts.setup : nil,
+            from: route.from,
+            agentsLeft: model.facts.agentsLeft
         )
         // The target's path as its host spells it: this Mac's disk is not asked.
         let tab = target.tabs.first { PathKey.lexical($0.workspacePath) == PathKey.lexical(path) }

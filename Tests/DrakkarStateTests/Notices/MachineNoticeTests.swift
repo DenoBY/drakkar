@@ -14,6 +14,15 @@ struct MachineNoticeTests {
                 == "2 agent tabs reopened there; each continues its conversation with your next message. "
                 + "Setup ran: uv sync."
         )
+        let without = MovedWorkspace(
+            workspace: "a",
+            machine: "dev-1",
+            agentTabs: 0,
+            setup: nil,
+            from: "This Mac",
+            agentsLeft: [.codex]
+        )
+        #expect(without.detail == "Codex conversations stayed on This Mac: Codex isn't installed there.")
         #expect(MovedWorkspace(workspace: "a", machine: "This Mac", agentTabs: 0, setup: nil).detail == nil)
         #expect(
             MovedWorkspace(workspace: "a", machine: "dev-1", agentTabs: 0, setup: "make").detail == "Setup ran: make."

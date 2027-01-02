@@ -83,7 +83,10 @@ extension HostDeletes {
         }
         // The host brought back what went before the stop.
         if let failures = ended.notRestored, !failures.isEmpty {
-            project.notice = WorkspaceRemovals.notRestored(asked.name, failures)
+            project.notice = WorkspaceRemovals.notRestored(
+                asked.name,
+                UndoneDelete(failures: failures, isWhole: false).reason
+            )
         } else {
             project.notice = .failure(
                 title: "\(asked.name) merged into \(asked.into) · not removed",

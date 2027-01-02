@@ -15,6 +15,24 @@ protocol TrashKeeperDelegate: AnyObject {
     func foldersPurged(_ folders: [URL])
 }
 
+struct TrashedGroup {
+    let record: WorkspaceGroup
+    let rootProjects: [URL]
+    let rootPreferences: ProjectPreferences
+}
+
+package struct UndoneDelete: Sendable {
+    package let failures: [RestoreFailure]
+    package let isWhole: Bool
+
+    package var reason: String {
+        failures.isEmpty
+            ? DeleteWords.projectMissing : failures.map { "\($0.record.name): \($0.reason)" }.joined(separator: " ")
+    }
+
+    package var isNotReached: Bool { !failures.isEmpty && failures.allSatisfy(\.notReached) }
+}
+
 /// Knows what Deletes put in the trash of this Mac while Undo is offered, as its host keeps it: the host's keeper of
 /// the trash purges each Delete once its Undo is over and sweeps what earlier runs left (`EngineTrash`); the window
 /// mirrors it for its notices, its Undo and its checks, and hands the host each Delete it runs itself.
@@ -34,7 +52,7 @@ final class TrashKeeper {
     struct Batch {
         var records: [TrashedWorktree]
         /// The workspace of several repositories Delete removed; Undo brings its record back.
-        var group: WorkspaceGroup?
+        var group: TrashedGroup?
         /// Its Undo is over or under way: the host purges it, or it is coming back.
         var isBusy = false
         /// Ends its Undo as the host's purge starts.
@@ -47,11 +65,11 @@ final class TrashKeeper {
 
         /// The folders Undo brings back: the trashed worktrees and the folder of a workspace of several repositories.
         var folders: [URL] {
-            records.map(\.original) + (group.map { [$0.folder] } ?? [])
+            records.map(\.original) + (group.map { [$0.record.folder] } ?? [])
         }
 
         func keepsWorkspace(at path: String) -> Bool {
-            group.map { PathKey.normalized($0.folder) == path } == true
+            group.map { PathKey.normalized($0.record.folder) == path } == true
                 || records.contains { PathKey.normalized($0.originalPath) == path }
         }
     }
@@ -84,7 +102,7 @@ final class TrashKeeper {
     ///
     /// Several removals of one Delete, such as the projects of a workspace of several repositories, share
     /// `batch`.
-    func keep(_ records: [TrashedWorktree], batch: UUID, group: WorkspaceGroup? = nil) {
+    func keep(_ records: [TrashedWorktree], batch: UUID, group: TrashedGroup? = nil) {
         guard !records.isEmpty else { return }
         let undo = undo
         know(records, batch: batch, group: group, undo: undo)
@@ -115,7 +133,7 @@ final class TrashKeeper {
         _ records: [TrashedWorktree],
         batch: UUID,
         undo: Duration = TrashKeeper.undoWindow,
-        group: WorkspaceGroup? = nil,
+        group: TrashedGroup? = nil,
         on server: HostWorkspaceDeletes? = nil
     ) {
         know(records, batch: batch, group: group, undo: undo, server: server)
@@ -125,7 +143,7 @@ final class TrashKeeper {
     private func know(
         _ records: [TrashedWorktree],
         batch: UUID,
-        group: WorkspaceGroup?,
+        group: TrashedGroup?,
         undo: Duration,
         server: HostWorkspaceDeletes? = nil
     ) {
@@ -204,7 +222,7 @@ final class TrashKeeper {
             }
             guard let held else { continue }
             let undoLeft = kept.isBusy ? nil : kept.undoEnds.map { max(.zero, $0 - .now) }
-            return HeldBranch(record: held, group: kept.group, undoLeft: undoLeft)
+            return HeldBranch(record: held, group: kept.group?.record, undoLeft: undoLeft)
         }
         return nil
     }
@@ -374,29 +392,31 @@ extension AppStore {
     ///
     /// - Returns: The worktrees that stayed in the trash, with why; `nil` when the batch is purged or
     ///   being restored already. An Undo that did not reach the machine keeps the batch, Undo offered again.
-    func undoDelete(_ batch: UUID) async -> [RestoreFailure]? {
+    func undoDelete(_ batch: UUID) async -> UndoneDelete? {
         guard let kept = workspaceTrash.trash.takeForUndo(batch) else { return nil }
-        if let group = kept.group { workspaceGroups.startRestoring(group.id) }
+        let group = kept.group?.record
+        if let group { workspaceGroups.startRestoring(group.id) }
         let failures = await workspaceTrash.trash.restore(kept)
         if !failures.isEmpty, failures.allSatisfy(\.notReached) {
-            if let group = kept.group { workspaceGroups.endRestoring(group.id) }
+            if let group { workspaceGroups.endRestoring(group.id) }
             workspaceTrash.trash.giveBack(batch)
-            return failures
+            return UndoneDelete(failures: failures, isWhole: false)
         }
-        if let group = kept.group { await workspaceGroups.restoreGroup(group) }
+        var isWhole = failures.isEmpty
+        if let trashed = kept.group, await workspaceGroups.restoreGroup(trashed) == false { isWhole = false }
         // A project of a folder of several repositories is read by a member store, which no window shows.
         let readers = Set(kept.records.map(\.projectRoot)).flatMap { root in
             appWindows.stores(at: URL(filePath: root, directoryHint: .isDirectory))
         }
-        await showRestored(batch, in: readers, folders: kept.folders, isWhole: failures.isEmpty) {
-            guard let group = kept.group else { return }
+        await showRestored(batch, in: readers, folders: kept.folders, isWhole: isWhole) {
+            guard let group else { return }
             workspaceGroups.endRestoring(group.id)
             let folder = appWindows.project(at: group.root)
             // The row of a root that is a repository stayed out of its list until now.
             await folder?.refreshGit()
             await folder?.groups.syncGroupModels()
         }
-        return failures
+        return UndoneDelete(failures: failures, isWhole: isWhole)
     }
 
     /// Shows what a device brought back of a Delete on this Mac or on `server`, as this window's own Undo shows it.

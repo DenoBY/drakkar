@@ -167,6 +167,8 @@ struct HostInstallIntegrationTests {
         #expect(after.installedBuilds == [build] && after.installedDigest != nil)
         #expect(before.runningBuilds.isEmpty && after.runningBuilds == [build])
         #expect(try await server.processes(of: binary(build), running: "daemon").count == 1)
+        let root = try await server.runAsRoot(ServerCheck.command(build: build).line)
+        #expect(try #require(ServerCheck(parsing: root)).runningBuilds.isEmpty)
         await remote.stop()
         await server.stop()
     }

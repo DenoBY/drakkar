@@ -214,21 +214,18 @@ extension WorkspaceRemovals {
     /// Undo on the notice of a merged child Drakkar removed, or of Clean up: brings the folders back.
     package func undoMergedRemoval(_ undo: DeleteUndo) async {
         guard let app else { return }
-        guard let failures = await app.undoDelete(undo.batch) else {
+        guard let undone = await app.undoDelete(undo.batch) else {
             delegate?.notice = .failure(
                 title: "\(undo.name) not restored",
                 detail: DeleteWords.undoOver
             )
             return
         }
-        guard !failures.isEmpty else { return }
-        delegate?.notice = Self.notRestored(undo.name, failures)
+        guard !undone.isWhole else { return }
+        delegate?.notice = Self.notRestored(undo.name, undone.reason)
     }
 
-    static func notRestored(_ name: String, _ failures: [RestoreFailure]) -> ProjectNotice {
-        .failure(
-            title: "\(name) not restored",
-            detail: failures.map { "\($0.record.name): \($0.reason)" }.joined(separator: " ")
-        )
+    static func notRestored(_ name: String, _ reason: String) -> ProjectNotice {
+        .failure(title: "\(name) not restored", detail: reason)
     }
 }

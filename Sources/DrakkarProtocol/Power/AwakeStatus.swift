@@ -47,6 +47,19 @@ package struct AwakeStatus: Codable, Hashable, Sendable {
         self.onBattery = onBattery
     }
 
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try container.decode(Bool.self, forKey: .enabled)
+        canHold = try container.decode(Bool.self, forKey: .canHold)
+        holding = try container.decode(Bool.self, forKey: .holding)
+        agents = try container.decode(Int.self, forKey: .agents)
+        runs = try container.decode(Int.self, forKey: .runs)
+        waiting = try container.decodeIfPresent(Int.self, forKey: .waiting)
+        lid = try container.decodeIfPresent(Lossy<MachineLid>.self, forKey: .lid)?.value
+        power = try container.decodeIfPresent(Lossy<MachinePower>.self, forKey: .power)?.value
+        onBattery = try container.decodeIfPresent(Bool.self, forKey: .onBattery)
+    }
+
     /// The `machine` topic's key of the status.
     package static let eventKey = "awake"
 }

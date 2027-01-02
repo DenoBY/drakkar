@@ -77,6 +77,7 @@ package struct MoveFacts: Hashable, Sendable {
     package var untracked = 0
     /// Agent tabs that reopen on the target, and sessions without a tab that go to its history.
     package var agentTabs = 0
+    package var tabsOfAgent: [AgentKind: Int] = [:]
     package var agent: AgentKind?
     package var agents: [AgentKind] = []
     package var inHistory = 0
@@ -84,6 +85,9 @@ package struct MoveFacts: Hashable, Sendable {
     package var copyFiles: [String] = []
     /// Untracked folders with a repository of their own: they stay on the source.
     package var left: [String] = []
+    package var agentsLeft: [AgentKind] = []
+    package var leavesSomething: Bool { !left.isEmpty || !agentsLeft.isEmpty }
+    package var continuingTabs: Int { agentTabs - agentsLeft.reduce(0) { $0 + (tabsOfAgent[$1] ?? 0) } }
     /// The setup the target runs after the move, `nil` for none.
     package var setup: String?
     /// The agent works: Stop and move stops it first.
@@ -348,17 +352,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
                 )
             )
         }
-        if !facts.copyFiles.isEmpty {
-            let files = facts.copyFiles.map { "`\($0)`" }.joined(separator: ", ")
-            sheet.warnings.append("Copy files \(files) go as they are — with any secrets in them.")
-        }
-        if !facts.left.isEmpty {
-            let folders = facts.left.map { "`\($0)`" }.joined(separator: ", ")
-            sheet.warnings.append(
-                "\(folders) stay\(facts.left.count == 1 ? "s" : "") on \(facts.from): a folder with a repository of "
-                    + "its own doesn't move."
-            )
-        }
+        sheet.warnings += warnings
         if let setup = facts.setup { sheet.check = ("Run setup on \(to): `\(setup)`", runSetup) }
         let primary: String
         if facts.needsPlace {
@@ -373,6 +367,27 @@ package final class MoveWorkspaceModel: MoveSheetModel {
             .init(title: "Cancel", kind: .secondary, action: .cancel),
             .init(title: primary, kind: .primary, isEnabled: facts.blocker == nil, action: .confirm),
         ]
+    }
+
+    private var warnings: [String] {
+        var warnings: [String] = []
+        if !facts.copyFiles.isEmpty {
+            let files = facts.copyFiles.map { "`\($0)`" }.joined(separator: ", ")
+            warnings.append("Copy files \(files) go as they are — with any secrets in them.")
+        }
+        if !facts.left.isEmpty {
+            let folders = facts.left.map { "`\($0)`" }.joined(separator: ", ")
+            warnings.append(
+                "\(folders) stay\(facts.left.count == 1 ? "s" : "") on \(facts.from): a folder with a repository of "
+                    + "its own doesn't move."
+            )
+        }
+        for agent in facts.agentsLeft {
+            warnings.append(
+                "\(agent.productName) conversations stay on \(facts.from): \(agent.productName) isn't installed there."
+            )
+        }
+        return warnings
     }
 
     /// `3 commits not in origin`, `in origin`, or `not pushed` for a branch without an upstream.
@@ -466,7 +481,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         sheet.steps = steps.map(item)
         // While the target's window asks "Run this setup?", the way on is there: the steps alone tell it.
         let asks = progress[.setup] == .asking
-        let tabs = facts.agentTabs
+        let tabs = facts.continuingTabs
         var note =
             "\(facts.workspace) moved to \(facts.to)."
             + (tabs == 0
@@ -475,11 +490,22 @@ package final class MoveWorkspaceModel: MoveSheetModel {
                     + "your next message.")
         if runSetup, let setup = facts.setup, progress[.setup] == .done { note += " Setup ran: \(setup)." }
         sheet.note = asks ? nil : note
-        if !facts.left.isEmpty {
+        if facts.leavesSomething {
             sheet.warnings = []
+            var reasons: [String] = []
+            var explanations: [String] = []
+            if !facts.left.isEmpty {
+                reasons.append("\(facts.left.joined(separator: ", ")) stayed on \(facts.from) with the old folder.")
+                explanations.append(
+                    "A folder with a repository of its own doesn't move; it's in the Trash of \(facts.from)."
+                )
+            }
+            for agent in facts.agentsLeft {
+                reasons.append(MovedWorkspace.conversationsStayed(of: agent, on: facts.from))
+            }
             sheet.problem = .init(
-                reason: "\(facts.left.joined(separator: ", ")) stayed on \(facts.from) with the old folder.",
-                after: "A folder with a repository of its own doesn't move; it's in the Trash of \(facts.from)."
+                reason: reasons.joined(separator: " "),
+                after: explanations.isEmpty ? nil : explanations.joined(separator: " ")
             )
         }
         let close: MoveSheet.Button.Kind = asks ? .secondary : .primary

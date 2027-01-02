@@ -45,6 +45,8 @@ struct CodexRolloutIndex {
         }
     }
 
+    var sessions: [String] { Array(bySession.keys) }
+
     func file(ofRollout id: String) -> URL? { byRollout[id] }
 
     /// Oldest first.

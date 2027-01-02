@@ -22,8 +22,6 @@ final class ScriptProcesses: Sendable {
 
     /// Runs `body` in a task of its own with the stop of its command, which ``stopAll()`` reaches.
     ///
-    /// Once that came, the stop is given stopped. A cancel of the caller cancels the task.
-    ///
     /// - Returns: What `body` returned.
     func run<Value: Sendable>(_ body: @escaping @Sendable (ProcessStop) async -> Value) async -> Value {
         let stop = ProcessStop()
@@ -38,7 +36,7 @@ final class ScriptProcesses: Sendable {
         let value = await withTaskCancellationHandler {
             await task.value
         } onCancel: {
-            task.cancel()
+            stop.stop()
         }
         let waiting = state.withLock { state -> [CheckedContinuation<Void, Never>] in
             state.running[id] = nil

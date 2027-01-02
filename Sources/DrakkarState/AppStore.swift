@@ -767,7 +767,6 @@ private struct AppStoreParts {
         workspaceGroups = AppWorkspaceGroups(
             client: machines.thisMac.client,
             services: services,
-            preferences: preferences,
             appWindows: appWindows
         )
     }

@@ -59,6 +59,7 @@ struct MoveService: CallService {
         case .estimate(let workspace, let copy):
             var (estimate, id) = try await mover.estimate(workspace: workspace, copyLines: copy)
             estimate.sessions = try await sessions.size(of: workspace, workspaceID: id)
+            estimate.agentsLeft = await sessions.agentsLeavingSessions(of: workspace)
             return .value(estimate)
         case .prepare(let id, let workspace, let copy):
             return .streamed(try await mover.prepare(id, workspace: workspace, copyLines: copy))

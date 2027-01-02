@@ -1,0 +1,3 @@
+{
+  "agent.interrupt": [{"agentID":"pane-1","sendsQueue":true},{"agentID":"pane-1","sendsQueue":false}]
+}

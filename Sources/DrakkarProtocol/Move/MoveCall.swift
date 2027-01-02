@@ -125,11 +125,13 @@ package struct MoveEstimate: Codable, Hashable, Sendable {
     package var sessions: UInt64
     /// Folders of the workspace git does not track that are repositories of their own: they would stay.
     package var left: [String]
+    package var agentsLeft: [AgentKind]?
 
-    package init(bytes: UInt64, sessions: UInt64 = 0, left: [String]) {
+    package init(bytes: UInt64, sessions: UInt64 = 0, left: [String], agentsLeft: [AgentKind]? = nil) {
         self.bytes = bytes
         self.sessions = sessions
         self.left = left
+        self.agentsLeft = agentsLeft
     }
 }
 

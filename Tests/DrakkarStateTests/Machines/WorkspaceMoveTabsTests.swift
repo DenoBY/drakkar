@@ -72,6 +72,25 @@ struct WorkspaceMoveTabsTests {
         #expect(project.activeTab === reopened.first)
     }
 
+    @Test("A tab whose conversation stayed on the old machine opens with a new one; the others go on")
+    func tabsOfAnAgentWhoseSessionsStayed() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["fix", "other"]))
+        let project = await harness.open()
+        let workspace = try #require(project.workspaces.first { $0.folderName == "fix" })
+        let other = try #require(project.workspaces.first { $0.folderName == "other" })
+        let codex = "019b57a8-3c1d-7f02-9c55-000000000001"
+        project.tabState.addTab(in: workspace.path, kind: .codex, start: .resume(sessionID: codex))
+        project.tabState.addTab(in: workspace.path, kind: .claude, start: .resume(sessionID: Self.session))
+        let moving = await project.movingSessions(of: workspace)
+        #expect(moving.inTabs == 2 && moving.tabsOfAgent[.codex] == 1)
+
+        let moved = project.closeTabsForMove(of: workspace)
+        project.reopenMovedTabs(moved, at: other.path, withoutSessionsOf: [.codex])
+        let panes = project.tabs(for: other).compactMap(\.agentPane)
+        #expect(panes.map(\.kind) == [.codex, .claude])
+        #expect(panes.first?.sessionID != codex && panes.last?.sessionID == Self.session)
+    }
+
     @Test("An agent of the workspace that works makes the move stop it first")
     func aWorkingAgentIsStoppedFirst() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix"]))

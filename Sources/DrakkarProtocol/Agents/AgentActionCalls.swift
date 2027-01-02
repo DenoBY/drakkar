@@ -12,9 +12,11 @@ package struct AgentSayParams: Codable, Hashable, Sendable {
 
 package struct AgentInterruptParams: Codable, Hashable, Sendable {
     package var agentID: String
+    package var sendsQueue: Bool?
 
-    package init(agentID: String) {
+    package init(agentID: String, sendsQueue: Bool? = nil) {
         self.agentID = agentID
+        self.sendsQueue = sendsQueue
     }
 }
 
