@@ -10,6 +10,7 @@ import DrakkarProtocol
 protocol AgentActionsEngine: AreaEngine {
     var agentActions: EngineAgentActions { get }
 
+    func turnInstant() -> ContinuousClock.Instant
     func isRemoved(_ device: HostEngine.DeviceID?) -> Bool
     func turnEntry(of agentID: String) -> AgentTurns.Entry?
     func hand(_ text: String, to agentID: String) async -> Bool
@@ -53,22 +54,27 @@ final class EngineAgentActions {
     }
 
     private struct Interruption {
-        let at = ContinuousClock.now
+        let at: ContinuousClock.Instant
         let promptedAt: Date
         var heard: [Listener]
 
-        func covers(_ next: AgentInterruption, promptedAt: Date) -> Bool {
-            let age = ContinuousClock.now - at
+        func covers(_ next: AgentInterruption, promptedAt: Date, at now: ContinuousClock.Instant) -> Bool {
+            let isTurnOfQueue = self.promptedAt != promptedAt
             return switch next.sendsQueue {
-            case true?: self.promptedAt != promptedAt || age < settlingLimit
+            case true?: now - at < (isTurnOfQueue ? retryLimit : settlingLimit)
             case false?: false
-            case nil: age < retryLimit && !heard.contains { $0.connection === next.connection }
+            case nil: now - at < (isTurnOfQueue ? relayLimit : retryLimit) && !hasHeard(next.connection)
             }
+        }
+
+        func hasHeard(_ connection: FrameConnection?) -> Bool {
+            heard.contains { $0.connection === connection }
         }
     }
 
     private static let settlingLimit = Duration.seconds(10)
     private static let retryLimit = Duration.seconds(30)
+    private static let relayLimit = Duration.seconds(3)
     private static let startLimit = Duration.seconds(60)
     private static let look = Duration.milliseconds(50)
     private static let askingLook = Duration.milliseconds(500)
@@ -165,7 +171,7 @@ final class EngineAgentActions {
                 guard !text.trimming(.whitespacesAndNewlines).isEmpty else { return .success(false) }
                 try await waitUntilReady(agentID, isStarting: isStarting, on: engine)
                 guard !Task.isCancelled else { return .failure(.cancelled) }
-                return .success(await hand(text, to: agentID, on: engine))
+                return .success(await engine.hand(text, to: agentID))
             case .queue:
                 try await waitUntilReady(agentID, isStarting: false, on: engine)
                 guard !Task.isCancelled else { return .failure(.cancelled) }
@@ -176,17 +182,12 @@ final class EngineAgentActions {
         }
     }
 
-    private func hand(
-        _ text: String,
-        to agentID: String,
-        on engine: isolated some AgentActionsEngine
-    ) async -> Bool {
-        let turn = engine.turnEntry(of: agentID)?.turn
-        guard await engine.hand(text, to: agentID) else { return false }
+    func handed(to agentID: String, during turn: AgentTurn) {
         interruptions[agentID] = nil
-        queuedDuring[agentID] = turn?.displayStatus == .working ? Self.promptDate(of: turn) : nil
-        return true
+        queuedDuring[agentID] = turn.displayStatus == .working ? Self.promptDate(of: turn) : nil
     }
+
+    func textTyped(in agentID: String) { interruptions[agentID] = nil }
 
     private static func promptDate(of turn: AgentTurn?) -> Date { turn?.hold.userPromptedAt ?? .distantPast }
 
@@ -245,9 +246,10 @@ final class EngineAgentActions {
         let entry = engine.turnEntry(of: agentID)
         guard isAsking || entry?.turn.displayStatus == .working else { return false }
         let promptedAt = Self.promptDate(of: entry?.turn)
+        let now = engine.turnInstant()
         let listener = Listener(connection: interruption.connection)
-        if interruptions[agentID]?.covers(interruption, promptedAt: promptedAt) == true {
-            interruptions[agentID]?.heard.append(listener)
+        if let past = interruptions[agentID], past.covers(interruption, promptedAt: promptedAt, at: now) {
+            if !past.hasHeard(interruption.connection) { interruptions[agentID]?.heard.append(listener) }
             return true
         }
         guard engine.typeInTerminal([Self.escape], ofAgent: agentID) else {
@@ -257,7 +259,7 @@ final class EngineAgentActions {
         let takesQueue = entry?.kind.definition?.sendsQueueOnceInterrupted == true
         let isForQueue = interruption.sendsQueue == true || queuedDuring[agentID] == promptedAt
         interruptions[agentID] =
-            takesQueue && isForQueue ? Interruption(promptedAt: promptedAt, heard: [listener]) : nil
+            takesQueue && isForQueue ? Interruption(at: now, promptedAt: promptedAt, heard: [listener]) : nil
         queuedDuring[agentID] = nil
         return true
     }

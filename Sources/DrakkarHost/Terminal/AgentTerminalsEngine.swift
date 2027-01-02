@@ -99,6 +99,7 @@ extension HostEngine: AgentTerminalsEngine {
             leavesText = leavesText || press.leavesText
         }
         guard leavesText, turnEntry(of: agentID)?.turn.displayStatus != .needsYou else { return }
+        agentActions.textTyped(in: agentID)
         queueText(ofAgent: agentID)
     }
 }

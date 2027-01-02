@@ -14,7 +14,9 @@ extension HostEngine {
             isFromUser: true
         )
         guard let courier = adapters[followedAgent(of: agentID)]?.courier(to: recipient) else { return false }
-        return await courier(text)
+        guard await courier(text) else { return false }
+        agentActions.handed(to: agentID, during: turn)
+        return true
     }
 
     func sendQueue(ofAgent agentID: String) async throws(HostError) -> Bool {

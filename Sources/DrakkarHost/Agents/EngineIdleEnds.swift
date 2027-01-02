@@ -288,6 +288,7 @@ extension HostEngine: IdleEndsEngine {
             await self.isolated {
                 $0.idleEnds.take(view, from: origin, on: $0)
                 $0.pendingAsks.take(view)
+                if view.hasUnsentText { $0.agentActions.textTyped(in: view.agentID) }
             }
         }
     }
