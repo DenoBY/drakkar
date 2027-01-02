@@ -4,6 +4,8 @@ import DrakkarProtocol
 ///
 /// It gives way to a newer daemon and stops. The host inside the app has none, and refuses both calls.
 package protocol HostDaemonControl: Sendable {
+    func isTakingOver(_ pid: Int32) async -> Bool
+
     /// Lets go of what a newer daemon takes over, the daemon's socket and hook port, and stops taking
     /// connections; sessions keep running.
     ///

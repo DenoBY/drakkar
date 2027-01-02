@@ -23,7 +23,8 @@ extension HostEngine {
     package enum Peer: Sendable, Hashable {
         /// The window of the app the engine runs in.
         case window
-        /// Any process of the user: a Mac over ssh, or one of the machine's own.
+        case stranger(pid: Int32)
+        /// A Mac over ssh, or a daemon.
         case socket
         /// A Mac over ssh that proved its key, until this connection ends.
         case provenWindow(SigningPublicKey)
@@ -36,7 +37,7 @@ extension HostEngine {
         /// Whether agents wait for an answer from it: the others show the asks, but the user has the terminal there.
         var holdsAsks: Bool {
             switch self {
-            case .window, .socket, .provenWindow: false
+            case .window, .stranger, .socket, .provenWindow: false
             case .device: true
             #if DEBUG
                 case .responder: true
@@ -47,7 +48,7 @@ extension HostEngine {
         var mayAnswerAsks: Bool {
             switch self {
             case .window, .provenWindow, .device: true
-            case .socket: false
+            case .stranger, .socket: false
             #if DEBUG
                 case .responder: true
             #endif
@@ -58,7 +59,7 @@ extension HostEngine {
         var appliesWindowActions: Bool {
             switch self {
             case .window, .socket, .provenWindow: true
-            case .device: false
+            case .stranger, .device: false
             #if DEBUG
                 case .responder: false
             #endif
@@ -69,7 +70,11 @@ extension HostEngine {
             if case .device(let id) = self { id } else { nil }
         }
 
+        /// A daemon of an earlier build shows itself only by the socket it took, which the handover checks.
+        private static let callsOfStrangers: Set<String> = [RPCMethod.handover.name]
+
         func mayCall(_ method: String) -> Bool {
+            if case .stranger = self { return Self.callsOfStrangers.contains(method) }
             if method.prefix(while: { $0 != "." }) == DeviceCall.group { return mayCallDevices(method) }
             return device == nil || DeviceRights.calls.contains(method)
         }
@@ -80,7 +85,7 @@ extension HostEngine {
             case .window: true
             case .socket: ServerDeviceCall.proofMethods.contains(method)
             case .provenWindow: method == ServerDeviceCall.syncMethod
-            case .device: false
+            case .stranger, .device: false
             #if DEBUG
                 case .responder: false
             #endif
@@ -88,6 +93,7 @@ extension HostEngine {
         }
 
         func mayFollow(_ topics: Set<EventTopic>) -> Bool {
+            if case .stranger = self { return false }
             if topics.contains(.devices), self != .window { return false }
             return device == nil || topics.isSubset(of: DeviceRights.topics)
         }
@@ -128,7 +134,8 @@ extension HostEngine {
 
         /// A device reads the connections of others in the events: under their names it would end or read for them.
         func origin(of connection: UUID) -> String {
-            device.map { ChangeOrigin.of(device: $0.rawValue, on: connection.uuidString) } ?? connection.uuidString
+            let name = if case .stranger = self { "stranger" } else { device?.rawValue }
+            return name.map { ChangeOrigin.of(device: $0, on: connection.uuidString) } ?? connection.uuidString
         }
     }
 }

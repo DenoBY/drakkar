@@ -44,19 +44,23 @@ package enum Proxy {
         let log = LinuxPlatform(logFile: try? folder.logFile(), process: "proxy").log
         let socket: String
         do {
-            socket = try folder.runFolder() + "/daemon.sock"
+            socket = OwnProcesses.daemonSocket(in: try folder.runFolder())
         } catch {
             log.error("proxy --stdio failed", error: error)
             return 1
         }
         guard await meetDaemon(on: socket, build: build, folder: folder, log: log) else { return 1 }
+        let own: OwnProcesses
         let descriptor: Int32
         do {
+            own = try folder.ownProcesses()
+            try own.enroll()
             descriptor = try UnixSocket.dial(socket).descriptor
         } catch {
             log.error("proxy --stdio failed", error: error)
             return 1
         }
+        defer { own.leave() }
         await Relay.run(socket: descriptor)
         return 0
     }

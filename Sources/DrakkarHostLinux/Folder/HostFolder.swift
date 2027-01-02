@@ -165,6 +165,12 @@ package struct HostFolder: Sendable {
         return devices
     }
 
+    func ownProcesses() throws(HostFolderError) -> OwnProcesses {
+        let processes = try machineFolder() + "/processes"
+        try Self.makeDirectory(processes)
+        return OwnProcesses(folder: processes, run: try runFolder())
+    }
+
     package func givenFilesFolder() throws(HostFolderError) -> String {
         let files = try machineFolder() + "/files"
         try Self.makeDirectory(files)
