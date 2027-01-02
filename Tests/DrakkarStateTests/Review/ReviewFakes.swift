@@ -259,7 +259,9 @@ final class ReviewGit: GitClient, Sendable {
         if case .stage(let stage) = revision, let blobs = state.withLock({ $0.stageBlobs[stage] }) {
             return blobs[path]
         }
-        if case .ref(let hash) = revision, state.withLock({ $0.goneAtCommit.contains("\(hash):\(path)") }) { return nil }
+        if case .ref(let hash) = revision, state.withLock({ $0.goneAtCommit.contains("\(hash):\(path)") }) {
+            return nil
+        }
         if case .ref(let hash) = revision, let text = state.withLock({ $0.commitFiles["\(hash):\(path)"] }) {
             return Data(text.utf8)
         }

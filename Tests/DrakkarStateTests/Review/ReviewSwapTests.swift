@@ -223,7 +223,13 @@ struct ReviewSwapTests {
     }
 
     private func note(_ opened: Opened, on path: String = "bookmarks/app.py") {
-        opened.review.notebook.addNote(path: path, line: 2, onRemovedLine: false, code: "new", text: "Quote the commas.")
+        opened.review.notebook.addNote(
+            path: path,
+            line: 2,
+            onRemovedLine: false,
+            code: "new",
+            text: "Quote the commas."
+        )
     }
 
     enum Ending: CaseIterable {
