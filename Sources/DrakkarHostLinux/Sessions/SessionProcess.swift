@@ -50,8 +50,10 @@ package enum SessionProcess {
         let platform = LinuxPlatform(logFile: try? folder.logFile(), process: "session")
         let log = platform.log
         let socket: String
+        let own: OwnProcesses
         do {
             socket = try folder.runFolder() + "/sessions/\(id).sock"
+            own = try folder.ownProcesses()
         } catch {
             log.error("session \(id) failed", error: error)
             return 1
@@ -89,7 +91,7 @@ package enum SessionProcess {
         unlink(draft)
         let server: UnixSocketServer
         do {
-            server = try await UnixSocketServer.listen(at: draft)
+            server = try await UnixSocketServer.listen(at: draft, knowing: own.mayReachSessions)
         } catch {
             log.error("session \(id) failed", error: error)
             kill(-programPid, SIGHUP)
@@ -113,9 +115,7 @@ package enum SessionProcess {
         )
         let answers = SessionAnswers(hello: hello, session: session, pty: pty, programPid: programPid)
         Task {
-            for await transport in server.connections {
-                await answers.serve(transport)
-            }
+            await answers.serveDaemons(of: server, log: log)
         }
         // Closing the session's pane ends its program with SIGHUP, as a terminal's would.
         Signals.handle([SIGHUP, SIGTERM, SIGINT]) { number in _ = kill(-programPid, number) }
@@ -179,6 +179,20 @@ actor SessionAnswers {
         self.session = session
         self.pty = pty
         self.programPid = programPid
+    }
+
+    func serveDaemons(of server: UnixSocketServer, log: DrakkarLog) async {
+        var lastRefused: Int32?
+        for await transport in server.connections {
+            if transport.isKnown {
+                await serve(transport)
+                continue
+            }
+            await transport.close()
+            guard transport.peer != lastRefused else { continue }
+            lastRefused = transport.peer
+            log.error("Session \(hello.id) refused process \(transport.peer): it is not the daemon.")
+        }
     }
 
     func serve(_ transport: any HostTransport) async {

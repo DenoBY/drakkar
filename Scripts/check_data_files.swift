@@ -811,6 +811,7 @@ let otherWriters: [String: String] = [
     "DrakkarHost/Workspaces/WorktreeTrash.swift": "the records of the trash",
     "DrakkarHostLinux/Daemon/DaemonLauncher.swift": "the unit of systemd",
     "DrakkarHostLinux/Daemon/VersionCleanup.swift": "marks of the builds in use, 24 hours",
+    "DrakkarHostLinux/Process/OwnProcesses.swift": "an empty file for each process, while it runs",
     "DrakkarHostLinux/Folder/FreedesktopTrash.swift": "the trash of the desktop",
     "DrakkarHostLinux/Process/SpawnRunner.swift": "a script of one run",
     "DrakkarLocalFiles/AtomicFile.swift": "writes for others",

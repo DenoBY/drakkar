@@ -28,7 +28,9 @@ import DrakkarProtocol
 package actor HostDaemon: HostDaemonControl {
     private let folder: HostFolder
     private let socketPath: String
+    private let run: String
     private let lockPath: String
+    private let own: OwnProcesses
     private let log: DrakkarLog
     private let sessions: SessionSupervisor
     private let pastes: PastedFiles?
@@ -48,9 +50,17 @@ package actor HostDaemon: HostDaemonControl {
 
     /// Makes the daemon of `folder`, its sockets in `run`; `endProcess` ends the process with its status: libc's
     /// `exit`, or a test's record of it.
-    init(folder: HostFolder, run: String, log: DrakkarLog, endProcess: @escaping @Sendable (Int32) async -> Void) {
+    init(
+        folder: HostFolder,
+        run: String,
+        own: OwnProcesses,
+        log: DrakkarLog,
+        endProcess: @escaping @Sendable (Int32) async -> Void
+    ) {
         self.folder = folder
-        socketPath = run + "/daemon.sock"
+        self.run = run
+        self.own = own
+        socketPath = OwnProcesses.daemonSocket(in: run)
         lockPath = run + "/daemon.lock"
         self.log = log
         self.endProcess = endProcess
@@ -102,11 +112,14 @@ package actor HostDaemon: HostDaemonControl {
         let platform = LinuxPlatform(logFile: try? folder.logFile(), process: "daemon")
         let log = platform.log
         let run: String
+        let own: OwnProcesses
         let hostId: HostID
         let state: String
         let lock: Int32
         do {
             run = try folder.runFolder()
+            own = try folder.ownProcesses()
+            try own.enroll()
             hostId = try await folder.hostID()
             state = try folder.subfolder("state")
             lock = try await HostFolder.lockWithoutBlocking(run + "/daemon.lock")
@@ -114,7 +127,10 @@ package actor HostDaemon: HostDaemonControl {
             log.error("The daemon failed", error: error)
             return 1
         }
-        let daemon = HostDaemon(folder: folder, run: run, log: log) { exitProcess($0) }
+        let daemon = HostDaemon(folder: folder, run: run, own: own, log: log) {
+            own.leave()
+            exitProcess($0)
+        }
         let previous: LiveDaemon?
         switch await LiveDaemon.probe(daemon.socketPath, build: build) {
         case .none:
@@ -159,7 +175,7 @@ package actor HostDaemon: HostDaemonControl {
         Signals.handle([SIGTERM, SIGINT]) { _ in Task { await daemon.terminate() } }
         log.notice("The daemon of build \(build) serves.")
         for await transport in server.connections {
-            await engine.accept(transport, from: .socket)
+            await engine.accept(transport, from: transport.isKnown ? .socket : .stranger(pid: transport.peer))
         }
         // The socket closed: the daemon gives way or stops, and ends its process once the caller has its answer.
         await daemon.serverClosed()
@@ -173,12 +189,11 @@ package actor HostDaemon: HostDaemonControl {
     ///
     /// - Returns: The server, `nil` when the daemon cannot start.
     private func listen(build: String, after previous: LiveDaemon?) async -> UnixSocketServer? {
-        let draft = socketPath.dropLast("daemon.sock".count) + "daemon.\(getpid()).sock"
-        let draftPath = String(draft)
+        let draftPath = OwnProcesses.draftSocket(of: getpid(), in: run)
         unlink(draftPath)
         let server: UnixSocketServer
         do {
-            server = try await UnixSocketServer.listen(at: draftPath)
+            server = try await UnixSocketServer.listen(at: draftPath, knowing: own.includes)
         } catch {
             log.error("The daemon failed", error: error)
             return nil
@@ -268,6 +283,8 @@ package actor HostDaemon: HostDaemonControl {
     }
 
     // MARK: - HostDaemonControl
+
+    package func isTakingOver(_ pid: Int32) -> Bool { own.isTakingOver(pid) }
 
     package func handOver(to build: String) async throws(HostError) {
         guard !stopping else { throw .refused(.stopping) }

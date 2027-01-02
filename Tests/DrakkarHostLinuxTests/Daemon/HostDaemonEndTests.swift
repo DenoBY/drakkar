@@ -30,9 +30,11 @@ struct HostDaemonEndTests {
             connections: store
         )
         let (ends, end) = AsyncStream.makeStream(of: (status: Int32, serverGone: Bool).self)
+        let folder = HostFolder(home: temp.url.path(percentEncoded: false))
         let daemon = HostDaemon(
-            folder: HostFolder(home: temp.url.path(percentEncoded: false)),
+            folder: folder,
             run: try temp.folder("run").path(percentEncoded: false),
+            own: try folder.ownProcesses(),
             log: DrakkarLog.silent
         ) { status in
             let gone = server.pid.map { kill($0, 0) == -1 && errno == ESRCH }

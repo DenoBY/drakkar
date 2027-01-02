@@ -29,8 +29,11 @@ package struct NoProgramRunner: ProcessRunner {
 }
 
 package struct StayingDaemon: HostDaemonControl {
+    package static let newerDaemon: Int32 = 7
+
     package init() {}
 
+    package func isTakingOver(_ pid: Int32) async -> Bool { pid == Self.newerDaemon }
     package func handOver(to build: String) async throws(HostError) {}
     package func shutDown(endingSessions: Bool) async throws(HostError) {}
     package func exit() async {}

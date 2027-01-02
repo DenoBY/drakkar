@@ -18,10 +18,15 @@ import Synchronization
 /// the peer, and the host always reads what comes.
 package final class SocketTransport: HostTransport {
     package let incoming: AsyncStream<[UInt8]>
+    let peer: Int32
+    /// Told as the process connects: later its pid may be another's.
+    let isKnown: Bool
     private let channel: any Channel
 
-    fileprivate init(incoming: AsyncStream<[UInt8]>, channel: any Channel) {
+    fileprivate init(incoming: AsyncStream<[UInt8]>, peer: Int32, isKnown: Bool, channel: any Channel) {
         self.incoming = incoming
+        self.peer = peer
+        self.isKnown = isKnown
         self.channel = channel
     }
 
@@ -45,7 +50,7 @@ package final class SocketTransport: HostTransport {
                 }
                 .withConnectedSocket(descriptor)
                 .get()
-            return (SocketTransport(incoming: incoming, channel: channel), peer)
+            return (SocketTransport(incoming: incoming, peer: peer.pid, isKnown: true, channel: channel), peer)
         } catch {
             // Only a channel never made leaves the descriptor here; closing one NIO closed could close another's.
             if !adopted.isRaised { POSIX.closeDescriptor(descriptor) }
@@ -88,7 +93,10 @@ package final class UnixSocketServer: Sendable {
     ///
     /// - Returns: The server.
     /// - Throws: `UnixSocketError.failed` when the socket cannot be bound.
-    package static func listen(at path: String) async throws(UnixSocketError) -> UnixSocketServer {
+    package static func listen(
+        at path: String,
+        knowing knows: @escaping @Sendable (_ pid: Int32) -> Bool = { _ in false }
+    ) async throws(UnixSocketError) -> UnixSocketServer {
         guard path.utf8.count <= HostFolder.socketPathLimit else { throw .tooLong }
         let (connections, accepted) = AsyncStream.makeStream(of: SocketTransport.self)
         let channel: any Channel
@@ -97,10 +105,17 @@ package final class UnixSocketServer: Sendable {
                 .serverChannelOption(.backlog, value: 128)
                 .childChannelOption(.allowRemoteHalfClosure, value: true)
                 .childChannelInitializer { channel in
-                    channel.eventLoop.makeCompletedFuture {
+                    PeerCredentials.ofPeer(on: channel).flatMapThrowing { peer in
                         let (incoming, continuation) = AsyncStream.makeStream(of: [UInt8].self)
                         try channel.pipeline.syncOperations.addHandler(IncomingBytes(continuation: continuation))
-                        accepted.yield(SocketTransport(incoming: incoming, channel: channel))
+                        accepted.yield(
+                            SocketTransport(
+                                incoming: incoming,
+                                peer: peer.pid,
+                                isKnown: knows(peer.pid),
+                                channel: channel
+                            )
+                        )
                     }
                 }
                 .bind(unixDomainSocketPath: path)
@@ -121,6 +136,15 @@ package final class UnixSocketServer: Sendable {
     /// replaces or removes it (`removeSocket(_:ifStill:)`).
     package func close() async {
         try? await channel.close().get()
+    }
+}
+
+extension PeerCredentials {
+    fileprivate static func ofPeer(on channel: any Channel) -> EventLoopFuture<PeerCredentials> {
+        guard let options = channel as? any SocketOptionProvider else {
+            return channel.eventLoop.makeFailedFuture(ChannelError.operationUnsupported)
+        }
+        return options.unsafeGetSocketOption(level: .socket, name: NIOBSDSocket.Option(rawValue: SO_PEERCRED))
     }
 }
 

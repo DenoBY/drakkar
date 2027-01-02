@@ -24,6 +24,7 @@ enum ServerCodexScenario {
             "Sources/DrakkarHost/Move/SessionMover.swift",
             "Sources/DrakkarHost/Codex/Headless/",
             "Sources/DrakkarHostLinux/Codex/",
+            "Sources/DrakkarHostLinux/Process/OwnProcesses.swift",
             "Sources/DrakkarModel/Agents/AgentServerSetup.swift",
             "Sources/DrakkarState/MachineScreens/AgentSignInModel.swift",
             "Sources/DrakkarUI/Machines/AgentSignInView.swift",
@@ -36,7 +37,8 @@ enum ServerCodexScenario {
         summary:
             "Codex and Claude on a Docker server: Requirements offers both, each has its sign-in; OpenAI refuses the "
             + "server and Try again gets a code, which signs in by itself once entered; the server's page has a line for "
-            + "each, and an expired Codex sign-in leaves the server online; a tab of Codex there asks about the folder, "
+            + "each, and an expired Codex sign-in leaves the server online; another program there gets nothing from "
+            + "Drakkar's sockets; a tab of Codex there asks about the folder, "
             + "tells its status, and goes on after the link was lost; a workspace of this Mac moves there with its Codex, "
             + "which goes on with the same session; an automation of Codex there asks in the Inbox, "
             + "goes on in a terminal and by an answer; Ask and Scratch offer Codex there",
@@ -162,6 +164,79 @@ enum ServerCodexScenario {
 
     // MARK: - A tab there
 
+    private static func refuseStrangers(on server: ScenarioServer, s: ScenarioContext) async throws {
+        let client = try s.found(s.app.store.machines.link(of: server.name)?.client, "the client of \(server.name)")
+        var session: TerminalSessionID?
+        try await s.step("A shell runs on \(server.name)", within: .seconds(20)) {
+            let opened = try await client.call(
+                .terminalOpen,
+                TerminalOpenParams(
+                    cwd: nil,
+                    command: ["/bin/sh"],
+                    environment: [:],
+                    size: TerminalSize(cols: 80, rows: 24)
+                )
+            )
+            if case .session(let id) = opened { session = id }
+        } expect: {
+            _ = try s.found(session, "its session")
+        }
+        let id = try s.found(session, "its session")
+        var told = ""
+        try await s.step("Another program there calls Drakkar and the shell", within: .seconds(20)) {
+            let script = Data(stranger.utf8).base64EncodedString()
+            told = try await server.run(
+                "echo '\(script)' | base64 -d > stranger.py"
+                    + " && python3 stranger.py ~/.drakkar-host/machines/*/run \(id.rawValue)"
+            )
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(
+                told.split(separator: "\n").map(String.init),
+                ["host.initialize answered", "power.status -32007", "session.hello closed"],
+                "the answers"
+            )
+        }
+        try await s.step("The shell ends, and the log told of the refusal", within: .seconds(20)) {
+            _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: id))
+            told = try await server.run("grep -c 'not one of Drakkar' ~/.drakkar-host/logs/drakkar-host.log")
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(told, "1", "its lines in the log")
+        }
+    }
+
+    private static let stranger = """
+        import json, socket, struct, sys
+        run, session = sys.argv[1:]
+        client = {"kind": "mac", "id": "stranger", "name": "stranger"}
+        hello = {"protocolVersion": 1, "build": "stranger", "client": client, "capabilities": [],
+                 "connection": "00000000-0000-4000-8000-000000000001"}
+        def read(stream, count):
+            data = stream.read(count)
+            if len(data) < count: sys.exit("the connection ended in a frame")
+            return data
+        def call(connection, stream, number, method, params):
+            body = json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}).encode()
+            try: connection.sendall(struct.pack(">IB", len(body) + 1, 1) + body)
+            except BrokenPipeError: return print(method, "closed")
+            while True:
+                try: head = stream.read(5)
+                except ConnectionResetError: head = b""
+                if not head: return print(method, "closed")
+                length, kind = struct.unpack(">IB", head)
+                answer = read(stream, length - 1)
+                if kind == 1 and json.loads(answer).get("id") == number:
+                    return print(method, json.loads(answer).get("error", {}).get("code", "answered"))
+        def connect(path):
+            connection = socket.socket(socket.AF_UNIX)
+            connection.settimeout(10)
+            connection.connect(path)
+            return connection, connection.makefile("rb")
+        host = connect(run + "/daemon.sock")
+        call(*host, 1, "host.initialize", hello)
+        call(*host, 2, "power.status", {})
+        call(*connect(run + "/sessions/" + session + ".sock"), 1, "session.hello", {"sessionProtocolVersion": 1})
+        """
+
     private static func work(on server: ScenarioServer, s: ScenarioContext) async throws {
         let store = s.app.store
         let repo = try await s.prepare("sundial on this Mac") { try await s.disk.makeRepository("sundial") }
@@ -188,6 +263,7 @@ enum ServerCodexScenario {
             let place = ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory))
             store.knownProjects.addPlace(place, toProjectAt: repo)
         }
+        try await refuseStrangers(on: server, s: s)
         let project = try s.ui.project(at: repo)
         try await CodexTabScenario.waitUntilFound(.codex, s: s)
         try await s.step("Click + of the tab strip", within: .seconds(30)) {

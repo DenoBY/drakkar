@@ -383,15 +383,13 @@ package actor HostEngine {
         }
         if method == RPCMethod.initialize.name { return introduce(client, id, message, from: key) }
         guard client.isIntroduced, client.peer.mayCall(method) else {
+            tellRefused(method, from: key)
             send(RPCFailure(id: id, error: RPCErrorObject(.unauthorized)), on: client.connection)
             return
         }
         switch method {
         case RPCMethod.handover.name:
-            stop(id, message, on: client.connection) { (daemon, params: HandoverParams) async throws(HostError) in
-                try await daemon.handOver(to: params.build)
-            }
-            return
+            return handOver(id, message, of: client, from: key)
         case RPCMethod.shutdown.name:
             stop(id, message, on: client.connection) { (daemon, params: HostShutdownParams) async throws(HostError) in
                 try await daemon.shutDown(endingSessions: params.endingSessions)
@@ -976,6 +974,27 @@ extension HostEngine {
     }
 }
 
+extension HostEngine {
+    private func handOver(_ id: RequestID, _ message: [UInt8], of client: Client, from key: ObjectIdentifier) {
+        stop(id, message, on: client.connection) { (daemon, params: HandoverParams) async throws(HostError) in
+            if case .stranger(let pid) = client.peer, await !daemon.isTakingOver(pid) {
+                await self.tellRefused(RPCMethod.handover.name, from: key)
+                throw .unauthorized
+            }
+            try await daemon.handOver(to: params.build)
+        }
+    }
+
+    private func tellRefused(_ method: String, from key: ObjectIdentifier) {
+        guard let client = clients[key], case .stranger(let pid) = client.peer, !client.isRefusalTold else { return }
+        clients[key]?.isRefusalTold = true
+        platform.log.error(
+            "Refused process \(pid) on this machine: it is not one of Drakkar's.",
+            detail: String(method.prefix(64))
+        )
+    }
+}
+
 private struct Client {
     let connection: FrameConnection
     var peer: HostEngine.Peer
@@ -984,6 +1003,7 @@ private struct Client {
     var challenge: Challenge?
     /// Whether the client made the handshake, which every other call waits for.
     var isIntroduced = false
+    var isRefusalTold = false
     /// Who the client said it is in the handshake.
     var info: ClientInfo?
     /// The connection the client named in the handshake: the origin of its changes.
