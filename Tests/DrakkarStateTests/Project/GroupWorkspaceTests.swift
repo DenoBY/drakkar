@@ -763,6 +763,60 @@ struct GroupWorkspaceTests {
         #expect(try groupModel(in: root).record.groupID == group.id)
     }
 
+    private struct DeletedGroup {
+        let disk: DiskWorkspaces
+        let root: ProjectStore
+        let review: ReviewStore
+        let group: WorkspaceGroup
+        let undo: DeleteUndo
+    }
+
+    private func deletedGroup() async throws -> DeletedGroup {
+        let (disk, root) = try await plainRoot()
+        await root.creations.newWorkspace(request(disk, ["api", "web"], in: "ivroshe"))
+        let group = try #require(disk.app.workspaceGroups.all.first)
+        for member in root.members { await member.refreshGit() }
+        let review = disk.center.store(for: root)
+        let facts = try #require(try await review.groupFinish.groupDeleteFacts(of: try groupModel(in: root)))
+        await review.groupFinish.runGroupDelete(facts, choice: facts.defaultChoice)
+        guard case .deleted(_, _, _, _, let undo?) = review.notice else {
+            throw CocoaError(.featureUnsupported)
+        }
+        return DeletedGroup(disk: disk, root: root, review: review, group: group, undo: undo)
+    }
+
+    @Test("Undo leaves out of the folder the root's other projects, also once the root is closed")
+    func undoAfterTheRootClosed() async throws {
+        let deleted = try await deletedGroup()
+        let (disk, group, undo) = (deleted.disk, deleted.group, deleted.undo)
+        disk.app.appWindows.closeProject(deleted.root)
+        let undone = try #require(await disk.app.undoDelete(undo.batch))
+        #expect(undone.isWhole)
+        #expect(disk.exists(group.folder.appending(path: "compose.yml")))
+        #expect(!disk.exists(group.folder.appending(path: "docs")))
+    }
+
+    @Test("Undo of a workspace a project of which is gone is not whole, and says so")
+    func undoWithoutAProject() async throws {
+        let deleted = try await deletedGroup()
+        let (disk, review, undo) = (deleted.disk, deleted.review, deleted.undo)
+        let trash = disk.app.trash
+        let kept = try #require(trash.takeForUndo(undo.batch))
+        trash.finishUndo(undo.batch)
+        let web = kept.records.filter { URL(filePath: $0.projectRoot).lastPathComponent == "web" }
+        #expect(web.count == 1)
+        trash.keepElsewhere(web, batch: undo.batch, group: kept.group)
+
+        await review.finish.undoDelete(undo)
+        guard case .failure(_, let detail)? = review.notice else {
+            Issue.record("expected why it is not whole, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(detail == DeleteWords.projectMissing)
+        #expect(disk.app.workspaceGroups.all.isEmpty)
+        #expect(try disk.exists(#require(deleted.group.members.first { $0.project.lastPathComponent == "web" }).worktree))
+    }
+
     @Test("A project's branch that stays makes the Delete partial: the notice says why and offers Undo")
     func deleteKeepsAnUnmergedBranch() async throws {
         let (disk, root) = try await plainRoot()

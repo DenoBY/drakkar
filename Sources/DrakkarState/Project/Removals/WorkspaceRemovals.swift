@@ -15,7 +15,7 @@ protocol WorkspaceRemovalsApp: AnyObject {
     var allModels: [ProjectModel] { get }
     /// What is kept about each project.
     var preferencesApp: any SavedPreferencesApp { get }
-    func undoDelete(_ batch: UUID) async -> [RestoreFailure]?
+    func undoDelete(_ batch: UUID) async -> UndoneDelete?
     /// The edits a removal would lose.
     var deletesApp: any ProjectDeletesApp { get }
 }

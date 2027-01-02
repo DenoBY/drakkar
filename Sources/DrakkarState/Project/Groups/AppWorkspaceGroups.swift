@@ -26,21 +26,18 @@ package final class AppWorkspaceGroups {
     /// How many names of ``reservedWorkspaceNames`` were given back.
     @ObservationIgnored var releasedWorkspaceNames = 0
     @ObservationIgnored let services: StoreServices
-    /// What is kept about each project: the files a restored workspace takes from its root.
-    @ObservationIgnored let preferences: Preferences
     /// The open projects and every store.
     @ObservationIgnored let appWindows: AppWindows
 
     private static let log = DrakkarLog(.app)
     private static let groupLog = DrakkarLog(.workspaces)
 
-    init(client: HostClient, services: StoreServices, preferences: Preferences, appWindows: AppWindows) {
+    init(client: HostClient, services: StoreServices, appWindows: AppWindows) {
         let storageLog = DrakkarLog(.storage)
         records = HostWorkspaceGroups(client: client) { method, error in
             storageLog.error("A call of the workspace groups failed", error: error, context: method)
         }
         self.services = services
-        self.preferences = preferences
         self.appWindows = appWindows
     }
 
@@ -114,7 +111,8 @@ package final class AppWorkspaceGroups {
     ///
     /// Only a whole one comes back: a member that stayed in the trash, or was erased instead, leaves the
     /// others ordinary workspaces of their projects, as a rolled back creation does.
-    func restoreGroup(_ group: WorkspaceGroup) async {
+    func restoreGroup(_ trashed: TrashedGroup) async -> Bool? {
+        let group = trashed.record
         var present: [WorkspaceGroup.Member] = []
         var isKnown = true
         for member in group.members {
@@ -127,15 +125,16 @@ package final class AppWorkspaceGroups {
         guard present.count == group.members.count else {
             // Without knowing where every member is, none of them leaves the workspace.
             guard isKnown else {
-                return Self.groupLog.error("Restoring a workspace of several repositories failed: not connected")
+                Self.groupLog.error("Restoring a workspace of several repositories failed: not connected")
+                return nil
             }
             for member in present { await clearGroupID(of: member.worktree) }
-            return
+            return false
         }
         // The location holds `<root key>/<name>`.
         let location = group.folder.deletingLastPathComponent().deletingLastPathComponent()
-        let leaving = workspaceGroupProjects(of: group.root) + [location]
-        let preferences = self.preferences.preferences(for: group.root)
+        let leaving = trashed.rootProjects + [location]
+        let preferences = trashed.rootPreferences
         // Before the links, as at creation: what the folder takes as its own must not land in a link.
         if group.member(of: group.root) == nil {
             _ = await services.worktrees.provideRootFiles(
@@ -162,14 +161,7 @@ package final class AppWorkspaceGroups {
             Self.groupLog.error("Linking the root's files failed", error: error)
         }
         keepGroup(group)
-    }
-
-    /// Every project of the open folder of several repositories at `root`; only the members when it is
-    /// not open.
-    private func workspaceGroupProjects(of root: URL) -> [URL] {
-        let key = PathKey.normalized(root)
-        let store = appWindows.projects.first { PathKey.normalized($0.project.root) == key }
-        return store?.repository.projects.map(\.path) ?? workspaceGroups(of: root).flatMap { $0.members.map(\.project) }
+        return true
     }
 
     /// Makes a worktree that stays after its workspace of several repositories went an ordinary workspace

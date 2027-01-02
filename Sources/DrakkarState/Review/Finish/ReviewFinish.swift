@@ -174,7 +174,7 @@ protocol ReviewFinishApp: AnyObject {
     var preferencesFlush: any ReviewPreferencesFlush { get }
     var toldDialogs: any ReviewToldDialogs { get }
     func stopSetup(at path: URL) async
-    func undoDelete(_ batch: UUID) async -> [RestoreFailure]?
+    func undoDelete(_ batch: UUID) async -> UndoneDelete?
 }
 
 extension AppStore: ReviewFinishApp {
