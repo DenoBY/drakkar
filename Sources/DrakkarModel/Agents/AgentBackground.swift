@@ -229,6 +229,8 @@ package struct AgentBackground: Sendable, Hashable {
         return fresh
     }
 
+    func outlivesTurn(_ id: String) -> Bool { agentsOutlivingTurn.contains(id) }
+
     package var countedAgents: Set<String> { workingAgents.union(unlistedAgentsSincePrompt) }
 
     private var countedTasks: [String: BackgroundTaskKind] {

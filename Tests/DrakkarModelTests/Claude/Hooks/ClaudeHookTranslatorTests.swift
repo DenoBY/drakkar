@@ -589,4 +589,19 @@ struct SessionCronTranslatorTests {
         #expect(try told("PreToolUse", "Bash", "git worktree list && git add .") == nil)
         #expect(try told("PreToolUse", "Monitor", add) == nil)
     }
+
+    @Test func foldersOfEditsAndCommandsAreToldAndThoseOfReadsAreNot() throws {
+        let translator = Translator()
+        func told(_ name: String, _ tool: String, _ input: String) throws -> [String]? {
+            let fields = #""tool_name":"\#(tool)","tool_input":{\#(input)}"#
+            return try translator.translate(Self.hook(name, fields))?.workFolders
+        }
+        let file = #""file_path":"/p/app-5/Sources/a.swift""#
+        #expect(try told("PostToolUse", "Edit", file) == ["/p/app-5/Sources"])
+        #expect(try told("PostToolUse", "NotebookEdit", #""notebook_path":"/p/app-5/a.ipynb""#) == ["/p/app-5"])
+        #expect(try told("PreToolUse", "Edit", file) == nil)
+        #expect(try told("PostToolUse", "Read", file) == nil)
+        #expect(try told("PreToolUse", "Bash", #""command":"cd /p/app-5 && make""#) == ["/p/app-5"])
+        #expect(try told("PreToolUse", "Bash", #""command":"git -C /p/app-5 status""#) == nil)
+    }
 }

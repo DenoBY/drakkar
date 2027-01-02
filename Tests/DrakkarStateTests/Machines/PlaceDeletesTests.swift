@@ -101,14 +101,13 @@ struct PlaceDeletesTests {
 
         // The server is gone: its Undo does not reach it, and is offered again.
         await server.client.disconnect()
-        let failures = try #require(await harness.store.undoDelete(onServer))
-        #expect(!failures.isEmpty)
-        #expect(failures.allSatisfy { $0.notReached })
+        let undone = try #require(await harness.store.undoDelete(onServer))
+        #expect(undone.isNotReached && !undone.isWhole)
         #expect(trash.holds(onServer))
 
         // This Mac's host answers its own: the record is unknown there, which is no failure to reach it.
         let mac = try #require(await harness.store.undoDelete(onMac))
-        #expect(!mac.isEmpty)
-        #expect(!mac.contains { $0.notReached })
+        #expect(!mac.failures.isEmpty)
+        #expect(!mac.failures.contains { $0.notReached })
     }
 }

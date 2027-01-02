@@ -25,7 +25,7 @@ enum ReviewTreeMenu {
     ) -> [MenuEntry] {
         let files = store.files(in: scope)
         guard let first = files.first else { return [] }
-        if store.shownCommit != nil { return commitEntries(scope, store: store, links: links, keymap: keymap) }
+        if store.comparison.isReadOnly { return readOnlyEntries(scope, store: store, links: links, keymap: keymap) }
         let untracked = ReviewFileActions.untracked(files)
         var rollback = rollbackItem(scope, store: store, files: files)
         if let rollbackRefusal {
@@ -77,9 +77,9 @@ enum ReviewTreeMenu {
         return entries
     }
 
-    /// The menu of a row of a commit shown, read-only as the Git log's files are: Copy path and Copy @path; the file
-    /// may be gone since the commit, so there is no Reveal in Finder.
-    private static func commitEntries(
+    /// The menu of a row of a commit or another branch shown, read-only as the Git log's files are: Copy path and Copy
+    /// @path; the folder may not have the file, so there is no Reveal in Finder.
+    private static func readOnlyEntries(
         _ scope: ReviewScope,
         store: ReviewStore,
         links: Links,
@@ -102,10 +102,8 @@ enum ReviewTreeMenu {
         ]
     }
 
-    /// A tree command on the row of `scope`, from its menu or its shortcut; Rename… has no place here, and a commit
-    /// shown is only copied from.
     static func perform(_ command: TreeCommand, _ scope: ReviewScope, store: ReviewStore, window: NSWindow?) {
-        if store.shownCommit != nil, command != .copyPath, command != .copyReference { return }
+        if store.comparison.isReadOnly, command != .copyPath, command != .copyReference { return }
         if command == .delete {
             if store.files(in: scope).contains(where: { $0.kind != .deleted }) { store.beginTrash(scope) }
             return

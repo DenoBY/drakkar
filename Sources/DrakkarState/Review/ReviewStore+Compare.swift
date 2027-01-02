@@ -2,7 +2,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// The base of the `Uncommitted | vs <base>` switch: found, never stored on disk.
 extension ReviewStore {
     /// True when the counts of the target's row in the Workspaces list measure what Review shows: your
     /// branch's uncommitted changes, a workspace's work since it left the main branch.
@@ -23,8 +22,17 @@ extension ReviewStore {
             guard let base = compareBase else { return nil }
             let found = foundBase?.name == base ? foundBase?.label : nil
             let (shownBase, note) = ReviewCompareLabel.split(found, branch: base)
-            let branch = changes?.shownSlice.map { $0.facts.branch ?? name(of: target) } ?? branchName(of: target)
-            return ReviewCompareLabel(branch: branch, base: shownBase, note: note, opensBaseList: true)
+            let branch =
+                changes?.branch.flatMap { _ in changes?.folderBranch }
+                ?? changes?.shownSlice.map { $0.facts.branch ?? name(of: target) } ?? branchName(of: target)
+            let isSwapped = comparison.branch != nil
+            return ReviewCompareLabel(
+                branch: branch,
+                base: shownBase,
+                note: isSwapped ? nil : note,
+                opensBaseList: true,
+                isSwapped: isSwapped
+            )
         }
         let compared = projects.compactMap { slice in slice.compareBase.map { (slice.project.name, $0) } }
         guard let first = compared.first else { return nil }
@@ -70,6 +78,23 @@ extension ReviewStore {
         project.reviewTabs.bringForward(main)
         compare(main, .sinceBase)
         project.windowMode.showChangesPanel()
+    }
+
+    package func swapSides() {
+        guard let changes, changes.commit == nil else { return }
+        if changes.branch != nil { return leaveBranch(of: changes, for: .sinceBase) }
+        if let branch = changes.otherSide { show(branch, besides: changes) }
+    }
+
+    package var aheadOfCopy: ReviewAheadOfCopy? {
+        guard let changes, changes.comparison == .sinceBase, changes.baseAhead > 0, !changes.isLoading,
+            changes.loadError == nil, changes.files.isEmpty, changes.agentFiles.isEmpty, !isTargetMerged,
+            let label = compareLabel, label.opensBaseList
+        else { return nil }
+        return ReviewAheadOfCopy(
+            title: "\(label.branch) has nothing new.",
+            detail: "\(label.base) is \(plural(changes.baseAhead, "commit")) ahead."
+        )
     }
 
     /// The branch a copy is measured against by default: its parent's branch for a child workspace, else
@@ -133,7 +158,7 @@ extension ReviewStore {
         let slice = prefix.flatMap(slice(of:))
         // Re-check after await: the review may have moved to another copy or out of "vs"; a project's row picks
         // its base from either side.
-        guard self.target === target, prefix != nil || comparison == .sinceBase,
+        guard self.target === target, prefix != nil || comparison.comparesBranches,
             let current = prefix == nil ? compareBase : slice?.compareBase
         else { return nil }
         return ReviewBaseList(current: current, found: prefix == nil ? foundBase : slice?.foundBase, branches: branches)

@@ -269,7 +269,6 @@ extension UIProbe {
         return found
     }
 
-    /// What the "vs" side of the compare switch of the Changes panel says: `feature/payments vs main`.
     func compareText(in window: NSWindow) throws(ScenarioCheckFailure) -> String {
         let found = views(in: window).compactMap { $0 as? ReviewCompareSwitch }.first(where: UIProbe.isOnScreen)
         guard let found else {

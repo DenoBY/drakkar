@@ -201,6 +201,12 @@ struct SessionMover: Sendable {
         return total
     }
 
+    func agentsLeavingSessions(of workspace: URL) async -> [AgentKind] {
+        var leaving: [AgentKind] = []
+        for (kind, agent) in agents where await agent.leavesSessions(of: workspace) { leaving.append(kind) }
+        return leaving
+    }
+
     private static func size(of file: URL) -> UInt64 {
         var info = stat()
         guard lstat(file.path(percentEncoded: false), &info) == 0 else { return 0 }

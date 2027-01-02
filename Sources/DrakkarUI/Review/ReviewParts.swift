@@ -45,13 +45,18 @@ struct RichText {
     }
 }
 
-/// `[ Uncommitted | feature/payments vs main ▾ ]` in the Changes panel, as wide as it: what the changes are compared
-/// with; while the panel shows a commit, its chip `◦ a41c9e2 ×` in the same track instead.
+/// `[ Uncommitted | feature/payments ⇄ main ▾ ]` in the Changes panel, as wide as it: what the changes are compared
+/// with, `vs` between the names while ⇄ has no two branches to swap; while the panel shows a commit, its chip
+/// `◦ a41c9e2 ×` in the same track instead.
 package final class ReviewCompareSwitch: SegmentTrack {
     /// Uncommitted was pressed.
     var onUncommitted: (() -> Void)?
     /// The "vs" side was pressed; it opens the base list when already on, from the segment given.
     var onBase: ((NSView) -> Void)?
+    var onSwap: (() -> Void)? {
+        get { base.onSwap }
+        set { base.onSwap = newValue }
+    }
     /// The × of the commit chip was pressed.
     var onCloseCommit: (() -> Void)? {
         get { commit.onClose }
@@ -99,23 +104,17 @@ package final class ReviewCompareSwitch: SegmentTrack {
         onBase?(base)
     }
 
-    /// What the "vs" side says, `feature/payments vs main`, as the window reads it.
     package var baseText: String {
         base.text
     }
 
-    /// Shows which side is on and what the "vs" side compares: `feature/payments vs main ▾`.
-    ///
-    /// - Parameters:
-    ///   - comparison: The side that is on.
-    ///   - label: The branch, the base and whether ▾ opens the base list.
     func show(_ comparison: ReviewComparison, label: ReviewCompareLabel) {
         commit.isHidden = true
         uncommitted.isHidden = false
         base.isHidden = false
         uncommitted.isSelected = comparison == .uncommitted
-        base.isSelected = comparison == .sinceBase
-        base.setCompared(branch: label.branch, base: label.base, note: label.note, opensList: label.opensBaseList)
+        base.isSelected = comparison.comparesBranches
+        base.setCompared(label)
         base.toolTip = label.hint
         needsLayout = true
     }
@@ -138,16 +137,18 @@ package final class ReviewCompareSwitch: SegmentTrack {
         base.frame = segmentFrame(x: x, width: max(0, bounds.width - inset - x))
     }
 
-    /// A side of the switch: its words; for "vs" the branch and the base in mono around them, and a chevron when it
-    /// opens the base list.
     private final class Side: SegmentCell {
         private let title: TextLabel
-        /// The branch of the copy, before the title: it shortens first, in the middle.
         private let branch: TextLabel?
         private let base: TextLabel?
         /// Why the base is what it is, after its name: `(parent)`.
         private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
         private let chevron: IconView?
+        private let swap = ChromeButton(icon: .swap, style: .statusIcon)
+        var onSwap: (() -> Void)? {
+            get { swap.onPress }
+            set { swap.onPress = newValue }
+        }
 
         init(title text: String, compares: Bool) {
             title = TextLabel(text, font: SegmentedControl.Size.medium.font, color: Theme.Color.textBody)
@@ -157,10 +158,12 @@ package final class ReviewCompareSwitch: SegmentTrack {
                 compares
                 ? IconView(.chevronDown, size: ReviewMetrics.compareChevron, color: Theme.Color.textBody) : nil
             super.init(size: .medium, role: nil)
-            branch?.lineBreakMode = .byTruncatingMiddle
+            [branch, base].forEach { $0?.lineBreakMode = .byTruncatingMiddle }
+            swap.iconSize = ReviewMetrics.compareSwapIcon
+            swap.isHidden = true
             [branch, title, base, chevron].compactMap(\.self).forEach(addSubview)
             note.isHidden = true
-            addSubview(note)
+            [note, swap].forEach(addSubview)
         }
 
         @available(*, unavailable)
@@ -173,19 +176,24 @@ package final class ReviewCompareSwitch: SegmentTrack {
             chevron?.color = color
         }
 
-        /// The words of the side as one line: `feature/payments vs main (parent)`.
         var text: String {
             guard let branch, let base else { return title.stringValue }
             let note = self.note.isHidden ? "" : " " + self.note.stringValue
-            return branch.stringValue + title.stringValue + base.stringValue + note
+            return branch.stringValue + (swap.isHidden ? title.stringValue : " ⇄ ") + base.stringValue + note
         }
 
-        func setCompared(branch name: String, base baseName: String, note text: String?, opensList: Bool) {
-            branch?.stringValue = name
-            base?.stringValue = baseName
-            note.stringValue = text ?? ""
-            note.isHidden = text == nil
-            chevron?.isHidden = !opensList
+        func setCompared(_ label: ReviewCompareLabel) {
+            branch?.stringValue = label.sides.shown
+            base?.stringValue = label.sides.other
+            note.stringValue = label.note ?? ""
+            note.isHidden = label.note == nil
+            chevron?.isHidden = !label.opensBaseList
+            title.isHidden = label.opensBaseList
+            swap.isHidden = !label.opensBaseList
+            swap.textColor = label.isSwapped ? Theme.Color.accentText : Theme.Color.textBody
+            swap.hoverTextColor = label.isSwapped ? Theme.Color.accentTextHover : Theme.Color.textPrimary
+            swap.toolTip = label.swapHint
+            swap.setAccessibilityLabel(label.swapHint)
             needsLayout = true
         }
 
@@ -202,21 +210,29 @@ package final class ReviewCompareSwitch: SegmentTrack {
             return chrome + branch.fittingWidth + base.fittingWidth + noteWidth
         }
 
-        /// Characters the branch keeps at each end however narrow the panel: `feat…ents`; a name of up to
-        /// twice as many stays whole.
-        private static let branchKept = 4
+        /// Characters a name keeps at each end however narrow the panel: `feat…ents`; a name of up to twice as many
+        /// stays whole.
+        private static let nameKept = 4
 
-        /// The narrowest the branch gets: a few characters at each end, so it is still told apart.
-        private static func leastWidth(of branch: TextLabel) -> CGFloat {
-            max(ellipsisWidth(of: branch), branch.middleShortenedWidth(keeping: branchKept))
+        private static func widths(_ first: TextLabel, _ second: TextLabel, in room: CGFloat) -> (CGFloat, CGFloat) {
+            let (one, two) = (first.fittingWidth, second.fittingWidth)
+            guard one + two > room else { return (one, two) }
+            let half = room / 2
+            let given = one <= half ? one : two <= half ? room - two : half
+            let least = min(first.middleShortenedWidth(keeping: nameKept), one)
+            let shown = max(given, least)
+            return (shown, min(two, max(ellipsisWidth(of: second), room - shown)))
         }
 
-        /// Everything but the words that shorten: the paddings, and for "vs" its title and chevron.
+        private var middleWidth: CGFloat {
+            swap.isHidden ? title.fittingWidth : ReviewMetrics.compareSwapWidth + ReviewMetrics.compareSwapGap * 2
+        }
+
         private var chrome: CGFloat {
             let left = size.segmentPadding
             guard base != nil else { return left * 2 }
             let chevron = showsChevron ? DesignTokens.Space.s6 + ReviewMetrics.compareChevron : 0
-            return left + title.fittingWidth + chevron + ReviewMetrics.compareBaseRight
+            return left + middleWidth + chevron + ReviewMetrics.compareBaseRight
         }
 
         private static func ellipsisWidth(of label: TextLabel) -> CGFloat {
@@ -224,8 +240,6 @@ package final class ReviewCompareSwitch: SegmentTrack {
             return ceil(NSAttributedString(string: "…", attributes: attributes).size().width) + DesignTokens.Space.s4
         }
 
-        /// The words and the chevron stand in the middle; narrower than it wants to be, the note goes, the branch
-        /// shortens in the middle, then the base at its end.
         override func layout() {
             super.layout()
             let room = max(0, bounds.width - chrome)
@@ -236,15 +250,22 @@ package final class ReviewCompareSwitch: SegmentTrack {
             }
             let showsNote = !note.isHidden && room >= branch.fittingWidth + base.fittingWidth + noteWidth
             let words = room - (showsNote ? noteWidth : 0)
-            let branchLeast = Self.leastWidth(of: branch)
-            let baseWidth = min(base.fittingWidth, max(Self.ellipsisWidth(of: base), words - branchLeast))
-            let branchWidth = min(branch.fittingWidth, max(branchLeast, words - baseWidth))
+            let (branchWidth, baseWidth) = Self.widths(branch, base, in: words)
             let spare = max(0, room - branchWidth - baseWidth - (showsNote ? noteWidth : 0))
             x += spare / 2
             place(branch, x: x, height: bounds.height, width: branchWidth)
             x += branchWidth
-            place(title, x: x, height: bounds.height, width: title.fittingWidth)
-            x += title.fittingWidth
+            if swap.isHidden {
+                place(title, x: x, height: bounds.height, width: title.fittingWidth)
+            } else {
+                swap.frame = NSRect(
+                    x: x + ReviewMetrics.compareSwapGap,
+                    y: (bounds.height - ReviewMetrics.compareSwapHeight) / 2,
+                    width: ReviewMetrics.compareSwapWidth,
+                    height: ReviewMetrics.compareSwapHeight
+                )
+            }
+            x += middleWidth
             place(base, x: x, height: bounds.height, width: baseWidth)
             x += baseWidth
             if showsNote {

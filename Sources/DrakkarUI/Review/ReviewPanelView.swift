@@ -20,6 +20,7 @@ final class ReviewPanelView: Surface {
     let footer = ReviewFooter()
     /// `fix-reattach has no changes against main.`, centred where the files would be.
     private let emptyLine = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted).wraps()
+    private let aheadHint = ReviewAheadHint()
     private var failure: EmptyStateView?
     /// Why the changes were not read, as `failure` says it.
     private var failureReason: String?
@@ -37,11 +38,12 @@ final class ReviewPanelView: Surface {
         // swiftlint:disable:next empty_state_by_hand - one muted line in place of the files, under the switch
         emptyLine.alignment = .center
         emptyLine.isHidden = true
+        aheadHint.isHidden = true
         offlineStrip.isHidden = true
         askFirst.delegate = self
         screen.fileList = fileList
         [chip, counts].forEach(header.addSubview)
-        [header, offlineStrip, compare, fileList, emptyLine, footer].forEach(addSubview)
+        [header, offlineStrip, compare, fileList, emptyLine, aheadHint, footer].forEach(addSubview)
         chip.onPress = { [weak self] in self?.showTargets() }
         offlineStrip.onReconnect = { [weak screen] in
             guard let offline = screen?.offline else { return }
@@ -61,6 +63,8 @@ final class ReviewPanelView: Surface {
     private func wireCompare() {
         compare.onUncommitted = { [weak self] in self?.store.compare(.uncommitted) }
         compare.onBase = { [weak self] anchor in self?.pressBase(anchor) }
+        compare.onSwap = { [weak self] in self?.store.swapSides() }
+        aheadHint.onShow = { [weak self] in self?.store.swapSides() }
         compare.onCloseCommit = { [weak self] in self?.store.closeCommit() }
     }
 
@@ -111,7 +115,7 @@ final class ReviewPanelView: Surface {
 
     private func render() {
         guard let project = screen.project, let changes = store.changes else {
-            [chip, counts, compare, fileList, footer, emptyLine].forEach { $0.isHidden = true }
+            [chip, counts, compare, fileList, footer, emptyLine, aheadHint].forEach { $0.isHidden = true }
             return
         }
         let target = changes.copy
@@ -187,7 +191,8 @@ final class ReviewPanelView: Surface {
             // The commit's chip stands in for the switch until its ×.
             compare.showCommit(commit, against: store.shownCommitParent)
         } else if var label {
-            label.hint = [label.hint, store.aheadHint].compactMap(\.self).joined(separator: "\n")
+            let names = label.opensBaseList ? label.names : label.hint
+            label.hint = [names, store.aheadHint].compactMap(\.self).joined(separator: "\n")
             compare.show(store.comparison, label: label)
         }
     }
@@ -228,7 +233,6 @@ final class ReviewPanelView: Surface {
         )
     }
 
-    /// A failed read explains itself; no changes at all is one centred line saying against what.
     private func showEmpty(_ changes: ReviewChanges) {
         let reason = changes.loadError
         if reason != failureReason {
@@ -240,8 +244,11 @@ final class ReviewPanelView: Surface {
         let isEmpty =
             changes.files.isEmpty && changes.agentFiles.files.isEmpty && changes.agentFiles.failure == nil
             && !changes.isLoading
+        let ahead = store.aheadOfCopy
+        if let ahead { aheadHint.show(ahead) }
+        aheadHint.isHidden = ahead == nil
         emptyLine.stringValue = emptyReason(changes)
-        emptyLine.isHidden = !isEmpty || reason != nil
+        emptyLine.isHidden = !isEmpty || reason != nil || ahead != nil
         fileList.isHidden = isEmpty || reason != nil
     }
 
@@ -249,6 +256,9 @@ final class ReviewPanelView: Surface {
         let target = changes.copy
         let name = store.name(of: target)
         if let commit = changes.commit { return "\(GitText.short(commit.hash)) changes no files." }
+        if changes.branch != nil, let sides = store.compareLabel?.sides {
+            return "\(sides.shown) has no changes against \(sides.other)."
+        }
         if target.isMerged && !target.isMain {
             // Each project of a workspace of several went into its own branch: `main and develop`.
             var branches: [String] = []
@@ -351,6 +361,13 @@ final class ReviewPanelView: Surface {
             y: body.minY + max(0, (body.height - textHeight) / 2),
             width: textWidth,
             height: textHeight
+        )
+        let hintHeight = aheadHint.height(forWidth: textWidth)
+        aheadHint.frame = NSRect(
+            x: left + Metrics.sidebarPadding,
+            y: body.minY + max(0, (body.height - hintHeight) / 2),
+            width: textWidth,
+            height: hintHeight
         )
     }
 

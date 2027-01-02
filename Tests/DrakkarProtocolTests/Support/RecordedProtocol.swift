@@ -11,6 +11,7 @@ struct RecordedProtocol: Sendable, CustomTestStringConvertible {
     }
 
     let version: String
+    let requests: [String: [JSONValue]]
     let answers: [String: JSONValue]
     let lines: [String: [JSONValue]]
     let snapshots: [String: JSONValue]
@@ -23,19 +24,29 @@ struct RecordedProtocol: Sendable, CustomTestStringConvertible {
 
     static let all: [RecordedProtocol] = {
         let versions = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
-        return versions.filter { $0.hasPrefix("v") }.sorted().compactMap { try? RecordedProtocol(version: $0) }
+        return versions.filter { $0.hasPrefix("v") }.sorted().compactMap { version in
+            do {
+                return try RecordedProtocol(version: version)
+            } catch {
+                Issue.record("The record of \(version) does not read: \(error)")
+                return nil
+            }
+        }
     }()
 
     private init(version: String) throws {
         self.version = version
-        answers = try Self.read("answers", of: version)
-        lines = try Self.read("lines", of: version)
-        snapshots = try Self.read("snapshots", of: version)
-        events = try Self.read("events", of: version)
+        requests = try Self.read("requests", of: version) ?? [:]
+        answers = try Self.read("answers", of: version) ?? [:]
+        lines = try Self.read("lines", of: version) ?? [:]
+        snapshots = try Self.read("snapshots", of: version) ?? [:]
+        events = try Self.read("events", of: version) ?? []
     }
 
-    private static func read<Value: Decodable>(_ name: String, of version: String) throws -> Value {
-        try JSONDecoder().decode(Value.self, from: Data(contentsOf: folder.appending(path: "\(version)/\(name).json")))
+    private static func read<Value: Decodable>(_ name: String, of version: String) throws -> Value? {
+        let file = folder.appending(path: "\(version)/\(name).json")
+        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return nil }
+        return try JSONDecoder().decode(Value.self, from: Data(contentsOf: file))
     }
 }
 

@@ -270,6 +270,12 @@ enum ServerPlaceScenario {
                 "the machine chosen"
             )
             _ = try s.ui.label("Setup, teardown, copy: \(server.name)", in: window, inside: dialog)
+            let texts = UIProbe.subtree(dialog).compactMap { ($0 as? NSTextField)?.stringValue }
+            try s.check(
+                texts.contains { $0.hasPrefix("~/projects/sundial/.worktrees/") && !$0.contains("//") },
+                "the folder on \(server.name) as ~/projects/sundial/.worktrees/…",
+                got: texts.joined(separator: ", ")
+            )
         }
         try await s.step("Click Cancel") {
             let dialog = try s.ui.requireDialog(form, in: window)

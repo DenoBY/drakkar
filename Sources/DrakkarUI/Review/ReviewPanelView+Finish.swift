@@ -19,7 +19,8 @@ extension ReviewPanelView: WindowAskFirstDelegate {
         let line = store.finishLine
         footer.isHidden = line == nil
         guard let line else { return }
-        footer.show(line, look: look(of: line.main, target: target, offline: offline))
+        let look = line.main.map { look(of: $0, target: target, offline: offline) }
+        footer.show(line, look: look ?? ReviewFooter.Look(title: ""))
     }
 
     private func look(
@@ -32,8 +33,8 @@ extension ReviewPanelView: WindowAskFirstDelegate {
         let answers = offline == nil
         switch action {
         case .sendNotes:
-            // Notes on a commit go now or stay: they never wait for the server.
-            let waits = store.shownCommit == nil ? offline?.name : nil
+            // Notes on a commit or another branch go now or stay: they never wait for the server.
+            let waits = !store.comparison.isReadOnly ? offline?.name : nil
             return ReviewFooter.Look(
                 title: sendTitle,
                 isPrimary: true,

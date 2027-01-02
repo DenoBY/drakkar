@@ -193,15 +193,15 @@ extension ReviewFinish {
     /// Delete closed do, their agents stopped.
     package func undoDelete(_ undo: DeleteUndo) async {
         guard let app else { return }
-        guard let failures = await app.undoDelete(undo.batch) else {
+        guard let undone = await app.undoDelete(undo.batch) else {
             notice = .failure(
                 title: "\(undo.name) not restored",
                 detail: DeleteWords.undoOver
             )
             return
         }
-        guard !failures.isEmpty else { return }
-        guard !failures.allSatisfy(\.notReached) else {
+        guard !undone.isWhole else { return }
+        guard !undone.isNotReached else {
             // Nothing moved: Undo stays on the notice for when the machine is back.
             notice = .deleted(
                 title: "\(undo.name) not restored",
@@ -214,7 +214,7 @@ extension ReviewFinish {
         }
         notice = .failure(
             title: "\(undo.name) not restored",
-            detail: failures.map { "\($0.record.name): \($0.reason)" }.joined(separator: " ")
+            detail: undone.reason
         )
     }
 

@@ -11,6 +11,7 @@ extension HostEngine {
         }
         turns.forget(key)
         idleEnds.forget(key)
+        agentActions.agentGone(key)
         agentTerminals.agentGone(key, on: self)
         pendingAsks.turnChanged(of: key, on: self)
         // Its pane closed: a Delete waiting for the end of its turn goes with it, without a word.

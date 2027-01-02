@@ -375,7 +375,12 @@ extension ReviewGroupFinish {
         group: WorkspaceGroup,
         byAgent: Bool
     ) -> (firstProblem: ReviewNotice?, stayed: [String]) {
-        guard let app else { return (nil, []) }
+        guard let app, let project else { return (nil, []) }
+        let trashed = TrashedGroup(
+            record: group,
+            rootProjects: project.repository.projects.map(\.path),
+            rootPreferences: app.preferencesApp.preferences(for: group.root)
+        )
         var firstProblem: ReviewNotice?
         var stayed: [String] = []
         for part in removal.parts {
@@ -383,8 +388,8 @@ extension ReviewGroupFinish {
                 part.result.trashed,
                 batch: removal.batch,
                 undo: app.trash.undo,
-                group: group,
-                on: app.deletes.serverDeletes(on: project?.services)
+                group: trashed,
+                on: app.deletes.serverDeletes(on: project.services)
             )
             groupStore(at: part.projectRoot)?.groupRemovals.noteRemoval(part.result)
             notice = nil

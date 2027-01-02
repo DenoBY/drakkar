@@ -69,4 +69,14 @@ struct ReviewFooterTests {
         #expect(!hasMark(footer))
         #expect(!footer.button.isHidden)
     }
+
+    @Test("A line without an action has no button: the lock and its words take the row")
+    func readOnly() {
+        let text = "Read only: the folder is on main"
+        let footer = footer(ReviewFinishLine(mark: .readOnly, text: text, hint: text, main: nil), width: 320)
+        #expect(self.text(of: footer) == text)
+        #expect(footer.button.isHidden)
+        #expect(!hasMark(footer))
+        #expect(footer.subviews.contains { $0 is IconView && !$0.isHidden })
+    }
 }

@@ -32,6 +32,8 @@ package struct ReviewAgentFiles: Sendable, Hashable {
         self.baseName = baseName
     }
 
+    package var isEmpty: Bool { files.isEmpty && failure == nil }
+
     /// The file at `path`, `nil` when it is not listed.
     package func file(_ path: String?) -> ReviewFile? {
         path.flatMap { path in files.first { $0.path == path } }

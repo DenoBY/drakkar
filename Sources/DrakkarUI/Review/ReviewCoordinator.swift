@@ -302,7 +302,7 @@ extension ReviewCoordinator: ReviewPerformer {
         case .reviewChanges(let project, let workspace):
             let store = store(for: project)
             store.review(workspace)
-            store.closeCommit()
+            store.showOwnChanges()
         case .reviewAgainst(let repository, let branch):
             // A project of a folder of several shows in the folder's Review.
             store(for: repository.owner ?? repository).review(against: branch, in: repository)

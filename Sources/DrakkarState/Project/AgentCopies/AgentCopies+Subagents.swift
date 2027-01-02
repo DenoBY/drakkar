@@ -331,19 +331,25 @@ extension AgentCopies {
         }
     }
 
-    /// True while a subagent or workflow agent Drakkar's hooks follow may still work in `copy`: it
-    /// started and has not stopped, or its session may still ask for it
-    /// (``SubagentActivity/mayWork(in:at:liveSessions:)``); its row says `working` and Clean up leaves it.
-    ///
-    /// The same rule as the automatic removal's: a subagent its agent process still runs (Quit's
-    /// ``AgentRuns/isAlive(_:)``) is always among these, so Clean up keeps every copy it kept before.
+    /// A copy with a marker goes by the rule of its automatic removal, one without by where agents' tools last worked.
     package func runsAgent(_ copy: WorkspaceModel) -> Bool {
         guard let app else { return false }
         // Observed: the hooks' news reaches the rows through it.
         _ = app.subagentsApp.subagentRuns
         let activity = app.subagentsApp.subagentActivity
-        guard let marker = subagentMarker(of: copy) else { return activity.runsWorkflowAgent(at: copy.path) }
+        guard let marker = subagentMarker(of: copy) else {
+            return activity.runsWorkflowAgent(at: copy.path) || isWorkedIn(copy)
+        }
         return activity.mayWork(in: marker, at: copy.path, liveSessions: app.subagentsApp.liveAgentSessions)
+    }
+
+    private func isWorkedIn(_ copy: WorkspaceModel) -> Bool {
+        guard let app, case .agent = copy.kind, watch.entry(at: copy.path)?.marker == nil else { return false }
+        let host = model.services.server?.id ?? model.services.thisMacId
+        let agents = app.subagentsApp.workFolders(on: host)
+        guard !agents.isEmpty else { return false }
+        let nested = watch.nested(in: copy.path)
+        return agents.contains { $0.work(in: copy.path, outside: nested) }
     }
 
     /// The state of an agent's copy as its row shows it: `working` while its agent works there, whatever

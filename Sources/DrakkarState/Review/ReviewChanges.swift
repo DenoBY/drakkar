@@ -23,10 +23,11 @@ protocol ReviewChangesDelegate: AnyObject {
     func uncommittedCount(in target: MergeTarget) async throws -> Int
     func refusal(into target: MergeTarget, uncommitted: Int) -> MergeRefusal?
     func commitPlace(of commit: Commit, in workspace: WorkspaceModel) -> CopyProject
+    func branchEnded(_ changes: ReviewChanges, isGone: Bool)
 }
 
-/// The changes of one copy, or of one commit in it, as Review read them: the list the Changes panel shows, and the
-/// diffs of the files open in tabs.
+/// The changes of one copy, or of one commit or another branch in it, as Review read them: the list the Changes panel
+/// shows, and the diffs of the files open in tabs.
 ///
 /// The panel's target and the tabs each point at one: picking another target leaves the changes the tabs show.
 @MainActor
@@ -35,6 +36,10 @@ package final class ReviewChanges {
     package let copy: WorkspaceModel
     /// The commit shown in place of the copy's own changes, `nil` for these.
     let openCommit: OpenCommit?
+    package let branch: ReviewedBranch?
+    var folderBranch: String?
+    private(set) var folderBranchNow: String?
+    @ObservationIgnored var hasEnded = false
     /// Every changed file read: of all its projects in a copy of several repositories.
     package internal(set) var allFiles: [ReviewFile] = []
     package internal(set) var isLoading = false
@@ -54,8 +59,8 @@ package final class ReviewChanges {
     package internal(set) var comparison: ReviewComparison
     /// The base found for the copy's branch; `nil` until it is read, or when the branch has none.
     package internal(set) var foundBase: ReviewBase?
-    /// Commits of the copy since it left ``compareBase``; 0 outside "vs".
     package internal(set) var commitsAhead = 0
+    package internal(set) var baseAhead = 0
     /// Why Merge of the copy cannot run now, as its last read found.
     ///
     /// Its parent workspace holds uncommitted changes; the panel and its menu say so before the dialog opens.
@@ -72,19 +77,27 @@ package final class ReviewChanges {
     @ObservationIgnored private var asked: Set<String> = []
     /// True once a commit is read: a reload has nothing new to read.
     @ObservationIgnored var isCommitRead = false
+    @ObservationIgnored var branchSpan: (fork: String, tip: String)?
     /// What git last saw of the copy when its changes were read (``reloadWhenChanged()``).
     @ObservationIgnored private var seen: [Int]?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored weak var delegate: (any ReviewChangesDelegate)?
 
-    init(copy: WorkspaceModel, commit: OpenCommit?, delegate: any ReviewChangesDelegate) {
+    init(
+        copy: WorkspaceModel,
+        commit: OpenCommit?,
+        branch: ReviewedBranch? = nil,
+        delegate: any ReviewChangesDelegate
+    ) {
         self.copy = copy
         openCommit = commit
+        self.branch = branch
         self.delegate = delegate
         let key = PathKey.normalized(copy.path)
         foundBase = delegate.memory.foundBases[key]
         comparison =
-            commit.map { .commit($0.commit) } ?? delegate.memory.comparisons[key] ?? .initial(kind: copy.kind)
+            commit.map { .commit($0.commit) } ?? branch.map { .branch($0) }
+            ?? delegate.memory.comparisons[key] ?? .initial(kind: copy.kind)
     }
 
     var key: String { PathKey.normalized(copy.path) }
@@ -93,7 +106,34 @@ package final class ReviewChanges {
     package var commit: Commit? { openCommit?.commit }
 
     /// Where the notes on these changes are.
-    package var notesPlace: ReviewNotesPlace { ReviewNotesPlace(copy: copy, commit: commit) }
+    package var notesPlace: ReviewNotesPlace {
+        guard commit != nil || branch != nil else { return ReviewNotesPlace(copy: copy) }
+        let repository =
+            commit.flatMap { delegate?.commitPlace(of: $0, in: copy) }
+            ?? branch.flatMap { branch in places.first { $0.prefix == branch.project } }
+        return ReviewNotesPlace(
+            copy: copy,
+            commit: commit,
+            branch: branch,
+            repository: repository,
+            folderBranch: folderBranchNow ?? folderBranch
+        )
+    }
+
+    private var hasUnsentNotes: Bool { delegate?.notebook.hasUnsent(at: notesPlace) ?? false }
+
+    var isKeptForItsNotes: Bool { hasEnded && hasUnsentNotes }
+
+    func read(folderOn branch: String?) {
+        if folderBranchNow != branch { folderBranchNow = branch }
+    }
+
+    func stayForNotes() -> Bool {
+        hasEnded = hasUnsentNotes
+        return hasEnded
+    }
+
+    private var revision: String? { commit?.hash ?? branchSpan?.tip }
 
     // MARK: - Files
 
@@ -151,7 +191,7 @@ package final class ReviewChanges {
     /// True when the file at `path` can show for a definition: it is changed in the copy's own changes and still there.
     package func showsForDefinition(_ path: String) -> Bool {
         // A file of another project than the one picked shows too: opening it picks its project.
-        commit == nil && allFiles.contains { $0.path == path && $0.kind != .deleted }
+        !comparison.isReadOnly && allFiles.contains { $0.path == path && $0.kind != .deleted }
     }
 
     // MARK: - Files in tabs
@@ -217,15 +257,16 @@ package final class ReviewChanges {
         let showsPictures = ReviewStore.showsPictures(file)
         if !showsPictures, let lines = fileLines[path] ?? (file.kind == .deleted ? [] : nil) {
             reading.remove(path)
-            shown[path] = ReviewSelection(file: file, diff: diff, newFileLines: lines, commit: commit?.hash)
+            shown[path] = ReviewSelection(file: file, diff: diff, newFileLines: lines, commit: revision)
             return
         }
         reading.insert(path)
+        let revision = revision
         reads[path] = Task { [weak self] in
             guard let self else { return }
             let isText = file.unreadable == nil
             let lines =
-                if let commit { await commitLines(path, of: commit, isText: isText) } else {
+                if let revision { await readLines(path, at: revision, isText: isText) } else {
                     await readLines(path, isText: isText)
                 }
             let pictures = showsPictures ? await readPictures(of: file) : nil
@@ -237,7 +278,7 @@ package final class ReviewChanges {
                 file: file,
                 diff: diff,
                 newFileLines: lines,
-                commit: commit?.hash,
+                commit: revision,
                 pictures: pictures
             )
         }
@@ -251,6 +292,7 @@ package final class ReviewChanges {
         diffs = [:]
         fileLines = [:]
         commitsAhead = 0
+        baseAhead = 0
     }
 
     /// Reads the changes again; the files in tabs stay while they are still changed.
@@ -260,11 +302,13 @@ package final class ReviewChanges {
         loadTask?.cancel()
         isLoading = true
         // A copy of a folder of several repositories is read a project at a time.
-        let places = commit == nil ? self.places : []
+        let places = comparison.isReadOnly ? [] : self.places
         loadTask = Task { [weak self] in
             guard let self else { return }
             if let commit {
                 await loadCommit(commit)
+            } else if let branch {
+                await loadBranch(branch)
             } else if places.isEmpty {
                 await load()
             } else {
@@ -286,7 +330,7 @@ package final class ReviewChanges {
     ///
     /// What shows them calls it, so changes nobody sees wait until they are on screen.
     package func reloadWhenChanged() {
-        guard commit == nil, seen != signature else { return }
+        guard commit == nil, seen != signature || hasEnded && !isLoading && !hasUnsentNotes else { return }
         reload()
     }
 
@@ -297,6 +341,13 @@ package final class ReviewChanges {
             copy.gitRevision, copy.additions, copy.deletions, uncommitted ?? -1, copy.isMerged ? 1 : 0,
             // A carry or a check of the agent files changes what SYNCED FILES lists.
             copy.syncsAgentFiles ? 1 : 0, copy.agentFileConflicts.count,
-        ] + projectsSignature
+        ] + projectsSignature + refsSignature
+    }
+
+    private var refsSignature: [Int] {
+        guard let branch, let project = delegate?.project else { return [] }
+        let place = places.first { $0.prefix == branch.project }
+        let git = place.flatMap(project.reviewedRepository(of:))?.reviewGit ?? project.reviewGit
+        return [git.refsRevision]
     }
 }

@@ -10,6 +10,7 @@ private enum ReleaseNotesMetrics {
     static let headerHeight = CGFloat(DesignTokens.Text.labelCaps.lineHeight)
     static let indent = DesignTokens.Space.s16
     static let lineGap: CGFloat = DesignTokens.Space.s4
+    static let maxHeight = Scale.length(280)
 }
 
 /// Where the user reads about every release.
@@ -33,6 +34,42 @@ enum UpdateLinks {
 /// The changes of a release in a box: each group's caps heading over its lines, a bullet each; the update window
 /// and What's new show the same.
 final class ReleaseNotesView: Surface, DialogBody {
+    private let list: ReleaseNotesList
+    private let scroll = ChromeScrollView()
+
+    init(_ notes: ReleaseNotes) {
+        list = ReleaseNotesList(notes)
+        super.init(
+            background: Theme.Color.surfaceTerminal,
+            border: Theme.Color.borderDivider,
+            cornerRadius: DesignTokens.Radius.md
+        )
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = true
+        scroll.documentView = list
+        addSubview(scroll)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        setAccessibilityLabel("Release notes")
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func height(forWidth width: CGFloat) -> CGFloat {
+        min(list.height(forWidth: width), ReleaseNotesMetrics.maxHeight)
+    }
+
+    override package func layout() {
+        super.layout()
+        scroll.frame = bounds
+        list.frame.size = NSSize(width: bounds.width, height: list.height(forWidth: bounds.width))
+    }
+}
+
+private final class ReleaseNotesList: FlippedView {
     private struct Line {
         let bullet: TextLabel?
         let label: TextLabel
@@ -42,11 +79,7 @@ final class ReleaseNotesView: Surface, DialogBody {
     private var lines: [Line] = []
 
     init(_ notes: ReleaseNotes) {
-        super.init(
-            background: Theme.Color.surfaceTerminal,
-            border: Theme.Color.borderDivider,
-            cornerRadius: DesignTokens.Radius.md
-        )
+        super.init(frame: .zero)
         for (index, group) in notes.groups.enumerated() {
             let groupGap = index == 0 ? 0 : ReleaseNotesMetrics.groupGap
             if let heading = group.heading {
@@ -68,9 +101,6 @@ final class ReleaseNotesView: Surface, DialogBody {
             if let bullet = line.bullet { addSubview(bullet) }
             addSubview(line.label)
         }
-        setAccessibilityElement(true)
-        setAccessibilityRole(.group)
-        setAccessibilityLabel("Release notes")
     }
 
     @available(*, unavailable)
@@ -78,13 +108,11 @@ final class ReleaseNotesView: Surface, DialogBody {
         fatalError("init(coder:) is not supported")
     }
 
-    override package func hitTest(_ point: NSPoint) -> NSView? { nil }
-
     func height(forWidth width: CGFloat) -> CGFloat {
         arrange(width: width)
     }
 
-    override package func layout() {
+    override func layout() {
         super.layout()
         arrange(width: bounds.width, placing: true)
     }

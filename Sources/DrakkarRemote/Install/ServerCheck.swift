@@ -166,7 +166,7 @@ package struct ServerCheck: Sendable, Hashable {
         for s in \(SandboxCheck.Settings.files.joined(separator: " ")); do v=$(cat "/proc/sys/$s" 2>/dev/null) && echo "sysctl=$s:$v"; done
         if command -v bwrap >/dev/null 2>&1; then if bwrap \(SandboxCheck.probeArguments.joined(separator: " ")) >/dev/null 2>&1 </dev/null; then echo bwrap-runs=1; else echo bwrap-runs=0; fi; fi
         for v in "$root"/bin/*/drakkar-host; do [ -f "$v" ] && echo "build=$(basename "$(dirname "$v")")"; done
-        for p in /proc/[0-9]*; do v=$(readlink "$p/exe"); case $v in */.drakkar-host/bin/*) case $(tr -d "[:cntrl:]" <"$p/cmdline") in */drakkar-hostdaemon*) v=${v##*/.drakkar-host/bin/}; echo "running=${v%%/*}" ;; esac ;; esac; done 2>/dev/null
+        for p in /proc/[0-9]*; do [ -O "$p" ] || continue; v=$(readlink "$p/exe"); case $v in */.drakkar-host/bin/*) case $(tr -d "[:cntrl:]" <"$p/cmdline") in */drakkar-hostdaemon*) v=${v##*/.drakkar-host/bin/}; echo "running=${v%%/*}" ;; esac ;; esac; done 2>/dev/null
         f=$root/bin/$b/drakkar-host
         [ -f "$f" ] && echo "digest=$(sha256sum "$f" 2>/dev/null | cut -d " " -f 1)"
         f=$root/\(HostInstaller.terminfoPath)

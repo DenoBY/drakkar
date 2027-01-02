@@ -87,11 +87,27 @@ package struct MovedWorkspace: Sendable, Hashable {
     /// The setup that ran there after the move; `nil` when none ran through.
     package var setup: String?
 
-    package init(workspace: String, machine: String, agentTabs: Int, setup: String?) {
+    package var from: String
+    package var agentsLeft: [AgentKind]
+
+    package init(
+        workspace: String,
+        machine: String,
+        agentTabs: Int,
+        setup: String?,
+        from: String = "",
+        agentsLeft: [AgentKind] = []
+    ) {
         self.workspace = workspace
         self.machine = machine
         self.agentTabs = agentTabs
         self.setup = setup
+        self.from = from
+        self.agentsLeft = agentsLeft
+    }
+
+    package static func conversationsStayed(of agent: AgentKind, on machine: String) -> String {
+        "\(agent.productName) conversations stayed on \(machine): \(agent.productName) isn't installed there."
     }
 
     /// `2 agent tabs reopened there; each continues its conversation with your next message. Setup ran: uv sync.`;
@@ -104,6 +120,7 @@ package struct MovedWorkspace: Sendable, Hashable {
                     + "conversation with your next message."
             )
         }
+        parts += agentsLeft.map { Self.conversationsStayed(of: $0, on: from) }
         if let setup { parts.append("Setup ran: \(setup).") }
         return parts.isEmpty ? nil : parts.joined(separator: " ")
     }

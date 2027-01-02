@@ -219,8 +219,6 @@ extension DiskWorkspaceMaker: WorkspaceScripts {
     }
 
     /// Starts the command with the login shell in `folder` and waits for it.
-    ///
-    /// A cancel ends it with its process group. The engine's stop does too, and waits until it is gone.
     private func launch(
         _ command: String,
         in folder: URL,

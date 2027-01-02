@@ -45,6 +45,8 @@ extension HostEngine: WorkEngine {
 
     func turnNow() -> Date { turns.timings.now() }
 
+    func turnInstant() -> ContinuousClock.Instant { turns.timings.instant() }
+
     func wakeGrace(of kind: AgentKind) -> Duration { turns.wakeGrace(of: kind) }
 
     func followedAgent(of agentID: String) -> AgentKind { turns.kind(of: agentID) }

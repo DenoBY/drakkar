@@ -167,6 +167,17 @@ struct CodexSessionMovingTests {
         #expect(mac.trashed.count == 2)
     }
 
+    @Test("Without Codex the workspace leaves its sessions, and only its own are told")
+    func sessionsWithoutCodex() async throws {
+        try mac.add("a", in: URL(filePath: "/other"))
+        mac.isCodexGone.withLock { $0 = true }
+        #expect(await mac.mover.agentsLeavingSessions(of: mac.workspace).isEmpty)
+        try mac.add("b")
+        #expect(await mac.mover.agentsLeavingSessions(of: mac.workspace) == [.codex])
+        mac.isCodexGone.withLock { $0 = false }
+        #expect(await mac.mover.agentsLeavingSessions(of: mac.workspace).isEmpty)
+    }
+
     @Test("The permissions of a session are those it had last, also after it went back to an earlier turn")
     func lastSettings() throws {
         let day = try mac.folder.folder("codex/sessions/2026/12/26")
@@ -351,7 +362,10 @@ private struct Machine {
     ) throws {
         let meta: JSONValue = [
             "type": "session_meta",
-            "payload": ["history_base": base.map { ["thread_id": .string(Self.id($0))] } ?? .null],
+            "payload": [
+                "history_base": base.map { ["thread_id": .string(Self.id($0))] } ?? .null,
+                "cwd": .string(PathKey.plain(cwd ?? workspace)),
+            ],
         ]
         let thread: JSONValue = [
             "id": .string(Self.id(name)), "cwd": .string(PathKey.plain(cwd ?? workspace)), "preview": .string(prompt),

@@ -35,12 +35,10 @@ extension ProjectStore: AskProject {
 }
 
 extension ProjectStore {
-    /// The file the tab in front shows, in the editor or in a diff, which a question goes with while no lines are
-    /// selected; `nil` for a file of a commit and a deleted one.
     package var fileInFront: (code: AskCode, copy: URL)? {
         guard isShowingTabs, let tab = model.activeTab else { return nil }
         if let diff = tab.reviewDiff {
-            guard diff.commit == nil, let shown = review?.changes(showing: diff)?.selection(of: diff.path),
+            guard diff.isOfOwnChanges, let shown = review?.changes(showing: diff)?.selection(of: diff.path),
                 shown.file.kind != .deleted
             else { return nil }
             return (AskCode(path: diff.path), diff.copy)

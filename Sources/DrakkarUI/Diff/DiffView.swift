@@ -125,9 +125,9 @@ package final class DiffView: NSView {
     /// caller set them.
     package var document: DiffDocument? {
         didSet {
-            let left = oldValue.map { Self.place($0.diff.change.path, revision: documentRevision) }
-            let shown = document.map { Self.place($0.diff.change.path, revision: revision) }
-            documentRevision = revision
+            let left = oldValue.map { Self.place($0.diff.change.path, source: documentSource) }
+            let shown = shownPlace
+            documentSource = source ?? revision
             let isSameFile = left != nil && left == shown
             let top = isSameFile ? topLine() : nil
             // Gaps are numbered by the hunks around them: with as many hunks they are the same gaps.
@@ -156,14 +156,18 @@ package final class DiffView: NSView {
     }
 
     /// The commit the next ``document`` is from, `nil` for the working copy: a copied reference names it,
-    /// `@a.py#L17 (a41c9e2)`, and the same path from another revision is another file, with a cursor of its own.
+    /// `@a.py#L17 (a41c9e2)`, and without ``source`` the same path from another revision is another file, with a cursor
+    /// of its own.
     package var revision: String?
-    /// The ``revision`` of the document shown.
-    private var documentRevision: String?
+    /// What the next ``document`` is read from when its ``revision`` may move on under the same file, as a branch does.
+    package var source: String?
+    private var documentSource: String?
 
-    /// What tells files apart for the cursor and for a file read again: the path, and the commit it is from.
-    private static func place(_ path: String, revision: String?) -> String {
-        revision.map { "\($0)\u{0}\(path)" } ?? path
+    var shownPlace: String? { document.map { Self.place($0.diff.change.path, source: source ?? revision) } }
+
+    /// What tells files apart for the cursor and for a file read again: the path, and what it is read from.
+    private static func place(_ path: String, source: String?) -> String {
+        source.map { "\($0)\u{0}\(path)" } ?? path
     }
 
     /// The layout; keeps the line at the top in place when it changes.

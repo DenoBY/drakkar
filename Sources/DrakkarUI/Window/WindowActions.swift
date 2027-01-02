@@ -107,11 +107,7 @@ package protocol FilesPerformer: WorkAreaProvider {
     func beforeClose(_ projects: [ProjectStore]) async -> Bool
 }
 
-/// What the coordinator of the windows does for a window: an agent's prompt, Workspace settings over a project's
-/// window.
 package enum WindowAction {
-    /// Types text at the prompt of an agent pane without Return: the user reads it and sends it.
-    case typeInAgent(ProjectStore, PaneModel, text: String)
     /// Workspace settings of a project (setup, teardown, files to copy) over its window, which comes
     /// forward: from Settings › Workspaces & Git, New workspace ▾, New workspace and the setup strips.
     case openWorkspaceSettings(ProjectStore)

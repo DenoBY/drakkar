@@ -75,6 +75,7 @@ final class EngineTurns {
     var kept = AgentTurns()
     /// The waits and checks under way for the agents' turns.
     private(set) var waits = AgentTurnWaits()
+    let worked = WorkedWorktrees()
     /// The agents of the machine as their hooks tell, for the `agents` topic.
     var agents: HostAgents
     /// How long the engine waits, and how often it checks, for the agents' turns.
@@ -211,6 +212,7 @@ final class EngineTurns {
             outcome = ended.outcome
         }
         startWaits(of: agentID, change, startsSession: event.startsSession, on: engine)
+        engine.workFoldersMoved(of: agentID, from: change.before.workFolders, to: change.after.workFolders)
         if Self.changesCount(from: change.before, to: change.after) { engine.scheduleWorkCount() }
         if Self.goesIdle(from: change.before, to: change.after) {
             engine.scheduleMergedChildren(after: agentID)
@@ -307,6 +309,7 @@ final class EngineTurns {
         engine.followWork(of: agentID, from: change.before.status, to: change.after.status)
         engine.followQuestion(ofTurnOf: agentID)
         startWaits(of: agentID, (change.before, change.after), startsSession: false, on: engine)
+        engine.workFoldersMoved(of: agentID, from: change.before.workFolders, to: change.after.workFolders)
         // A launch makes its pane an agent pane, which the count reads too.
         let launch = if case .launched = fact { true } else { false }
         if launch { awaitStart(of: agentID, on: engine) }

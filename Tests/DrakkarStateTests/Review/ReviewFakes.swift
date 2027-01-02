@@ -70,6 +70,8 @@ struct ReviewRepository: Sendable {
     var commitFiles: [String: String] = [:]
     /// Commits the repository no longer has, by hash: `revision` finds none of them.
     var missingCommits: Set<String> = []
+    var tips: [String: String] = [:]
+    var goneAtCommit: Set<String> = []
     /// Branches by folder name, for copies whose branch is not `worktree-<folder>`.
     var branches: [String: String] = [:]
     /// Untracked files of one copy, by folder name, on top of ``untracked``.
@@ -214,7 +216,8 @@ final class ReviewGit: GitClient, Sendable {
     }
 
     func diff(_ target: DiffTarget, paths: [String], contextLines: Int, in repository: URL) async throws -> [FileDiff] {
-        state.withLock {
+        await heldCalls.pass("diff")
+        return state.withLock {
             $0.diffTargets.append(target)
             if case .commit(let hash) = target, let changed = $0.commitDiffs[hash] { return changed }
             if case .commitAgainst(let hash, _) = target, let changed = $0.commitDiffs[hash] { return changed }
@@ -232,8 +235,8 @@ final class ReviewGit: GitClient, Sendable {
     func mergeBase(_ first: String, _ second: String, in repository: URL) async throws -> String? { "base-\(first)" }
 
     func revision(_ name: String, in repository: URL) async throws -> String? {
-        let missing = state.withLock { $0.missingCommits }
-        return missing.contains { name.hasPrefix($0) } ? nil : "base-\(name)"
+        let (missing, tip) = state.withLock { ($0.missingCommits, $0.tips[name]) }
+        return missing.contains { name.hasPrefix($0) } ? nil : tip ?? "base-\(name)"
     }
 
     func commitCount(_ revisions: String, in repository: URL) async throws -> Int {
@@ -255,6 +258,9 @@ final class ReviewGit: GitClient, Sendable {
     func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
         if case .stage(let stage) = revision, let blobs = state.withLock({ $0.stageBlobs[stage] }) {
             return blobs[path]
+        }
+        if case .ref(let hash) = revision, state.withLock({ $0.goneAtCommit.contains("\(hash):\(path)") }) {
+            return nil
         }
         if case .ref(let hash) = revision, let text = state.withLock({ $0.commitFiles["\(hash):\(path)"] }) {
             return Data(text.utf8)

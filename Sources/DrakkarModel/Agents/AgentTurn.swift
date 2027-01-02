@@ -128,6 +128,7 @@ package struct AgentTurn: Sendable, Hashable {
     package var hookStatusDate: Date?
     /// The agent's subagents and other background tasks that run, and the subagent that asks.
     package var background = AgentBackground()
+    package private(set) var workFolders = AgentWorkFolders()
     /// How the agent's last turn ended, from its last ended or failed turn.
     package var lastTurnEnd: AgentTurnEnd?
     /// What the workspaces the agent created hold of its turn, and the wake their reports bring it.
@@ -190,6 +191,7 @@ package struct AgentTurn: Sendable, Hashable {
             noteExit(code: code, now: now)
         case .retired:
             isRetired = true
+            workFolders = AgentWorkFolders()
         case .shellLeft:
             leaveShell()
         case .children(let children):
@@ -282,6 +284,7 @@ package struct AgentTurn: Sendable, Hashable {
         userAnswer = .none
         status = .idle
         background = AgentBackground()
+        workFolders = AgentWorkFolders()
         exit = nil
         isRetired = false
         leaveSession()
@@ -293,6 +296,12 @@ package struct AgentTurn: Sendable, Hashable {
         guard asked != startQuestion else { return }
         startQuestion = asked
         ask = asked.map { AgentAsk(verb: .answer, subject: $0) }
+    }
+
+    package mutating func takeRecord(hold: AgentHold, background standing: StandingBackground?) {
+        self.hold = hold
+        workFolders = AgentWorkFolders()
+        if let standing { background.take(standing) }
     }
 
     /// Takes one of the agent's events, or one of its subagents'.
@@ -315,6 +324,7 @@ package struct AgentTurn: Sendable, Hashable {
             startsWithPrompt = false
         }
         applyStatus(of: event, ask: ask, limitResetsAt: limitResetsAt, now: now)
+        workFolders.follow(event, in: background)
         // What a subagent runs is not the agent's; its question set its own detail.
         if event.subagentID != nil { return }
         applyOwn(event, now: now)
@@ -487,6 +497,7 @@ package struct AgentTurn: Sendable, Hashable {
     /// The agent's process ended with `code` at `now`.
     package mutating func noteExit(code: Int32, now: Date) {
         exit = PaneExit(code: code, date: now)
+        workFolders = AgentWorkFolders()
         isStarting = false
         askAtStart(nil)
         hold.wakeOpen = false
@@ -501,6 +512,7 @@ package struct AgentTurn: Sendable, Hashable {
     package mutating func leaveShell() {
         status = .idle
         background = AgentBackground()
+        workFolders = AgentWorkFolders()
         statusDetail = nil
         ask = nil
         userAnswer = .none
@@ -540,7 +552,10 @@ package struct AgentTurn: Sendable, Hashable {
         }
         status = reported
         // What it worked on or waited for is over.
-        if reported == .idle { statusDetail = nil }
+        if reported == .idle {
+            statusDetail = nil
+            workFolders.interrupt(in: background)
+        }
         // Asked without an event, it did not tell what for.
         ask = nil
     }

@@ -1169,6 +1169,38 @@ struct WorktreeManagerTests {
         #expect(try await task.value.setup == .cancelled(output: "ready on :3000\n"))
     }
 
+    @Test("A setup stopped while it runs ends once its child that outlives the shell is gone")
+    func stoppedSetupLeavesNoProcess() async throws {
+        var project = try await project()
+        let pidFile = FileManager.default.temporaryDirectory.appending(path: "drakkar-child-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: pidFile) }
+        let path = pidFile.path(percentEncoded: false)
+        project.preferences.setupCommand =
+            #"sh -c 'trap "" TERM; echo $$ > "$0"; exec sleep 600 >/dev/null 2>&1' '\#(path)' & wait"#
+        let (manager, url, layout, preferences) = (manager, project.url, project.layout, project.preferences)
+        let task = Task {
+            try await manager.create(
+                WorkspaceOptions(),
+                in: url,
+                layout: layout,
+                preferences: preferences,
+                progress: nil
+            )
+        }
+        try #require(await eventually { (try? String(contentsOfFile: path, encoding: .utf8))?.hasSuffix("\n") == true })
+        let child = try #require(
+            Int32(String(contentsOfFile: path, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines))
+        )
+        task.cancel()
+        guard case .cancelled = try await task.value.setup else {
+            Issue.record("The setup was not stopped")
+            return
+        }
+        let isLeft = ProcessLiveness.runs(child)
+        if isLeft { kill(child, SIGKILL) }
+        #expect(!isLeft)
+    }
+
     @Test("A setup keeps only the end of what it printed")
     func setupOutputTail() async throws {
         var project = try await project()
@@ -1426,6 +1458,7 @@ private final class EndlessSetupRunner: ProcessRunner {
             continuation.yield(.exited(exit))
             continuation.finish()
         }
+        request.stop?.whenStopped { continuation.finish() }
         started.withLock { $0 = true }
         return stream
     }

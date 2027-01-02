@@ -3,7 +3,8 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarState
 
-/// The last line of the Changes panel, one row high: what waits on the left, one button with its menu on the right.
+/// The last line of the Changes panel, one row high: what waits on the left, one button with its menu on the right, or
+/// none.
 ///
 /// ``ReviewFinishLine`` says which; an action whose words do not fit is in the menu.
 final class ReviewFooter: Surface {
@@ -16,6 +17,7 @@ final class ReviewFooter: Surface {
     /// The one action, its menu's `⌄` joined to it while it has one.
     let button = FooterSplitButton()
     private let dot = StatusDotView(diameter: Metrics.dotMedium)
+    private let lock = IconView(.lock, size: ReviewMetrics.footerLock, color: Theme.Color.textMuted)
     private let notesDot = TextLabel("●", style: DesignTokens.Text.small, color: Theme.Color.accent)
     private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody)
     private(set) var line: ReviewFinishLine?
@@ -42,7 +44,7 @@ final class ReviewFooter: Surface {
         button.more.onPress = { [weak self] in self?.showMenu() }
         button.more.toolTip = "More actions"
         button.more.setAccessibilityLabel("More actions")
-        [dot, notesDot, label, button].forEach(addSubview)
+        [dot, notesDot, lock, label, button].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -57,8 +59,10 @@ final class ReviewFooter: Surface {
             switch line.mark {
             case .conflict: .error
             case .stopped: .waiting
-            case .merged, .notes: .done
+            case .merged, .notes, .readOnly: .done
             }
+        label.color = line.mark == .readOnly ? Theme.Color.textMuted : Theme.Color.textBody
+        button.isHidden = line.main == nil
         button.isPrimary = look.isPrimary
         if copied == nil { button.main.title = look.title }
         button.main.isEnabled = look.isEnabled
@@ -100,14 +104,17 @@ final class ReviewFooter: Surface {
         let markWidth = Dims.footerMark
         let width = min(button.width(hasMenu: button.hasMenu), right - left)
         button.frame = NSRect(x: right - width, y: top, width: width, height: height)
-        let textX = left + markWidth
-        let textRoom = button.frame.minX - gap - textX
+        let isReadOnly = line.mark == .readOnly
+        let textX = left + (isReadOnly ? Dims.footerLock + gap : markWidth)
+        let textRoom = (button.isHidden ? right : button.frame.minX - gap) - textX
         placeText(line, x: textX, room: textRoom)
         for mark in [dot, notesDot] {
             let side = mark === dot ? Metrics.dotMedium : notesDot.fittingWidth
             place(mark, x: left, height: bounds.height, width: side)
         }
-        dot.isHidden = label.isHidden || line.mark == .notes
+        place(lock, x: left, height: bounds.height)
+        lock.isHidden = !isReadOnly
+        dot.isHidden = label.isHidden || line.mark == .notes || isReadOnly
         notesDot.isHidden = label.isHidden || line.mark != .notes
     }
 

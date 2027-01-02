@@ -78,6 +78,17 @@ struct CodexSessionMoving: AgentSessionMoving {
         }
     }
 
+    func leavesSessions(of workspace: URL) async -> Bool {
+        guard WorkspaceMover.exists(folders.sessions), await program() == nil else { return false }
+        let place = PathKey.normalized(workspace)
+        let rollouts = CodexRolloutIndex([folders.sessions])
+        return rollouts.sessions.contains { session in
+            rollouts.files(ofSession: session).last
+                .flatMap { CodexFolders.lastFolder(ofSession: session, in: $0) }
+                .map { PathKey.normalized($0) == place } ?? false
+        }
+    }
+
     func running(among sessions: [String]) async -> String? { sessions.first(where: isOpen) }
 
     private func isOpen(_ session: String) -> Bool {

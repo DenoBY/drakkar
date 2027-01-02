@@ -88,9 +88,14 @@ private final class HostTabsTeller {
     let client: HostClient
     private var wanted: OpenTabs?
     private var told: OpenTabs?
+    private var isToldKnown = true
     private let wake: AsyncStream<Void>.Continuation
     private var work: [Task<Void, Never>] = []
+    private var retry: Task<Void, Never>?
+    private var retryPause = firstRetryPause
 
+    private static let firstRetryPause = Duration.seconds(1)
+    private static let longestRetryPause = Duration.seconds(300)
     private static let log = DrakkarLog(.system)
 
     init(client: HostClient) {
@@ -101,6 +106,8 @@ private final class HostTabsTeller {
             Task { [weak self] in
                 for await _ in await client.connections() {
                     self?.told = nil
+                    self?.isToldKnown = true
+                    self?.retryPause = Self.firstRetryPause
                     wake.yield()
                 }
             },
@@ -112,6 +119,7 @@ private final class HostTabsTeller {
 
     isolated deinit {
         for task in work { task.cancel() }
+        retry?.cancel()
         wake.finish()
     }
 
@@ -122,13 +130,29 @@ private final class HostTabsTeller {
     }
 
     private func tell() async {
+        retry?.cancel()
+        retry = nil
         let tabs = wanted
-        guard tabs != told else { return }
+        guard tabs != told || !isToldKnown else { return }
         do throws(HostError) {
             try await HostProjects(client: client).tell(tabs)
             told = tabs
+            isToldKnown = true
+            retryPause = Self.firstRetryPause
         } catch {
+            isToldKnown = false
             Self.log.info("A host did not take the open tabs", error: error)
+            await tellAgainLater()
+        }
+    }
+
+    private func tellAgainLater() async {
+        guard case .connected(_, .compatible) = await client.state else { return }
+        let pause = retryPause
+        retryPause = min(pause * 2, Self.longestRetryPause)
+        retry = Task { [wake] in
+            guard (try? await Task.sleep(for: pause)) != nil else { return }
+            wake.yield()
         }
     }
 }

@@ -18,8 +18,8 @@ extension PlaceSheets: ProjectPlaces {
             guard let summary else { return nil }
             return NewWorkspacePlace(
                 machine: summary,
-                path: store.project.root.path(percentEncoded: false),
-                workspacesFolder: store.workspacesFolder.path(percentEncoded: false),
+                path: store.shownPath(store.project.root),
+                workspacesFolder: store.shownPath(store.workspacesFolder),
                 branches: store.gitState.localBranches,
                 agents: store.isServerPlace ? store.agentChoices : nil
             )

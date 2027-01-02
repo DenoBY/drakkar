@@ -23,6 +23,7 @@ protocol TurnsEngine: AreaEngine {
     func worksInAgentsWorkspace(_ agentID: String) -> Bool
     func endReportWait(of agentID: String)
     func scheduleWorkCount()
+    func workFoldersMoved(of agentID: String, from before: AgentWorkFolders, to after: AgentWorkFolders)
 
     func scheduleMergedChildren(after agentID: String)
     func follow(_ step: DeferredDeleteStep, ofDeferredDeleteOf agentID: String)

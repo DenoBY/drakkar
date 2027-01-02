@@ -34,6 +34,10 @@ extension CodexFolders {
         return nil
     }
 
+    static func lastFolder(ofSession id: String, in file: URL) -> String? {
+        (lastSettings(ofSession: id, in: file)?["cwd"] ?? firstItem(of: file)?["cwd"])?.stringValue
+    }
+
     func lastPermissionProfile(ofSession id: String) -> String? {
         lastSettings(ofSession: id).flatMap(Self.permissionProfile)
     }

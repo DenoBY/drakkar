@@ -76,6 +76,7 @@ package struct MovingSessions: Hashable, Sendable {
     /// Those without a tab, which go to the history of the machine it moves to.
     package let inHistory: Int
     package let agents: [AgentKind]
+    package let tabsOfAgent: [AgentKind: Int]
 }
 
 /// What git says of a workspace a move takes along, on its machine.
@@ -121,13 +122,15 @@ extension ProjectStore {
     /// the machine it moves to.
     package func movingSessions(of workspace: WorkspaceModel) async -> MovingSessions {
         let panes = tabs(for: workspace).flatMap(\.orderedPanes)
-        let open = Set(panes.compactMap(Self.movedSession(of:)))
+        let sessions = Dictionary(grouping: panes, by: \.kind).mapValues { Set($0.compactMap(Self.movedSession(of:))) }
+        let open = sessions.values.reduce(into: Set<String>()) { $0.formUnion($1) }
         let all = await services.sessions.sessions(in: [workspace.path])
         let agents = Set(panes.map(\.kind).filter(\.isAgent) + all.map(\.agent))
         return MovingSessions(
             inTabs: open.count,
             inHistory: all.filter { !open.contains($0.id) }.count,
-            agents: AgentKind.agents.filter(agents.contains)
+            agents: AgentKind.agents.filter(agents.contains),
+            tabsOfAgent: sessions.mapValues(\.count)
         )
     }
 
@@ -171,15 +174,20 @@ extension ProjectStore {
 
     /// Opens the tabs a move closed in the workspace at `path`, in their order and split as they were, the first in
     /// front: an agent goes on with its session, a shell starts anew in its folder.
-    package func reopenMovedTabs(_ moved: [MovedTab], at path: URL) {
+    package func reopenMovedTabs(
+        _ moved: [MovedTab],
+        at path: URL,
+        withoutSessionsOf agentsLeft: Set<AgentKind> = []
+    ) {
         for (index, closed) in moved.enumerated() {
             let tab = TabModel(workspacePath: path)
             var panes: [(PaneModel, String?)] = []
             tab.tree = PaneTree.restore(closed.content) { state in
                 let pane = PaneModel(kind: state.kind, directory: closed.directory(of: state, at: path))
-                pane.names.saved = state.sessionName
+                let hasSession = !agentsLeft.contains(state.kind)
+                pane.names.saved = hasSession ? state.sessionName : nil
                 tab.panes[pane.id] = pane
-                panes.append((pane, state.sessionID))
+                panes.append((pane, hasSession ? state.sessionID : nil))
                 return pane.id
             }
             tab.focusedPaneID = tab.tree?.firstLeaf

@@ -77,6 +77,18 @@ struct InboxSessionEndTests {
         }
 
         @MainActor
+        func hostKnows(_ pane: PaneModel, isInSight: Bool) async -> Bool {
+            let agentID = pane.agentID
+            let engine = fixture.harness.hooks.engine.withLock { $0 }
+            return await eventually {
+                await engine?.isolated {
+                    let views = $0.idleEnds.views
+                    return views.isInSight(agentID) == isInSight && !views.hasUnsentText(agentID)
+                } == true
+            }
+        }
+
+        @MainActor
         var saysSessionEnded: Bool { InboxSessionEndTests.saysSessionEnded(app) }
     }
 
@@ -94,8 +106,9 @@ struct InboxSessionEndTests {
         #expect(mac.app.agentRuns.agentPlacement(of: pane).inboxItem == mac.item.id)
         #expect(pane.command?.command?.contains("--resume \(mac.session)") == true)
         await mac.turn(of: pane)
+        #expect(await mac.hostKnows(pane, isInSight: true))
         mac.panes.showCard(ofItem: mac.item.id)
-        await mac.fixture.harness.noticesTold()
+        #expect(await mac.hostKnows(pane, isInSight: false))
         mac.pass()
         #expect(await eventually { mac.pane == nil })
         #expect(await eventually { await mac.fixture.harness.hostTurn(of: pane) == nil })
@@ -140,6 +153,7 @@ struct InboxSessionEndTests {
 
         await mac.turn(of: pane)
         #expect(!pane.hasUnsentText)
+        #expect(await mac.hostKnows(pane, isInSight: false))
         mac.pass()
         #expect(await eventually { mac.pane == nil })
     }

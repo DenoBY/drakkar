@@ -27,6 +27,7 @@ package struct CodexHookTranslator: Sendable {
                 receivedAt: event.receivedAt,
                 cwd: event.cwd,
                 worktreeAdd: Self.worktreeAdd(of: event),
+                workFolders: Self.workFolders(of: event),
                 kind: $0
             )
         }
@@ -81,6 +82,18 @@ package struct CodexHookTranslator: Sendable {
             guard let last = event.agentID.flatMap({ sessions[$0] }) else { return .startup }
             return last == event.sessionID ? .startup : .clear
         }
+    }
+
+    private static func workFolders(of event: CodexHookEvent) -> [String]? {
+        let folders: [String]
+        switch event.name {
+        case .preToolUse: folders = event.command.map { CommandFolders.worked(by: $0, in: event.cwd) } ?? []
+        case .postToolUse:
+            let cwd = event.cwd.map(PathKey.lexical)
+            folders = Set(event.patchedFiles.compactMap { CommandFolders.file($0, in: cwd) }).sorted()
+        default: return nil
+        }
+        return folders.isEmpty ? nil : folders
     }
 
     private static func worktreeAdd(of event: CodexHookEvent) -> WorktreeAddCommand? {
