@@ -81,6 +81,7 @@ struct PushDesk {
     }
 
     struct Decision: Sendable {
+        let device: HostEngine.DeviceID
         let item: Item
         let reason: Reason?
     }
@@ -254,10 +255,10 @@ struct PushDesk {
     }
 
     private mutating func note(_ reason: Reason?, for item: Item, on device: HostEngine.DeviceID) {
-        guard let reason else { return }
+        guard let reason, item.came != nil else { return }
         if let last = reasons[device]?[item.key], last == (item.at, reason) { return }
         reasons[device, default: [:]][item.key] = (item.at, reason)
-        decisions.append(Decision(item: item, reason: reason))
+        decisions.append(Decision(device: device, item: item, reason: reason))
     }
 
     mutating func takeDecisions() -> [Decision] {
@@ -335,7 +336,7 @@ struct PushDesk {
         told[number] = Told(device: device, item: item, at: date, until: now + Self.shownWait)
         wake(at: now + Self.answerWait)
         reasons[device]?[item.key] = nil
-        decisions.append(Decision(item: item, reason: nil))
+        decisions.append(Decision(device: device, item: item, reason: nil))
         return Push(device: device, number: number, act: .show(item))
     }
 
@@ -421,9 +422,13 @@ extension PushSettings {
 
 extension PushDesk.Decision {
     var line: String {
-        let news = "\(item.source.word), \(item.category.rawValue)"
+        let news = "\(item.source.word), \(item.category.rawValue), device \(device.mark)"
         return reason.map { "No push (\(news)): \($0.rawValue)" } ?? "A push goes (\(news))"
     }
+}
+
+extension HostEngine.DeviceID {
+    fileprivate var mark: String { String(FNV1a.hex64(rawValue).suffix(4)) }
 }
 
 extension PushDesk.Item.Source {

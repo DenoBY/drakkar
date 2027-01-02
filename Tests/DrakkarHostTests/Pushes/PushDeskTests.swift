@@ -106,7 +106,9 @@ struct PushDeskTests {
     }
 
     @Test func whyAPushGoesOrNotIsToldOnce() {
-        func lines(_ stand: inout DeskStand) -> [String] { stand.desk.takeDecisions().map(\.line) }
+        func lines(_ stand: inout DeskStand) -> [String] {
+            stand.desk.takeDecisions().map { $0.line.replacing(/, device [0-9a-f]{4}/, with: "") }
+        }
         var stand = DeskStand()
         stand.touch()
         stand.come("a")
@@ -129,6 +131,35 @@ struct PushDeskTests {
         _ = stand.desk.set(withoutDone, of: phone, at: stand.date)
         _ = stand.due()
         #expect(lines(&stand) == ["No push (notice, done): turned off on the device"])
+    }
+
+    @Test func eachDeviceHasAMarkOfItsOwnInTheLines() {
+        let tablet = HostEngine.DeviceID(rawValue: "tablet")
+        var stand = DeskStand()
+        _ = stand.desk.set(everything, of: tablet, at: stand.date)
+        stand.desk.connected(tablet)
+        stand.come("a")
+        _ = stand.run(5)
+        let lines = stand.desk.takeDecisions().map(\.line)
+        #expect(Set(lines).count == 2)
+        #expect(lines.allSatisfy { !$0.contains(phone.rawValue) && !$0.contains(tablet.rawValue) })
+    }
+
+    @Test func newsOfTheRunBeforeIsNotExplained() {
+        var stand = DeskStand()
+        stand.desk.open(
+            PushDesk.Item(
+                key: "old",
+                source: .notice(HostNotice(at: stand.date, kind: .done, subject: "old")),
+                category: .done,
+                waits: false,
+                at: stand.date,
+                came: nil
+            ),
+            at: stand.now
+        )
+        #expect(stand.run(5).isEmpty)
+        #expect(stand.desk.takeDecisions().isEmpty)
     }
 
     @Test func aQuestionAnsweredAtOnceNeverGoes() {
