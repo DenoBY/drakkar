@@ -88,6 +88,7 @@ private final class HostTabsTeller {
     let client: HostClient
     private var wanted: OpenTabs?
     private var told: OpenTabs?
+    private var isToldKnown = true
     private let wake: AsyncStream<Void>.Continuation
     private var work: [Task<Void, Never>] = []
     private var retry: Task<Void, Never>?
@@ -105,6 +106,7 @@ private final class HostTabsTeller {
             Task { [weak self] in
                 for await _ in await client.connections() {
                     self?.told = nil
+                    self?.isToldKnown = true
                     self?.retryPause = Self.firstRetryPause
                     wake.yield()
                 }
@@ -131,12 +133,14 @@ private final class HostTabsTeller {
         retry?.cancel()
         retry = nil
         let tabs = wanted
-        guard tabs != told else { return }
+        guard tabs != told || !isToldKnown else { return }
         do throws(HostError) {
             try await HostProjects(client: client).tell(tabs)
             told = tabs
+            isToldKnown = true
             retryPause = Self.firstRetryPause
         } catch {
+            isToldKnown = false
             Self.log.info("A host did not take the open tabs", error: error)
             await tellAgainLater()
         }
